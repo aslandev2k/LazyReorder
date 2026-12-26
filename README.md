@@ -4,8 +4,8 @@ Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
 **Status: in the making. An item can be dragged to another place, also further than the screen
 shows, into an empty group and into another list; single items can be locked, a row can be dragged by
-a handle alone, a drag can be cancelled, and clicks and menus of a row still work. VoiceOver and more
-are still to come. There is no release.**
+a handle alone, a drag can be cancelled, and clicks and menus of a row still work.
+There is no release yet.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
@@ -18,11 +18,12 @@ own instead, so that it decides how an item lands.
 - Move items between groups of a list, and between lists.
 - Handle items of any height, also when a height changes on screen.
 - Scroll at the edges, cancel with Esc, respect Reduce Motion.
-- Lock single items, drag by a handle, move items with VoiceOver.
+- Lock single items, drag by a handle.
 
 The full list, with numbers, is in [STANDARDS.md](STANDARDS.md).
 
-Not in the first version: horizontal lists, grids, iOS, dragging several items at once.
+Not in the first version: horizontal lists, grids, iOS, dragging several items at once, moving items
+with the keyboard.
 
 ## How to use it
 

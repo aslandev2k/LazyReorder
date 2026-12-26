@@ -257,15 +257,6 @@ extension DemoCase {
                 lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false, isDraggingOff: true)
             ),
         ]),
-        DemoCaseSection(title: "Access", cases: [
-            DemoCase(
-                id: "voiceover", title: "VoiceOver",
-                toTry: "Turn on VoiceOver (Command-F5) and use the actions of Item 4: Move Up and Move Down.",
-                toExpect: "The item moves, also into the next group. VoiceOver stays on it and says its new place.",
-                standards: ["7.3"], issue: 9, worksWithSystem: false,
-                lists: .one(rows(0..<5, group: 0), rows(5..<10, group: 1))
-            ),
-        ]),
     ]
 
     /// A group of rows, plain ones if no height is given.

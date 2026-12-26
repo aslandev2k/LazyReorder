@@ -41,7 +41,7 @@ struct DemoCasesTests {
 
     @Test func eachSaysWhatToTryAndWhatToExpect() throws {
         let known = try standards()
-        #expect(known.count == 33)
+        #expect(known.count == 32)
         for demoCase in DemoCase.all {
             #expect(!demoCase.title.isEmpty && !demoCase.toTry.isEmpty && !demoCase.toExpect.isEmpty, "\(demoCase.id)")
             #expect(!demoCase.standards.isEmpty && known.isSuperset(of: demoCase.standards), "\(demoCase.id)")
@@ -58,7 +58,7 @@ struct DemoCasesTests {
             2: ["long-and-short", "ten-thousand", "heights", "single", "own-picture", "no-ripple", "height-changes", "item-deleted", "new-neighbor"],
             3: ["edges"], 4: ["escape", "outside", "own-place"], 5: ["controls"],
             6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
-            8: ["locked", "handle", "dragging-off"], 9: ["voiceover"],
+            8: ["locked", "handle", "dragging-off"],
         ])
     }
 

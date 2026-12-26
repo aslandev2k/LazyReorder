@@ -69,11 +69,10 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
 - A height that changes on screen, also during a drag, moves the others with no jump.
 - The heights of items never built are not needed.
 
-## 7. Control and access
+## 7. Control
 
 - The app can lock single items: they can't be dragged. Others can still move past them.
 - With a handle, only the handle starts a drag.
-- VoiceOver can move an item up and down, also into the next group.
 
 ## How it is proven
 
