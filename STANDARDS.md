@@ -52,8 +52,17 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
   the library's part counts: the most work in one turn, less SwiftUI's own part, which is the middle
   value of the same moves made without the library in the same run, the lower one of two in the
   middle. The whole turn is always shown beside it. The app's own work in the move is measured apart.
+  The limits of this work count while it runs on the Mac's fast cores. A Mac that has nothing else to do
+  often runs an app on its slow cores, where the same work takes about three times as long. There they
+  may be missed, and the measuring run then says MISSED: it does not tell the cores apart.
 - Only items whose place or content changed are evaluated again.
 - With Reduce Motion there is no pulse.
+
+Measured on 2026-12-26 with rows of the same height, on an M5 with macOS 27.3, middle / worst of 20.
+While other programs ran: 0.8 / 2.2 ms held, 1.0 / 1.6 ms for the library's part, 0 / 0 late frames.
+With nearly nothing else running: 3.4 / 8.2 ms held, 4.6 / 7.3 ms for the library's part, 0 / 1 late
+frames. A drop right after scrolling through 9,700 rows took 13 to 14 ms for the whole turn, one drop in
+each of three runs; the library's part of it is not known.
 
 ## 5. Groups
 

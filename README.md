@@ -2,8 +2,8 @@
 
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
-**Status: what is listed below works, and there is no release yet. Still to come before the first one: the last
-work on speed, and a try on a Mac with macOS 26. So far it was tried on macOS 27 only.**
+**Status: what is listed below works, and there is no release yet. Still to come before the first one: a try
+on a Mac with macOS 26. So far it was tried on macOS 27 only.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
