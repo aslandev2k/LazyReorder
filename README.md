@@ -3,9 +3,9 @@
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
 **Status: in the making. An item can be dragged to another place, also further than the screen
-shows, and into an empty group; single items can be locked, a row can be dragged by a handle alone,
-a drag can be cancelled, and clicks and menus of a row still work. Items that move between two lists,
-VoiceOver and more are still to come. There is no release.**
+shows, into an empty group and into another list; single items can be locked, a row can be dragged by
+a handle alone, a drag can be cancelled, and clicks and menus of a row still work. VoiceOver and more
+are still to come. There is no release.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
@@ -68,6 +68,33 @@ ScrollView {
 - Use one type of view for the rows of all groups, and put what differs from group to group inside
   the closure of the row, not around the `LazyReorderForEach`.
 
+To move items between lists too, put one container around all of them and give it the groups of all.
+Each list is a `ScrollView` of its own, and they must not overlap, as a drawer over a list would.
+`canDrop` refuses an item for a group:
+
+```swift
+HStack {
+    ForEach(columns) { column in
+        ScrollView {
+            LazyVStack {
+                LazyReorderForEach(column.items, in: column.id, canDrop: { !$0.isDraft }) { item in
+                    Row(item: item)
+                }
+            }
+        }
+    }
+}
+.lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+    move.apply(to: &columns, items: \.items)
+}
+```
+
+- `canDrop` is asked once for each drag, when the item first comes to the group. A group that refuses
+  it shows no line and takes nothing. Within its own group an item can always be moved.
+- An empty list with nothing else in it takes an item anywhere, and all of it changes its background.
+- In another list SwiftUI builds a new row for the item: it does not keep the keyboard focus or its
+  `@State`. In another group of the same list it does.
+
 In every list:
 
 - `move` is called once for each drop that changes the order. Change your data right there, not
@@ -116,11 +143,12 @@ swift run -c release LazyReorderDemo --help
 ```
 
 Or drag by itself and say of each thing if it is right, here for scrolling at the edges, for groups,
-for clicks, the menu and hover, for what cancels a drag, and for locks and handles:
+for two lists, for clicks, the menu and hover, for what cancels a drag, and for locks and handles:
 
 ```sh
 swift run LazyReorderDemo --check edges
 swift run LazyReorderDemo --check groups
+swift run LazyReorderDemo --check lists
 swift run LazyReorderDemo --check controls
 swift run LazyReorderDemo --check cancel
 swift run LazyReorderDemo --check locks

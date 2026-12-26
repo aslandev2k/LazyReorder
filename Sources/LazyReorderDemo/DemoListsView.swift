@@ -10,10 +10,11 @@ struct DemoListsView: View {
             DemoListView(model: model, groups: model.long)
             if model.look.hasSecondList {
                 Divider()
-                DemoListView(model: model, groups: model.short)
+                DemoListView(model: model, groups: model.short, hasHeadings: model.look.hasSecondHeadings)
                     .frame(width: model.look.secondWidth)
             }
         }
+        .modifier(LibraryReorder(model: model, groups: (model.long + model.short).map(\.id)))
         .modifier(SystemReorder(model: model))
         .environment(model.controls)
     }
@@ -23,21 +24,23 @@ struct DemoListsView: View {
 struct DemoListView: View {
     let model: DemoModel
     let groups: [DemoGroup]
+    var hasHeadings = true
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(groups) { group in
-                    Text(group.title)
-                        .font(.headline)
-                        .padding(.horizontal, 12)
-                        .frame(height: DemoGroup.headingHeight)
+                    if hasHeadings {
+                        Text(group.title)
+                            .font(.headline)
+                            .padding(.horizontal, 12)
+                            .frame(height: DemoGroup.headingHeight)
+                    }
                     DemoGroupRows(model: model, group: group)
                 }
             }
         }
         .scrollIndicators(model.showsScrollers ? .automatic : .never)
-        .modifier(LibraryReorder(model: model, groups: groups.map(\.id)))
     }
 }
 
@@ -47,7 +50,7 @@ private struct DemoGroupRows: View {
 
     var body: some View {
         if model.way == .library {
-            LazyReorderForEach(group.items, in: group.id, canDrag: { !$0.isLocked }, row: row) {
+            LazyReorderForEach(group.items, in: group.id, canDrag: { !$0.isLocked }, canDrop: group.takesItems ? nil : { _ in false }, row: row) {
                 if model.look.hasEmptyText {
                     Text("Drop an item here")
                         .foregroundStyle(.secondary)
@@ -169,7 +172,7 @@ private struct ControlsRow: View {
     }
 }
 
-/// The library's way to reorder, around one list.
+/// The library's way to reorder, around both lists.
 private struct LibraryReorder: ViewModifier {
     let model: DemoModel
     let groups: [DemoGroup.ID]

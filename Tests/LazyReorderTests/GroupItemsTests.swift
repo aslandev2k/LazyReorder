@@ -30,10 +30,11 @@ struct GroupItemsTests {
 
     /// `LazyReorderForEach($items)`: the items themselves, as they were, also when they are gone from the app's data.
     @Test func aBindingIsReadOnce() {
-        var things = (0..<5).map { Thing(number: $0, reads: Reads()) }
-        let group = GroupItems<Int>.of(Binding(get: { things }, set: { things = $0 }))
+        var things = (0..<1_000).map { Thing(number: $0, reads: Reads()) }, gets = 0
+        let group = GroupItems<Int>.of(Binding(get: { gets += 1; return things }, set: { things = $0 }))
+        #expect(gets < 10, "\(gets): once for all of them, not for each")
         things = []
-        #expect(group.count == 5 && group.index(of: 4, near: 0) == 4 && (group.item(4) as? Thing)?.number == 4)
+        #expect(group.count == 1_000 && group.index(of: 4, near: 0) == 4 && (group.item(4) as? Thing)?.number == 4)
     }
 
     /// Also a part of an array, whose places do not start at 0.

@@ -14,6 +14,8 @@ final class CheckList {
     private(set) var recentPlaces: [CGFloat] = []
     /// What was drawn in the turn in which the app was told of the last move: the first frame after the drop.
     private(set) var landing: Look?
+    /// Called at the end of each turn, when all of it is drawn.
+    var turnEnded: (() -> Void)?
     private var observer: CFRunLoopObserver?
 
     /// The line is pure green: no row is.
@@ -29,6 +31,7 @@ final class CheckList {
         // Until the item lands: SwiftUI may move the list then, to keep still what is seen.
         observer = observe(repeats: true) { [weak self] in
             guard let self else { return }
+            turnEnded?()
             guard self.model.calls.isEmpty else {
                 if landing == nil { landing = read() }
                 return
@@ -58,9 +61,17 @@ final class CheckList {
     // MARK: Where the list is
 
     /// Looked for in the demo's own window. The library never does this.
-    var scroller: NSScrollView? {
-        func find(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first }
-        return find(view)
+    var scroller: NSScrollView? { scrollers.first }
+
+    /// One for each list, from the left.
+    var scrollers: [NSScrollView] {
+        func find(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(find) }
+        return find(view).sorted { frame(of: $0).minX < frame(of: $1).minX }
+    }
+
+    func frame(of scroller: NSScrollView) -> CGRect {
+        let frame = view.convert(scroller.bounds, from: scroller)
+        return view.isFlipped ? frame : CGRect(x: frame.minX, y: view.bounds.height - frame.maxY, width: frame.width, height: frame.height)
     }
 
     /// Points the list is scrolled down.

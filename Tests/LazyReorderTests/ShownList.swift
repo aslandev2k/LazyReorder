@@ -9,6 +9,7 @@ struct Item: Identifiable, Equatable {
     /// Wider than the list, if given.
     var width: CGFloat?
     var hasField = false
+    var isLocked = false
 }
 
 struct Part: Identifiable, Equatable {

@@ -8,6 +8,7 @@ struct CheckRulesTests {
     @Test func readsTheNameOfACheck() throws {
         #expect(try Options.parse(["--check", "edges"]) == .check(.edges))
         #expect(try Options.parse(["--check", "groups"]) == .check(.groups))
+        #expect(try Options.parse(["--check", "lists"]) == .check(.lists))
         #expect(try Options.parse(["--check", "controls"]) == .check(.controls))
         #expect(try Options.parse(["--check", "cancel"]) == .check(.cancel) && CheckName.cancel.limit <= 60)
         #expect(try Options.parse(["--check", "locks"]) == .check(.locks))

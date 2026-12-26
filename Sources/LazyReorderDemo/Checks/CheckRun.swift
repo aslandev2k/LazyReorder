@@ -10,8 +10,21 @@ final class CheckRun {
     private var open: CheckList?
     /// For a test: beside every screen and without the keyboard.
     private let isOffScreen: Bool
+    /// For a test: there no display says when a frame is due, so the test does the work of one. The view is that of the list.
+    private let frame: ((NSView) -> Void)?
 
-    init(isOffScreen: Bool = false) { self.isOffScreen = isOffScreen }
+    init(isOffScreen: Bool = false, frame: ((NSView) -> Void)? = nil) { (self.isOffScreen, self.frame) = (isOffScreen, frame) }
+
+    /// Beside the screen, frames come from here on until the task is canceled.
+    func frames(_ list: CheckList) -> Task<Void, Never>? {
+        guard isOffScreen, let frame else { return nil }
+        return Task {
+            while !Task.isCancelled {
+                frame(list.view)
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
 
     /// - Returns: whether all was right.
     func run(_ name: CheckName) async throws -> Bool {
@@ -19,6 +32,7 @@ final class CheckRun {
             switch name {
             case .edges: try await checkEdges()
             case .groups: try await checkGroups()
+            case .lists: try await checkLists()
             case .controls: try await checkControls()
             case .cancel: try await checkCancel()
             case .locks: try await checkLocks()
@@ -57,16 +71,16 @@ final class CheckRun {
     }
 
     /// Closes the last list and shows another one, in front and with the keyboard.
-    func show(_ lists: DemoLists, marked: Int, look: DemoLook = DemoLook(hasSecondList: false, hasRipple: false)) async throws -> CheckList {
+    func show(_ lists: DemoLists, marked: Int, look: DemoLook = DemoLook(hasSecondList: false, hasRipple: false), size: CGSize = CheckList.size) async throws -> CheckList {
         let model = DemoModel(lists: lists, way: .library, markedItem: marked, look: look)
         model.showsScrollers = false
-        return try await show(model, content: CheckList.content)
+        return try await show(model, size: size, content: CheckList.content)
     }
 
     /// The same with more in the window than the list.
-    func show(_ model: DemoModel, @ViewBuilder content: (DemoModel) -> some View) async throws -> CheckList {
+    func show(_ model: DemoModel, size: CGSize = CheckList.size, @ViewBuilder content: (DemoModel) -> some View) async throws -> CheckList {
         open?.close()
-        let (window, view) = try RunApp.window(content(model), size: CheckList.size, isOffScreen: isOffScreen)
+        let (window, view) = try RunApp.window(content(model), size: size, isOffScreen: isOffScreen)
         let list = CheckList(model: model, window: window, view: view)
         // Nothing takes events out of the queue there: the window gets each one right away.
         if isOffScreen { list.hand.post = { [weak window] in window?.sendEvent($0) } }

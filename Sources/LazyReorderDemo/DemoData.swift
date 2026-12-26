@@ -13,6 +13,8 @@ nonisolated struct DemoGroup: Identifiable, Equatable, Sendable {
     let id: Int
     let name: String
     var items: [DemoItem]
+    /// Whether items of other groups may be dropped here.
+    var takesItems = true
     var title: String { items.isEmpty ? "\(name), empty" : name }
 }
 

@@ -16,12 +16,14 @@ import SwiftUI
 ///
 /// Only rows in or near the visible area are built, as with `ForEach`.
 ///
-/// In a list with groups each one has its own `LazyReorderForEach`, see `lazyReorderContainer(for:in:isEnabled:ripple:move:)`.
+/// In a list with groups, and in several lists side by side, each group has its own `LazyReorderForEach`,
+/// see `lazyReorderContainer(for:in:isEnabled:ripple:move:)`.
 public struct LazyReorderForEach<Data: RandomAccessCollection, GroupID: Hashable & Sendable, Row: View, Empty: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let data: Data
     private let group: GroupID
     private let canDrag: ((Data.Element) -> Bool)?
+    private let canDrop: ((Data.Element) -> Bool)?
     private let row: (Data.Element) -> Row
     private let empty: () -> Empty
     @State private var link = GroupLink<Data.Element.ID>()
@@ -36,10 +38,15 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     work, and others can still be moved past it. If left out, every item can be dragged. An item
     ///     that is locked while it is held is let go, with no move: at once if the lock is in the items or
     ///     in something `@Observable`, otherwise when the button goes up.
+    ///   - canDrop: whether an item of another group may be dropped into this one. Asked once for each drag,
+    ///     when the item first comes to the group. Refused, the group shows no line and takes nothing. Within
+    ///     its own group an item can always be moved. Left out: every item may. An item of another type than
+    ///     those of this group is refused without asking, but taken where this is left out.
     ///   - row: the row of one item: one view, of the same type in all groups. A row whose item goes to another
-    ///     group is kept, with its focus and its state, and SwiftUI leaves it in what is around the rows of its old
-    ///     group. So what differs from group to group, such as `.foregroundStyle` or `.padding`, belongs in
-    ///     this closure, not on the `LazyReorderForEach`.
+    ///     group of its list is kept, with its focus and its state, and SwiftUI leaves it in what is around the rows
+    ///     of its old group. So what differs from group to group, such as `.foregroundStyle` or `.padding`, belongs
+    ///     in this closure, not on the `LazyReorderForEach`. In another list SwiftUI builds a new row, without the
+    ///     focus: what must stay belongs in your data, not in the `@State` of the row.
     ///     A drag that starts on a button or a text field belongs to that control, so a row that is a `Button`
     ///     as a whole can't be dragged: use `onTapGesture` for a row that is clicked.
     ///   - empty: what the group shows while it has no items: one view. An item can be dropped on it, and
@@ -47,12 +54,13 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     alignment: .leading)` for the full width. Left out, or with nothing inside: a clear space 32
     ///     points high.
     public init(
-        _ data: Data, in group: GroupID, canDrag: ((Data.Element) -> Bool)? = nil,
+        _ data: Data, in group: GroupID, canDrag: ((Data.Element) -> Bool)? = nil, canDrop: ((Data.Element) -> Bool)? = nil,
         @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }
     ) {
         self.data = data
         self.group = group
         self.canDrag = canDrag
+        self.canDrop = canDrop
         self.row = row
         self.empty = empty
     }
@@ -60,8 +68,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     public var body: some View {
         let data = data
         // Not observed by any view, so it is safe to write here.
-        let _ = link.items = GroupItems.of(data).allowing(canDrag, in: data)
-        let _ = link.show = Self.show(data, row)
+        let items = GroupItems.of(data).allowing(canDrag, in: data).taking(canDrop)
+        let _ = link.items = items
+        let _ = link.show = Self.show(data, read: items, row)
         let _ = link.turn += 1
         let _ = state?.note(link, for: group)
         let turn = link.turn
@@ -75,14 +84,22 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         }
         if data.isEmpty {
             // Another group in the same place is another space, though nothing that is seen changes.
-            EmptySpace(group: group, state: state, content: empty).id(SpaceID(group: group))
+            EmptySpace(group: group, items: link, state: state, content: empty).id(SpaceID(group: group))
         }
     }
 
     /// Holds the items and the closure only: with the whole view it would hold itself, and a closed list stay in memory.
-    static func show(_ data: Data, _ row: @escaping (Data.Element) -> Row) -> (AnyObject, Data.Element.ID, Int) -> Bool {
+    /// - Parameter items: the same, as they were read.
+    static func show(_ data: Data, read items: GroupItems<Data.Element.ID>? = nil, _ row: @escaping (Data.Element) -> Row) -> (AnyObject, Data.Element.ID, Int) -> Bool {
         { content, id, index in
             guard let content = content as? RowContent<Row> else { return false }
+            if let items, let binding = items.binding {
+                // A list of bindings: the place each stands for may be gone when the row is asked for. A part of a
+                // binding makes its elements only then, so not even they are taken from it here.
+                let item = items.index(of: id, near: index).flatMap { binding($0).keeping(items.item($0)) as? Data.Element }
+                content.moved = { item.map(row) }
+                return true
+            }
             // Looked up each time: a binding may have fewer items by then, or others.
             content.moved = {
                 GroupItems(data).index(of: id, near: index).map { row(data[data.index(data.startIndex, offsetBy: $0)]) }

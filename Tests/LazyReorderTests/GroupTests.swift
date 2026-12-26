@@ -149,7 +149,7 @@ struct GroupStateTests {
         let state = DragState<Int, GroupID>()
         var moves: [LazyReorderMove<Int, GroupID>] = []
         private(set) var links: [Int: RowLink<Int, GroupID>] = [:]
-        private(set) var spaces: [GroupID: SpaceLink<GroupID>] = [:]
+        private(set) var spaces: [GroupID: SpaceLink<Int, GroupID>] = [:]
         let area = CGRect(x: 0, y: 0, width: 100, height: 400)
 
         init(_ order: [GroupID], a: GroupID, b: GroupID, c: GroupID) {

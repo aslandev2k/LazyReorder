@@ -552,7 +552,8 @@ struct LayerPictureTests {
         list.turn()
         list.drag(CGPoint(x: 40, y: 90), CGPoint(x: 40, y: 95))
         #expect(list.state.held == 5)
-        try await list.rest()
+        // It waits twice for the main thread, which other tests may keep busy.
+        for _ in 0..<200 where ripples(list) == 0 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(ripples(list) == 1)
         list.drop(.zero)
     }

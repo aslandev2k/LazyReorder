@@ -13,6 +13,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var hasSecondList = true
     /// None: both lists are as wide.
     var secondWidth: CGFloat?
+    /// Without them an empty list has nothing in it at all.
+    var hasSecondHeadings = true
     var isDraggingOff = false
     /// What follows the pointer is drawn by the app.
     var hasOwnPicture = false
@@ -49,7 +51,7 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var change: HoldChange?
 
     /// The issues that are done: their cases are dragged with the library.
-    static let done: Set<Int> = [2, 3, 4, 5, 6, 8]
+    static let done: Set<Int> = [2, 3, 4, 5, 6, 7, 8]
 
     /// The ways to drag here, the best one last.
     func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] {
@@ -220,16 +222,16 @@ extension DemoCase {
             DemoCase(
                 id: "empty-list", title: "An empty list",
                 toTry: "Drop an item into the empty list on the right.",
-                toExpect: "The empty list changes its background while the item is over it, and takes it.",
+                toExpect: "All of the empty list changes its background while the item is over it, and it takes the item.",
                 standards: ["5.2"], issue: 7,
-                lists: DemoLists(long: [rows(0..<20)], short: [rows(20..<20, group: 1)]), look: DemoLook()
+                lists: DemoLists(long: [rows(0..<20)], short: [rows(20..<20, group: 1)]), look: DemoLook(hasSecondHeadings: false)
             ),
             DemoCase(
                 id: "refusing-list", title: "A list that refuses",
                 toTry: "Drop an item on the list on the right, which takes none.",
                 toExpect: "That list shows no line, no item moves, and the app is not told of a move.",
                 standards: ["2.4", "5.2"], issue: 7, worksWithSystem: false,
-                lists: DemoLists(long: [rows(0..<20)], short: [rows(100..<105, group: 1, name: "Takes no items")]), look: DemoLook()
+                lists: DemoLists(long: [rows(0..<20)], short: [rows(100..<105, group: 1, name: "Takes no items", takesItems: false)]), look: DemoLook()
             ),
         ]),
         DemoCaseSection(title: "Locks and Handles", cases: [
@@ -268,11 +270,11 @@ extension DemoCase {
 
     /// A group of rows, plain ones if no height is given.
     private nonisolated static func rows(
-        _ ids: Range<Int>, group: Int = 0, name: String? = nil, locked: Set<Int> = [], height: (Int) -> CGFloat = { DemoHeights.same.height(of: $0) }
+        _ ids: Range<Int>, group: Int = 0, name: String? = nil, takesItems: Bool = true, locked: Set<Int> = [], height: (Int) -> CGFloat = { DemoHeights.same.height(of: $0) }
     ) -> DemoGroup {
         DemoGroup(id: group, name: name ?? "Group \(group + 1)", items: ids.map { id in
             DemoItem(id: id, height: height(id), hue: DemoItem.hue(of: id), isLocked: locked.contains(id))
-        })
+        }, takesItems: takesItems)
     }
 }
 

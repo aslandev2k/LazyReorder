@@ -2,8 +2,12 @@ import SwiftUI
 
 /// The space of an empty group that is built now. It keeps its frame while it is scrolled away: one that
 /// comes back to the same place is not told of it again.
-final class SpaceLink<GroupID: Hashable & Sendable> {
+final class SpaceLink<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable> {
     var space: SpaceFrame<GroupID>?
+    /// What the app said of its group, as a row has it.
+    var group: GroupLink<ItemID>?
+    /// It was out of view and was not told of its place since, as `RowLink` has it.
+    var hasOldPlace = false
 }
 
 private nonisolated struct SpacePlace: Equatable, Sendable {
@@ -22,9 +26,10 @@ struct EmptySpace<Content: View, ItemID: Hashable & Sendable, GroupID: Hashable 
     static var clearHeight: CGFloat { 32 }
 
     let group: GroupID
+    let items: GroupLink<ItemID>
     let state: DragState<ItemID, GroupID>?
     let content: () -> Content
-    @State private var link = SpaceLink<GroupID>()
+    @State private var link = SpaceLink<ItemID, GroupID>()
 
     var body: some View {
         Group(subviews: content()) { views in
@@ -36,7 +41,10 @@ struct EmptySpace<Content: View, ItemID: Hashable & Sendable, GroupID: Hashable 
         } action: { place in
             state?.placed(SpaceFrame(group: group, frame: place.frame, visible: place.visible), link)
         }
-        .onAppear { state?.appeared(group, link) }
+        .onAppear {
+            link.group = items
+            state?.appeared(group, link)
+        }
         .onDisappear { state?.disappeared(group, link) }
     }
 }

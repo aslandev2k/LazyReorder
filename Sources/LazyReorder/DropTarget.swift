@@ -6,12 +6,28 @@ nonisolated struct SpaceFrame<GroupID: Hashable & Sendable>: Equatable, Sendable
     let frame: CGRect
     /// The part of the container in which the list can be seen. `nil`: the list does not scroll.
     let visible: CGRect?
+    /// The size of everything the list holds. `nil`: not known.
+    var content: CGSize?
+
+    func holding(_ content: CGSize?) -> Self {
+        var space = self
+        space.content = content
+        return space
+    }
 
     /// The part of the space that can be seen.
     var seen: CGRect { visible.map(frame.intersection) ?? frame }
 
     /// What can't be seen takes no item: enough of it has to be there to be painted, or all of a lower one.
     var canTakeItem: Bool { !seen.isEmpty && seen.height >= min(frame.height, 8) }
+
+    /// Whether the list holds nothing but this, with no heading and no padding, and does not scroll.
+    var isWholeList: Bool {
+        guard let visible, let content else { return false }
+        // Where it starts too: a heading that has just come is not in the size yet.
+        return abs(frame.minY - visible.minY) < 1 && abs(content.height - frame.height) < 1
+            && content.height < visible.height + 1 && content.width < visible.width + 1
+    }
 }
 
 /// What the pointer means: a place beside a row, or a group that has no rows.
@@ -38,10 +54,14 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
     /// The nearest row or empty group counts, also over a heading: so its upper half means the group
     /// above, its lower half the group below.
     ///
+    /// Each list has its own part of the container, so only the one under the pointer counts. One that holds
+    /// nothing but an empty group is painted as far as it is seen, with its margins.
+    ///
     /// Only looks at what it is given, that on screen: no work here grows with the list.
+    /// - Parameter list: where the list under the pointer is seen with its margins, if that is known.
     /// - Returns: `nil` when the pointer is not over the part of a list that can be seen.
     static func find(
-        at pointer: CGPoint, in container: CGRect?, rows: some Collection<RowFrame<ItemID, GroupID>>, spaces: some Collection<SpaceFrame<GroupID>>
+        at pointer: CGPoint, in container: CGRect?, list whole: CGRect? = nil, rows: some Collection<RowFrame<ItemID, GroupID>>, spaces: some Collection<SpaceFrame<GroupID>>
     ) -> Self? {
         guard container?.contains(pointer) ?? true else { return nil }
         // As near to two, the lower one counts: which it is never depends on the order they come in.
@@ -51,7 +71,12 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
         }
         let list = rows.filter { $0.visible?.contains(pointer) ?? true }
         let row = list.min { isNearer($0.frame, $1.frame) }
-        let space = spaces.filter { $0.canTakeItem && $0.visible?.contains(pointer) ?? true }.min { isNearer($0.frame, $1.frame) }
+        let empty = spaces.filter { $0.canTakeItem && $0.visible?.contains(pointer) ?? true }
+        let space = empty.min { isNearer($0.frame, $1.frame) }
+        if let space, let visible = space.visible, list.isEmpty, empty.count == 1, space.isWholeList {
+            let area = whole ?? visible
+            return .emptyGroup(space.group, area: container.map(area.intersection) ?? area)
+        }
         // At the same place the row counts: the space of a group that just got an item may still be known.
         if let space, row.map({ isNearer(space.frame, $0.frame) }) ?? true { return .emptyGroup(space.group, area: space.seen) }
         return row.map { .beside(DropPlace(beside: $0, at: pointer, in: list)) }

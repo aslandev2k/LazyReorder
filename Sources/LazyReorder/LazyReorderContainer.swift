@@ -16,6 +16,8 @@ extension View {
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
+    ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
+    ///     id is not in your data any more, and `apply` changes nothing.
     public func lazyReorderContainer<Item: Identifiable>(
         for item: Item.Type, isEnabled: Bool = true, ripple: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void
@@ -32,6 +34,8 @@ extension View {
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
+    ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
+    ///     id is not in your data any more, and `apply` changes nothing.
     ///   - picture: what follows the pointer in place of a picture of the row.
     public func lazyReorderContainer<Item: Identifiable, Picture: View>(
         for item: Item.Type, isEnabled: Bool = true, ripple: Bool = true,
@@ -44,7 +48,12 @@ extension View {
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, a list with groups.
     ///
     /// Put it on the `ScrollView`. While an item is held no other item moves: a line shows where it
-    /// would land. An empty group shows it by its background.
+    /// would land. An empty group shows it by its background: all of the list's, if that holds nothing else.
+    /// Padding around the stack counts as something else. For space at the edges use `contentMargins`.
+    ///
+    /// To move items between lists too, put one container around all of them, such as the `HStack` they are in,
+    /// and give it the groups of all. Each list is a `ScrollView` of its own. They must not overlap, as a drawer over a
+    /// list would.
     ///
     /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
     /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
@@ -75,6 +84,8 @@ extension View {
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
+    ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
+    ///     id is not in your data any more, and `apply` changes nothing.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
         for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, ripple: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void
@@ -93,6 +104,8 @@ extension View {
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
+    ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
+    ///     id is not in your data any more, and `apply` changes nothing.
     ///   - picture: what follows the pointer in place of a picture of the row.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>(
         for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, ripple: Bool = true,

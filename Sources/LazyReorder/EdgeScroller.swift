@@ -15,13 +15,20 @@ final class EdgeScroller: NSObject {
             if let growth { NotificationCenter.default.removeObserver(growth) }
             growth = list?.documentView.map { document in
                 NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: document, queue: nil) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.listChanged() }
+                    MainActor.assumeIsolated {
+                        self?.listChanged()
+                        self?.sizeChanged?()
+                    }
                 }
             }
         }
     }
     /// Tells that the list has become longer or shorter.
     private var growth: (any NSObjectProtocol)?
+    /// Told after it, for the one who has to look for the place again.
+    var sizeChanged: (() -> Void)?
+    /// The list the item was taken from. It is looked for once in each drag, with the first point.
+    private weak var firstList: NSScrollView?
     private var pointer: CGPoint?
     /// Whether the pointer is in the margin of the list, beside the part its rows call visible.
     private var isInMargin = false
@@ -46,12 +53,24 @@ final class EdgeScroller: NSObject {
     var isRunning: Bool { link != nil }
 
     /// An item is held at this point now. Call `listChanged()` after it.
-    /// - Parameter areas: where the lists are seen, as their rows say.
-    func follow(_ point: CGPoint, areas: () -> [CGRect]) {
+    /// - Parameters:
+    ///   - start: where it was taken.
+    ///   - areas: where the lists are seen, as their rows say.
+    func follow(_ point: CGPoint, from start: CGPoint, areas: () -> [CGRect]) {
+        if pointer == nil {
+            list = find(at: start, areas: areas())
+            firstList = list
+        }
         pointer = point
-        let isSame = list.map { list in visible(list)?.contains(point) == true || isInMargin && seen(list)?.contains(point) == true }
-        if isSame != true { list = find(at: point, areas: areas()) }
+        if isLost { list = find(at: point, areas: areas()) }
         isInMargin = list.flatMap(visible)?.contains(point) == false
+    }
+
+    /// Whether the pointer is not over the list that is known, if there is one: it may have gone, or have moved away.
+    var isLost: Bool {
+        guard let pointer else { return false }
+        guard let list else { return true }
+        return visible(list)?.contains(pointer) != true && !(isInMargin && seen(list)?.contains(pointer) == true)
     }
 
     /// The same point, or the nearest one beside the rows when it is in the margin of the list: rows are
@@ -60,6 +79,16 @@ final class EdgeScroller: NSObject {
         guard let list, let visible = visible(list), !visible.isEmpty, seen(list)?.contains(point) == true else { return point }
         return CGPoint(x: min(max(point.x, visible.minX), visible.maxX - 0.5), y: min(max(point.y, visible.minY), visible.maxY - 0.5))
     }
+
+    /// Whether the list under the pointer is the one the item was taken from.
+    var isInFirstList: Bool { list != nil && list === firstList }
+
+    /// The size of everything the list under the pointer holds, its paddings too. `nil`: there is no list. SwiftUI
+    /// tells a view in a list how much of the list is seen, but not how much it holds.
+    var contentSize: CGSize? { list?.documentView?.frame.size }
+
+    /// Where the list under the pointer is seen, with its margins.
+    var seenList: CGRect? { list.flatMap(seen) }
 
     /// The pointer stands still, but the list may have more to scroll than before.
     func listChanged() {
@@ -76,6 +105,7 @@ final class EdgeScroller: NSObject {
         rest()
         pointer = nil
         list = nil
+        firstList = nil
         isInMargin = false
     }
 
@@ -177,9 +207,21 @@ final class EdgeScroller: NSObject {
         let way = isDown
             ? min(whole(row.maxY - visible.maxY), max(0, row.minY + height - line))
             : -min(whole(visible.minY - row.minY), max(0, line - row.minY))
+        scroll(stand.list, by: way)
+    }
+
+    /// Scrolls by the least that shows all of a row, or the start of one that is higher than the list.
+    func show(_ row: CGRect, in stand: Stand) {
+        guard let visible = visible(stand.list) else { return }
+        let above = row.minY - visible.minY, below = row.maxY - visible.maxY
+        if above < 0 { scroll(stand.list, by: (above / pixel).rounded(.down) * pixel) }
+        else if below > 0 { scroll(stand.list, by: (min(above, below) / pixel).rounded(.up) * pixel) }
+    }
+
+    private func scroll(_ list: NSScrollView, by way: CGFloat) {
         guard abs(way) > pixel / 2 else { return }
-        let clip = stand.list.contentView
+        let clip = list.contentView
         clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + way))
-        stand.list.reflectScrolledClipView(clip)
+        list.reflectScrolledClipView(clip)
     }
 }
