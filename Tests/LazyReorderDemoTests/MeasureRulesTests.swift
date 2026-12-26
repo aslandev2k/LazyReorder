@@ -623,6 +623,14 @@ struct RunPlaceTests {
         #expect(origin(CGPoint(x: 0, y: 849)) == CGPoint(x: 0, y: 520))
     }
 
+    /// A row under the real pointer is hovered, whatever a check does.
+    @Test(arguments: [(500, 450, 0), (499, 450, 600), (690, 300, 0), (310, 600, 600), (20, 450, 300), (500, 830, 300)] as [(CGFloat, CGFloat, CGFloat)])
+    func windowIsPutBesideThePointer(x: CGFloat, y: CGFloat, left: CGFloat) {
+        let size = CGSize(width: 400, height: 330), pointer = CGPoint(x: x, y: y)
+        let origin = RunApp.origin(window: size, content: CGSize(width: 400, height: 300), in: area, holding: nil, at: .zero, beside: pointer)
+        #expect(origin == CGPoint(x: left, y: 285) && !CGRect(origin: origin, size: size).contains(pointer))
+    }
+
     /// Wherever the pointer is, the probe's window fits under it and the pointer is away from where the item goes.
     @Test(arguments: [(5, 60), (995, 60), (5, 840), (995, 840), (500, 450)] as [(CGFloat, CGFloat)])
     func probeStaysAwayFromThePointer(x: CGFloat, y: CGFloat) {

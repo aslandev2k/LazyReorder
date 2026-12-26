@@ -107,6 +107,14 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
         }
     }
 
+    /// As an app changes it at any time. Returns whether the item is there.
+    @discardableResult func setHeight(_ height: CGFloat, of id: Int) -> Bool {
+        var lists = lists
+        guard lists.setHeight(height, of: id) else { return false }
+        write(lists)
+        return true
+    }
+
     /// A list that stays the same is not written, so it is not drawn again.
     private func write(_ lists: DemoLists) {
         if lists.long != long { long = lists.long }

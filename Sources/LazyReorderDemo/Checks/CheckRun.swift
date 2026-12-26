@@ -12,8 +12,26 @@ final class CheckRun {
     private let isOffScreen: Bool
     /// For a test: there no display says when a frame is due, so the test does the work of one. The view is that of the list.
     private let frame: ((NSView) -> Void)?
+    /// The app in front now if it is not this one, and all that were since the last check.
+    private var other: String?
+    private var others: [String] = []
 
-    init(isOffScreen: Bool = false, frame: ((NSView) -> Void)? = nil) { (self.isOffScreen, self.frame) = (isOffScreen, frame) }
+    init(isOffScreen: Bool = false, frame: ((NSView) -> Void)? = nil) {
+        (self.isOffScreen, self.frame) = (isOffScreen, frame)
+        guard !isOffScreen else { return }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let name = app?.processIdentifier == getpid() ? nil : app?.localizedName ?? "another app"
+            MainActor.assumeIsolated { self?.cameToFront(name) }
+        }
+    }
+
+    /// The keyboard and the pointer then belong to that app, so a check that fails may fail for that.
+    /// - Parameter app: `nil`: it is this one.
+    func cameToFront(_ app: String?) {
+        other = app
+        if let app, !others.contains(app) { others.append(app) }
+    }
 
     /// Beside the screen, frames come from here on until the task is canceled.
     func frames(_ list: CheckList) -> Task<Void, Never>? {
@@ -36,6 +54,7 @@ final class CheckRun {
             case .controls: try await checkControls()
             case .cancel: try await checkCancel()
             case .locks: try await checkLocks()
+            case .heights: try await checkHeights()
             }
         } catch {
             await open?.hand.abort()
@@ -51,7 +70,9 @@ final class CheckRun {
     ///   - wanted: what should have come out.
     /// - Returns: `isRight`, for a check that others depend on.
     @discardableResult func check(_ name: String, _ isRight: Bool, seen: String, wanted: String) -> Bool {
-        let line = isRight ? "PASS \(name): \(seen)" : "FAIL \(name): wanted \(wanted), seen \(seen)"
+        let front = others.isEmpty ? "" : ". Since the last check another app was in front, which may be why: \(others.joined(separator: ", "))"
+        others = other.map { [$0] } ?? []
+        let line = isRight ? "PASS \(name): \(seen)" : "FAIL \(name): wanted \(wanted), seen \(seen)\(front)"
         lines.append(line)
         if !isRight { failed += 1 }
         print(line)

@@ -312,7 +312,9 @@ extension ShownGroupsTests {
         #expect(list.red() == 36...85 && list.state.links[5]?.row?.group == 0 && list.board.shown[5]?.hasPrefix("group 0, tag 1") == true)
     }
 
-    @Test func focusAndStateStayInARowThatGoesToAnotherGroup() throws {
+    @Test func focusAndStateStayInARowThatGoesToAnotherGroup() async throws {
+        let turn = try await FocusTurn.take()
+        defer { turn.done() }
         let list = ShownBoard([[5, 1], [2], [], [3]])
         defer { list.close() }
         let field = try #require(list.field)

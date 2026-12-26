@@ -360,7 +360,9 @@ struct LayerPictureTests {
         }
     }
 
-    @Test func theFocusStaysInTheDroppedRow() throws {
+    @Test func theFocusStaysInTheDroppedRow() async throws {
+        let turn = try await FocusTurn.take()
+        defer { turn.done() }
         let model = Model.long()
         model.parts[0].items[5].hasField = true
         let list = ShownList(model)
@@ -375,6 +377,35 @@ struct LayerPictureTests {
         list.drop(CGPoint(x: 200, y: 80))
         list.settle()
         #expect(list.rows(.red) == 76...115 && focused() === before)
+    }
+
+    /// The same in another group. A row that the app chooses with `if` or `switch`, as many are, gets a new field there
+    /// when nothing is told of the row itself (macOS 27.3). One that is not chosen keeps it all the same.
+    @Test(arguments: [false, true]) func theFocusStaysInARowThatGoesToAnotherGroup(isChosen: Bool) async throws {
+        let turn = try await FocusTurn.take()
+        defer { turn.done() }
+        let model = Model([[0, 1, 2], [3, 4]].enumerated().map { Part(id: $0, items: $1.map { Item(id: $0, hasField: $0 == 1) }) }), state = DragState<Int, Int>()
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: ShownList.size), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let view = NSHostingView(rootView: ChoiceList(model: model, state: state, isChosen: isChosen))
+        view.sizingOptions = []
+        window.contentView = view
+        defer { window.contentView = nil }
+        func settle() { for _ in 0..<10 { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
+        settle()
+        func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
+        let field = try #require(fields(view).first)
+        #expect(window.makeFirstResponder(field))
+        // Over the upper half of Item 4.
+        let point = CGPoint(x: 200, y: 240)
+        for _ in 0..<2 { state.drag(from: CGPoint(x: 40, y: 90), to: point, takesPicture: true) }
+        settle()
+        state.drop(at: point) { $0.apply(to: &model.parts, items: \.items) }
+        settle()
+        #expect(model.parts.map { $0.items.map(\.id) } == [[0, 2], [3, 1, 4]])
+        #expect((window.firstResponder as? NSTextView)?.delegate === field)
+        // It is the one that is seen in the row, from 192 to 231.
+        #expect(view.convert(field.bounds, from: field).midY == 212 && !field.isHiddenOrHasHiddenAncestor)
     }
 
     // MARK: The picture
@@ -1031,5 +1062,28 @@ struct LayerPictureTests {
         view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
         view.layoutSubtreeIfNeeded()
         #expect(model.rowsEvaluated >= 2)
+    }
+}
+
+/// Rows that the app chooses, or the same ones as they are.
+private struct ChoiceList: View {
+    let model: Model
+    let state: DragState<Int, Int>
+    let isChosen: Bool
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(model.parts) { part in
+                    Color.white.frame(height: 36)
+                    if isChosen {
+                        LazyReorderForEach(part.items, in: part.id) { if $0.isLocked { Color.gray } else { TestRow(item: $0, model: model) } }
+                    } else {
+                        LazyReorderForEach(part.items, in: part.id) { TestRow(item: $0, model: model) }
+                    }
+                }
+            }
+        }
+        .modifier(ReorderContainer<Item, Int, EmptyView>(groups: model.parts.map(\.id), pulse: false, move: { _ in }, picture: nil, state: state))
     }
 }

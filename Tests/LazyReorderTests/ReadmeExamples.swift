@@ -1,0 +1,149 @@
+// Not @testable: what an app can write.
+import LazyReorder
+import SwiftUI
+
+/// Every example of the README, word for word: `PublicUseTests` compares them.
+enum Readme {
+    struct Item: Identifiable {
+        let id: Int
+        var title: String
+    }
+
+    struct ItemList: View {
+        @State private var items = (1...10_000).map { Item(id: $0, title: "Item \($0)") }
+
+        var body: some View {
+            ScrollView {
+                LazyVStack {
+                    LazyReorderForEach(items) { item in
+                        Text(item.title).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                    }
+                }
+            }
+            .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+        }
+    }
+
+    final class Store {
+        var order = Array(1...20)
+
+        func move(_ item: Int, before next: Int?) {
+            order.removeAll { $0 == item }
+            order.insert(item, at: next.flatMap(order.firstIndex) ?? order.endIndex)
+        }
+    }
+
+    struct StoreList: View {
+        let store = Store()
+
+        var body: some View {
+            ScrollView { LazyVStack { LazyReorderForEach(store.order.map { Item(id: $0, title: "Item \($0)") }) { Text($0.title) } } }
+                .lazyReorderContainer(for: Item.self) { move in
+                    store.move(move.item, before: move.before)
+                }
+        }
+    }
+}
+
+/// The items of the other examples have more to say.
+extension Readme {
+    enum More {
+        struct Item: Identifiable {
+            let id: Int
+            var title = "Title"
+            var isDraft = false
+            var isLocked = false
+        }
+
+        struct Part: Identifiable {
+            let id: Int
+            var title = "Part"
+            var items: [Item]
+        }
+
+        struct Row: View {
+            let item: Item
+            var body: some View { Text(item.title) }
+        }
+
+        static let parts = [Part(id: 1, items: [Item(id: 1), Item(id: 2, isLocked: true)]), Part(id: 2, items: [])]
+
+        struct Groups: View {
+            @State private var groups = parts
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        ForEach(groups) { group in
+                            Text(group.title)
+                            LazyReorderForEach(group.items, in: group.id) { item in
+                                Row(item: item)
+                            } empty: {
+                                Text("No items").frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+                    move.apply(to: &groups, items: \.items)
+                }
+            }
+        }
+
+        struct Columns: View {
+            @State private var columns = parts
+
+            var body: some View {
+                HStack {
+                    ForEach(columns) { column in
+                        ScrollView {
+                            LazyVStack {
+                                LazyReorderForEach(column.items, in: column.id, canDrop: { !$0.isDraft }) { item in
+                                    Row(item: item)
+                                }
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+                    move.apply(to: &columns, items: \.items)
+                }
+            }
+        }
+
+        struct Locks: View {
+            @State private var items = parts[0].items
+            var isReadOnly = false
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(items, canDrag: { !$0.isLocked }) { item in
+                            HStack {
+                                Text(item.title)
+                                Spacer()
+                                Image(systemName: "line.3.horizontal")
+                                    .frame(width: 24, height: 24)
+                                    .lazyReorderHandle()
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, isEnabled: !isReadOnly) { move in move.apply(to: &items) }
+            }
+        }
+
+        struct OwnPicture: View {
+            @State private var items = parts[0].items
+
+            var body: some View {
+                ScrollView { LazyVStack { LazyReorderForEach(items) { Row(item: $0) } } }
+                    .lazyReorderContainer(for: Item.self, pulse: false) { move in
+                        move.apply(to: &items)
+                    } picture: { item in
+                        Text(item.title).padding(8).background(.tint, in: .capsule)
+                    }
+            }
+        }
+    }
+}

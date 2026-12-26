@@ -10,11 +10,6 @@ final class SpaceLink<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>
     var hasOldPlace = false
 }
 
-private nonisolated struct SpacePlace: Equatable, Sendable {
-    let frame: CGRect
-    let visible: CGRect?
-}
-
 /// Of its own type, so that it is never the id an app scrolls to.
 nonisolated struct SpaceID<GroupID: Hashable & Sendable>: Hashable, Sendable {
     let group: GroupID
@@ -35,10 +30,7 @@ struct EmptySpace<Content: View, ItemID: Hashable & Sendable, GroupID: Hashable 
         Group(subviews: content()) { views in
             if views.isEmpty { Color.clear.frame(height: Self.clearHeight) } else { views }
         }
-        .onGeometryChange(for: SpacePlace.self) { space in
-            let frame = space.frame(in: .named(ContainerSpace()))
-            return SpacePlace(frame: frame, visible: space.bounds(of: .scrollView)?.offsetBy(dx: frame.minX, dy: frame.minY))
-        } action: { place in
+        .onDrawnPlaceChange(in: ContainerSpace()) { place in
             state?.placed(SpaceFrame(group: group, frame: place.frame, visible: place.visible), link)
         }
         .onAppear {

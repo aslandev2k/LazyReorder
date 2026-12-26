@@ -65,6 +65,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         self.empty = empty
     }
 
+    /// The rows of the group, or what it shows while it has none. SwiftUI asks for it, an app never does.
     public var body: some View {
         let data = data
         // Not observed by any view, so it is safe to write here.
@@ -144,12 +145,6 @@ private enum MissingContainer {
 
 /// Tells the container where a row is, and dims it while its item is held.
 struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: ViewModifier {
-    private nonisolated struct Place: Equatable, Sendable {
-        let frame: CGRect
-        let visible: CGRect?
-        let size: CGSize
-    }
-
     let id: ItemID
     let link: RowLink<ItemID, GroupID>
     /// Whether the app lets this item be dragged.
@@ -168,10 +163,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
             .environment(\.rowHandles, link.handles)
             .coordinateSpace(.named(RowSpace()))
             .opacity(isDimmed ? 0.4 : 1)
-            .onGeometryChange(for: Place.self) { row in
-                let frame = row.frame(in: .named(ContainerSpace()))
-                return Place(frame: frame, visible: row.bounds(of: .scrollView)?.offsetBy(dx: frame.minX, dy: frame.minY), size: row.size)
-            } action: { place in
+            .onDrawnPlaceChange(in: ContainerSpace()) { place in
                 guard let group = link.group else { return }
                 link.size = place.size
                 state?.placed(RowFrame(id: id, group: group, frame: place.frame, visible: place.visible), link)

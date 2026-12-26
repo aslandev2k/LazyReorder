@@ -37,7 +37,8 @@ import SwiftUI
     /// Whether the app lets the item be dragged. Read once, at the press.
     @ObservationIgnored var canDrag = true
     @ObservationIgnored let handles = RowHandles()
-    /// The row's size in its own points, which are not those of the container when the list is scaled.
+    /// The size the row is drawn with, told with its frame: in its own points, which are not those of the container when
+    /// the list is scaled.
     @ObservationIgnored var size = CGSize.zero
 
     /// Whether a press here may take the item. The row must have told its place.
@@ -381,7 +382,7 @@ struct HeldPicture {
     }
 
     func placed(_ space: SpaceFrame<GroupID>, _ link: SpaceLink<ItemID, GroupID>) {
-        link.space = space
+        link.space = held == nil ? space : space.following(link.space)
         link.hasOldPlace = false
         listChanged()
     }
@@ -408,8 +409,11 @@ struct HeldPicture {
         Task {
             let isLost = stage?.edges.isLost == true, isResized = self.isResized
             (isLookingSoon, self.isResized) = (false, false)
+            // The list has its new size now, so only the last height of an empty group counts.
+            let followed = spaces.values.filter { $0.space?.old != nil }
+            for link in followed { link.space?.old = nil }
             // The same list as before, as nearly always: nothing is asked of the window.
-            guard held != nil, isSettled, isLost || isResized else { return }
+            guard held != nil, isSettled, isLost || isResized || !followed.isEmpty else { return }
             if isLost { findList() }
             look()
         }

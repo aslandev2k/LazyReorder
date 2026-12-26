@@ -348,6 +348,8 @@ extension ShownListTests {
         }
 
         @Test func theControlsOfAnItemThatWentToAnotherGroupAreStillTheirOwn() async throws {
+            let turn = try await FocusTurn.take()
+            defer { turn.done() }
             let board = board(), field: CGFloat = 210, button: CGFloat = 270
             board.hasControls = true
             let list = try await LiveBoard(board)

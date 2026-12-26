@@ -80,21 +80,10 @@ struct DemoCasesTests {
         #expect(DemoCase.all.filter(\.canRecord).map(\.id) == [DemoCase.first.id])
     }
 
-    @Test func aCaseThatCantBeDraggedNamesItsIssue() throws {
-        let locked = try demoCase("locked"), edges = try demoCase("edges")
-        #expect(locked.way(possible: [.none, .system]) == .none && locked.state(possible: [.none, .system]).contains("waits for issue #8"))
-        #expect(edges.way(possible: [.none, .system]) == .system && edges.state(possible: [.none, .system]).contains("until issue #3"))
-        #expect(try demoCase("dragging-off").state(possible: [.none, .system]).contains("turned off"))
-        // Before macOS 27 the system has no drag.
-        #expect(edges.way(possible: [.none]) == .none && edges.state(possible: [.none]).contains("waits for issue #3"))
-    }
-
-    @Test func aCaseOfADoneIssueIsDraggedByTheLibrary() throws {
+    @Test func everyCaseIsDraggedByTheLibrary() throws {
         let all = DragWay.allCases
-        #expect(DemoCase.done == [2, 3, 4, 5, 6, 7, 8])
         for demoCase in DemoCase.all {
-            #expect((demoCase.way(possible: all) == .library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")
-            #expect(demoCase.ways(possible: all).contains(.library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")
+            #expect(demoCase.way(possible: all) == .library && demoCase.ways(possible: all).contains(.system) == demoCase.worksWithSystem, "\(demoCase.id)")
         }
         // To compare with, where the system can do it.
         #expect(DemoCase.first.ways(possible: all) == all && DemoCase.first.state(possible: all).contains("compare"))

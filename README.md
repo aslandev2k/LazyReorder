@@ -2,41 +2,88 @@
 
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
-**Status: in the making. An item can be dragged to another place, also further than the screen
-shows, into an empty group and into another list; single items can be locked, a row can be dragged by
-a handle alone, a drag can be cancelled, and clicks and menus of a row still work.
-There is no release yet.**
+**Status: what is listed below works, and there is no release yet. Still to come before the first one: the last
+work on speed, and a try on a Mac with macOS 26. So far it was tried on macOS 27 only.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
 own instead, so that it decides how an item lands.
 
-## What the first version must do
+## What it does
 
-- Stay lazy: only items in or near the visible area are built, in a list of 10,000.
-- Drop with no wait: the item is in its new place from the first frame after the release.
-- Move items between groups of a list, and between lists.
-- Handle items of any height, also when a height changes on screen.
-- Scroll at the edges, cancel with Esc, respect Reduce Motion.
-- Lock single items, drag by a handle.
+- Stays lazy: only items in or near the visible area are built, in a list of 10,000 too.
+- Drops with no wait: the first frame the app draws after the release has the item in its new place, and nothing slides.
+- Shows where the item would land with a line. No other item moves while one is held.
+- Moves items between groups of a list, and between lists of a window, empty ones too.
+- Takes items of any height, also when a height changes on screen or while an item is held.
+- Scrolls at the edges, to the very start and end of the list.
+- Cancels with Esc, with a drop outside, and when the window or the app loses the keyboard.
+- Leaves clicks, buttons, text fields and menus in a row as they are.
+- Locks single items, and drags by a handle.
+- Shows a pulse around the item on a drop, but not with Reduce Motion.
 
-The full list, with numbers, is in [STANDARDS.md](STANDARDS.md).
+The full list, with numbers, is in [STANDARDS.md](STANDARDS.md). What it does not do is [below](#what-it-does-not-do).
 
-Not in the first version: horizontal lists, grids, iOS, dragging several items at once, moving items
-with the keyboard.
+## Requirements
 
-## How to use it
+macOS 26 or later, Swift 6.2.
+
+## How to add it
+
+There is no release yet, so take the branch `main` in your `Package.swift`:
+
+```swift
+.package(url: "https://github.com/aslandev2k/LazyReorder.git", branch: "main")
+```
+
+And in the target that uses it:
+
+```swift
+.product(name: "LazyReorder", package: "LazyReorder")
+```
+
+## The shortest example
 
 Put `LazyReorderForEach` in place of `ForEach`, and `lazyReorderContainer` on the scroll view:
 
 ```swift
-ScrollView {
-    LazyVStack {
-        LazyReorderForEach(items) { item in Row(item: item) }
+import LazyReorder
+import SwiftUI
+
+struct Item: Identifiable {
+    let id: Int
+    var title: String
+}
+
+struct ItemList: View {
+    @State private var items = (1...10_000).map { Item(id: $0, title: "Item \($0)") }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack {
+                LazyReorderForEach(items) { item in
+                    Text(item.title).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
     }
 }
-.lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
 ```
+
+`move` is called once for each drop that changes the order. Change your data right there, not later: until then the
+item is shown in its old place.
+
+When your data is not an array, move the item in your own store. `before` is the item it now stands before, or `nil`
+when it is the last one of its group:
+
+```swift
+.lazyReorderContainer(for: Item.self) { move in
+    store.move(move.item, before: move.before)
+}
+```
+
+## Groups
 
 A list with groups says which one each row is in, and which groups there are:
 
@@ -64,14 +111,13 @@ ScrollView {
   background changes then, as wide as the view is. Left out, or with nothing inside, it is a clear
   space 32 points high.
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
-  one below. Headings that stay in view (`pinnedViews: .sectionHeaders`) are not supported yet: a
-  press or a drop on one means the row under it.
-- Use one type of view for the rows of all groups, and put what differs from group to group inside
-  the closure of the row, not around the `LazyReorderForEach`.
+  one below.
+- `move.group` is the group the item was dropped into.
+
+## Two lists and more
 
 To move items between lists too, put one container around all of them and give it the groups of all.
-Each list is a `ScrollView` of its own, and they must not overlap, as a drawer over a list would.
-`canDrop` refuses an item for a group:
+Each list is a `ScrollView` of its own. `canDrop` refuses an item for a group:
 
 ```swift
 HStack {
@@ -93,35 +139,85 @@ HStack {
 - `canDrop` is asked once for each drag, when the item first comes to the group. A group that refuses
   it shows no line and takes nothing. Within its own group an item can always be moved.
 - An empty list with nothing else in it takes an item anywhere, and all of it changes its background.
-- In another list SwiftUI builds a new row for the item: it does not keep the keyboard focus or its
-  `@State`. In another group of the same list it does.
 
-In every list:
+## Locks and handles
 
-- `move` is called once for each drop that changes the order. Change your data right there, not
-  later: until then the item is shown in its old place. `move.item`, `move.group` and `move.before`
-  say what to do when your data is not an array.
-- Held near the top or bottom edge of a list, an item scrolls it, to its very start and end. There is
-  nothing to write for it. The wheel and the trackpad scroll while an item is held, too.
-  To keep a list from scrolling, put `scrollDisabled` after `lazyReorderContainer`: directly on the
-  `ScrollView` it is not seen by the library, and the list still scrolls at its edges.
+`canDrag` locks single items: they can't be dragged, and others can still be moved past them. `lazyReorderHandle` makes
+a view in a row the only part that starts a drag. Make it at least 24 by 24 points:
+
+```swift
+LazyReorderForEach(items, canDrag: { !$0.isLocked }) { item in
+    HStack {
+        Text(item.title)
+        Spacer()
+        Image(systemName: "line.3.horizontal")
+            .frame(width: 24, height: 24)
+            .lazyReorderHandle()
+    }
+}
+```
+
+`isEnabled: false` turns dragging off for all of a container. Clicks and menus still work:
+
+```swift
+.lazyReorderContainer(for: Item.self, isEnabled: !isReadOnly) { move in move.apply(to: &items) }
+```
+
+## The picture and the pulse
+
+A picture of the row follows the pointer. Give `picture:` to draw your own, and `pulse: false` for a drop without the
+pulse, one band in the accent color that goes once around the item:
+
+```swift
+.lazyReorderContainer(for: Item.self, pulse: false) { move in
+    move.apply(to: &items)
+} picture: { item in
+    Text(item.title).padding(8).background(.tint, in: .capsule)
+}
+```
+
+## Good to know
+
 - Clicks, double clicks, buttons, text fields and context menus in a row work as before: a drag starts
-  only after 4 points. A drag that starts on a button or a text field belongs to that control, so a row
-  that is a `Button` as a whole can't be dragged: use `onTapGesture` for a row that is clicked.
-- Esc, a drop outside the list, and the window or app losing the keyboard cancel a drag: nothing
-  moves, and `move` is not called. Esc cancels when the window of the list has the keyboard. While
-  no item is held, Esc reaches your app as usual.
-- `canDrag: { !$0.isLocked }` on `LazyReorderForEach` locks single items: they can't be dragged, and
-  others can still be moved past them.
-- `.lazyReorderHandle()` on a view in a row makes it the only part that starts a drag. Make it at least
-  24 by 24 points, and no `Button`: a drag that starts on one is the button's own.
-- `isEnabled: false` on `lazyReorderContainer` turns dragging off. Clicks and menus still work.
-- A picture of the row follows the pointer. Give `picture:` to draw your own.
-- On a drop a band in the accent color pulses once around the item. `pulse: false` turns it off.
+  only after 4 points.
+- Esc cancels a drag when the window of the list has the keyboard. While no item is held, Esc reaches your app as usual.
+  A drag that is cancelled moves nothing, and `move` is not called.
+- There is nothing to write for the scrolling at the edges. The wheel and the trackpad scroll while an item is held, too.
 
-## Requirements
+## What it does not do
 
-macOS 26 or later, Swift 6.2.
+Not in the first version: horizontal lists, grids, iOS, dragging several items at once, moving
+items with the keyboard.
+
+What a list has to keep to:
+
+- **One `ScrollView` for each list**, and lists that do not overlap, as a drawer over a list would.
+- **One type of view for the rows of all groups.** Put what differs from group to group inside the closure of the row,
+  not around the `LazyReorderForEach`.
+- **No `Button` as a whole row or as a handle.** A drag that starts on a button or a text field belongs to that control.
+  Use `onTapGesture` for a row that is clicked.
+- **`scrollDisabled` after `lazyReorderContainer`.** Directly on the `ScrollView` it is not seen by the library, and the
+  list still scrolls at its edges.
+- **No list, group or row that is turned or mirrored inside the container**, with `rotationEffect` or a negative
+  `scaleEffect`. What is inside a row may be, a handle too.
+- **No padding around the stack of a list that may be empty.** With padding only the space of the empty group takes an
+  item, not all of the list. For space at the edges use `contentMargins`.
+
+What is not right yet:
+
+- Headings that stay in view (`pinnedViews: .sectionHeaders`) are not supported: a press or a drop on one means the row
+  under it.
+- With `contentMargins` a row can't be taken at the part of it that is seen in the margin, and its picture is without
+  that part.
+- An item that is dropped beside a row that is cut off at the edge of the list can land where it is not seen: the
+  place is at the end of that row which is out of sight.
+- Between rows of very different heights a list sometimes shows another part of itself when an item from above the view
+  is dropped. SwiftUI does the same when the data changes with no drag and without this library.
+- In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must
+  stay belongs in your data. Within one list, also from group to group, both stay.
+- When a button in a row goes away or is disabled while it is pressed, the rest of that press can drag the row.
+- When another mouse button was already down before a drag and comes up while the item is held, the drag ends there: the
+  item is dropped where the line is, or nothing moves.
 
 ## Try the demo
 
@@ -133,18 +229,21 @@ The sidebar has a case for each thing that can be tried by hand: long lists, ver
 empty groups, two lists, locked items and more. Each one says what to try and what to expect,
 and shows the moves the app was told of. Command-R puts it back as it was at the start.
 
-The cases that are done are dragged with the library. What it can't do yet is dragged with SwiftUI's own
-`reorderable()` on macOS 27, or names the issue it waits for. The picker below the lists changes
-between the two, to compare them. In the first case, turn on Record to see what each drop did.
+Every case is dragged with the library. On macOS 27 the picker below the lists changes to SwiftUI's own
+`reorderable()`, where that can do the same, to compare the two. In the first case, turn on Record to see what each
+drop did.
 
-The demo can also drag by itself and print how smooth it was, from a release build:
+The demo can also drag by itself and print how smooth it was, from a release build. It ends with code 2 when a limit of
+[STANDARDS.md](STANDARDS.md) is missed or not proven:
 
 ```sh
+swift run -c release LazyReorderDemo --measure library
 swift run -c release LazyReorderDemo --help
 ```
 
 Or drag by itself and say of each thing if it is right, here for scrolling at the edges, for groups,
-for two lists, for clicks, the menu and hover, for what cancels a drag, and for locks and handles:
+for two lists, for clicks, the menu and hover, for what cancels a drag, for locks and handles, and for heights that
+change. It ends with code 1 when one is not:
 
 ```sh
 swift run LazyReorderDemo --check edges
@@ -153,6 +252,7 @@ swift run LazyReorderDemo --check lists
 swift run LazyReorderDemo --check controls
 swift run LazyReorderDemo --check cancel
 swift run LazyReorderDemo --check locks
+swift run LazyReorderDemo --check heights
 ```
 
 ## License

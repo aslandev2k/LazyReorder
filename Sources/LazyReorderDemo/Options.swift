@@ -22,6 +22,8 @@ nonisolated enum CheckName: String, CaseIterable, Sendable {
     case cancel
     /// Locked items, a handle, and dragging turned off.
     case locks
+    /// Heights that change, with nothing held and while an item is held.
+    case heights
 
     /// Seconds after which the run is stopped.
     var limit: Double {
@@ -32,6 +34,7 @@ nonisolated enum CheckName: String, CaseIterable, Sendable {
         case .controls: 60
         case .cancel: 60
         case .locks: 60
+        case .heights: 60
         }
     }
 }
@@ -63,6 +66,7 @@ nonisolated enum Options: Equatable, Sendable {
         LazyReorderDemo                 opens the window, to drag by hand
         LazyReorderDemo --probe         finds out whether mouse events sent to the app alone drive a drag
         LazyReorderDemo --measure WAY   drags by itself and prints how smooth it was; WAY: system, library
+                                        ends with code 2 when a limit is missed or not proven, 1 when it could not run
             --drops N                   how many drops, 20 if not given; for library as many
                                         again with the pulse turned off
             --mouse pointer|queue|process
@@ -70,10 +74,10 @@ nonisolated enum Options: Equatable, Sendable {
                                         if not given: pointer for system, queue for library
             --heights same|mixed        plain rows (as given), or rows of very different heights
             --file PATH                 writes every frame, turn and move as JSON
-        LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
             --whole-screen              for library only: records the whole screen beside the demo's own windows,
                                         and says where a late change of the picture came from
                                         after a drop without the pulse
+        LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
         LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
                                         line that starts with "first-press"; start it 20 times for 20 of them
             --heights same|mixed        as above

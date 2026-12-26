@@ -47,10 +47,17 @@ extension MainThreadTests {
             #expect(posted.map(\.type) == [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp] && posted.map(\.buttonNumber) == [0, 0, 1, 1])
             #expect(posted.allSatisfy { $0.window === window && $0.locationInWindow == posted[0].locationInWindow && $0.clickCount == 1 })
 
-            try list.enter(at: CheckList.row(1))
+            // The first hover of a new window is sent once more at each look: on a busy Mac it is sometimes not told.
             for row in [1, 4, 2] {
-                try list.hover(at: CheckList.row(row))
-                try await RunApp.wait("the pointer over Item \(row) is told", limit: 2) { log.hovered == [row] }
+                if row != 1 { try list.hover(at: CheckList.row(row)) }
+                try await RunApp.wait("the pointer over Item \(row) is told", limit: 2) {
+                    if log.hovered == [row] { return true }
+                    if row == 1 {
+                        try? list.enter(at: CheckList.row(row))
+                        try? list.hover(at: CheckList.row(row))
+                    }
+                    return false
+                }
             }
         }
     }

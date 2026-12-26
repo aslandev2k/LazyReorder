@@ -83,8 +83,7 @@ nonisolated struct DemoLists: Equatable, Sendable {
         switch change {
         case .height(let id):
             guard let place = place(of: id) else { return false }
-            let height = self[place.list][place.group].items[place.index].height
-            self[place.list][place.group].items[place.index].height = height < 100 ? 120 : 40
+            return setHeight(self[place.list][place.group].items[place.index].height < 100 ? 120 : 40, of: id)
         case .delete(let id):
             guard let place = place(of: id) else { return false }
             self[place.list][place.group].items.remove(at: place.index)
@@ -93,6 +92,13 @@ nonisolated struct DemoLists: Equatable, Sendable {
             let item = DemoItem(id: last + 1, height: 40, hue: DemoItem.hue(of: last + 1))
             self[place.list][place.group].items.insert(item, at: place.index + 1)
         }
+        return true
+    }
+
+    /// Returns whether the item is there.
+    mutating func setHeight(_ height: CGFloat, of id: Int) -> Bool {
+        guard let place = place(of: id) else { return false }
+        self[place.list][place.group].items[place.index].height = height
         return true
     }
 

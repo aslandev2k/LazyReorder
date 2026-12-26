@@ -50,10 +50,80 @@ private struct FullUse: View {
 
 struct PublicUseTests {
     @Test func theExamplesOfTheReadmeShow() {
-        for view in [NSHostingView(rootView: PlainUse()), NSHostingView(rootView: FullUse())] as [NSView] {
+        for view in [
+            NSHostingView(rootView: PlainUse()), NSHostingView(rootView: FullUse()), NSHostingView(rootView: Readme.ItemList()), NSHostingView(rootView: Readme.StoreList()),
+            NSHostingView(rootView: Readme.More.Groups()), NSHostingView(rootView: Readme.More.Columns()), NSHostingView(rootView: Readme.More.Locks()),
+            NSHostingView(rootView: Readme.More.OwnPicture()),
+        ] as [NSView] {
             view.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
             view.layoutSubtreeIfNeeded()
             #expect(view.fittingSize.width > 0)
+        }
+    }
+
+    /// Nothing in the README that was not compiled. How far a line stands in does not count.
+    @Test func everyExampleOfTheReadmeIsCompiled() throws {
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), root = here.deletingLastPathComponent().deletingLastPathComponent()
+        func lines(_ text: String) -> String {
+            text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("import ") }.joined(separator: "\n")
+        }
+        let compiled = lines(try String(contentsOf: here.appending(path: "ReadmeExamples.swift"), encoding: .utf8))
+        let manifest = lines(try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8))
+        let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
+        let examples = readme.components(separatedBy: "```swift\n").dropFirst().map { lines($0.components(separatedBy: "\n```")[0]) }
+        #expect(examples.count == 9)
+        for example in examples {
+            // Two lines for the manifest of an app. The names in them are those of this package.
+            if example.hasPrefix(".package(") || example.hasPrefix(".product(") {
+                #expect(example.contains("LazyReorder") && manifest.contains(".library(name: \"LazyReorder\""))
+            } else {
+                #expect(compiled.contains(example), "\(example)")
+            }
+        }
+    }
+}
+
+extension ShownListTests {
+    /// The shortest example of the README, copied into an app: it can be dragged by any part of a row, back and forth.
+    @Suite struct ReadmeTests {
+        @Test func theShortestExampleWorks() async throws {
+            let window = EventWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: Readme.ItemList())
+            view.sizingOptions = []
+            window.contentView = view
+            window.orderFrontRegardless()
+            defer { window.contentView = nil; window.orderOut(nil) }
+            #expect(window.screen == nil)
+            func settle(_ turns: Int = 5) async throws { for _ in 0..<turns { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(8)) } }
+            // Without the pulse, which has a layer of its own above the list.
+            func picture() throws -> Data {
+                let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: picture)
+                return try #require(picture.tiffRepresentation)
+            }
+            /// - Parameter x: right of the text there is nothing drawn.
+            func drag(_ from: CGFloat, _ to: CGFloat, x: CGFloat) async throws {
+                let way: [(NSEvent.EventType, CGFloat)] = [(.leftMouseDown, from), (.leftMouseDragged, (from + to) / 2), (.leftMouseDragged, to), (.leftMouseDragged, to), (.leftMouseUp, to)]
+                for (type, y) in way {
+                    window.sendEvent(try #require(NSEvent.mouseEvent(
+                        with: type, location: CGPoint(x: x, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+                    )))
+                    try await settle()
+                }
+                // The pulse is over.
+                try await Task.sleep(for: .milliseconds(800))
+                try await settle()
+            }
+            try await settle(30)
+            let start = try picture()
+            // Rows of 32 and 8 between them: the fourth one before the second, and back.
+            try await drag(136, 44, x: 280)
+            let moved = try picture()
+            #expect(moved != start)
+            try await drag(56, 150, x: 20)
+            #expect(try picture() == start)
         }
     }
 }

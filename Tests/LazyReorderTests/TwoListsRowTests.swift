@@ -243,7 +243,9 @@ extension ShownBoardTests {
     /// Within one list SwiftUI keeps the row, with its focus and state. From list to list the other stack builds a
     /// row of its own, with a new state and without the focus, also without the library (macOS 27.3). The docs of
     /// `row:` say so: when this fails, they can change.
-    @Test(arguments: [true, false], [false, true]) func focusAndStateStayWhereSwiftUIKeepsTheRow(isOneList: Bool, isPlain: Bool) throws {
+    @Test(arguments: [true, false], [false, true]) func focusAndStateStayWhereSwiftUIKeepsTheRow(isOneList: Bool, isPlain: Bool) async throws {
+        let turn = try await FocusTurn.take()
+        defer { turn.done() }
         let notes = Notes([5, 1], [2])
         notes.a[0].hasField = true
         let list = show(notes, isOneList: isOneList, isPlain: isPlain)

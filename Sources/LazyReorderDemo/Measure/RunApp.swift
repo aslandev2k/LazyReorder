@@ -63,7 +63,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
             do {
                 switch work {
                 case .probe: try await SendProbe().run()
-                case .measure(let measure): try await MeasureRun(measure).run()
+                case .measure(let measure): code = DropSummary.exitCode(for: try await MeasureRun(measure).run())
                 case .check(let name): if try await !CheckRun().run(name) { code = 1 }
                 case .firstPress(let heights): try await MeasureRun(.init(way: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
                 }
@@ -80,7 +80,8 @@ final class RunApp: NSObject, NSApplicationDelegate {
     }
 
     /// A window above all others that does not take the keyboard. With `holding`, it is placed so that
-    /// this point of the screen is at `anchor` of the content, as far as the screen allows.
+    /// this point of the screen is at `anchor` of the content, as far as the screen allows. Without it the window is put
+    /// beside the real pointer: a row under that would be hovered too.
     /// - Parameter isOffScreen: for a test, beside every screen.
     static func window<Content: View>(_ content: Content, size: CGSize, holding point: CGPoint? = nil, at anchor: CGPoint = .zero, isOffScreen: Bool = false) throws -> (NSWindow, NSView) {
         let screens = NSScreen.screens
@@ -97,16 +98,22 @@ final class RunApp: NSObject, NSApplicationDelegate {
             window.styleMask = [.borderless]
             window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
         } else {
-            window.setFrameOrigin(origin(window: window.frame.size, content: size, in: screen.visibleFrame, holding: point, at: anchor))
+            window.setFrameOrigin(origin(window: window.frame.size, content: size, in: screen.visibleFrame, holding: point, at: anchor, beside: NSEvent.mouseLocation))
         }
         window.orderFrontRegardless()
         return (window, view)
     }
 
-    /// Lower left corner of the window. Without a point: the middle of the screen.
-    /// - Parameter anchor: from the top left corner of the content.
-    nonisolated static func origin(window: CGSize, content: CGSize, in area: CGRect, holding point: CGPoint?, at anchor: CGPoint) -> CGPoint {
-        guard let point else { return CGPoint(x: area.midX - window.width / 2, y: area.midY - window.height / 2) }
+    /// Lower left corner of the window. Without a point: the middle of the screen, or its side that is further from the pointer.
+    /// - Parameters:
+    ///   - anchor: from the top left corner of the content.
+    ///   - pointer: where the real one is.
+    nonisolated static func origin(window: CGSize, content: CGSize, in area: CGRect, holding point: CGPoint?, at anchor: CGPoint, beside pointer: CGPoint? = nil) -> CGPoint {
+        guard let point else {
+            let middle = CGPoint(x: area.midX - window.width / 2, y: area.midY - window.height / 2)
+            guard let pointer, CGRect(origin: middle, size: window).insetBy(dx: -20, dy: -20).contains(pointer) else { return middle }
+            return CGPoint(x: pointer.x < area.midX ? area.maxX - window.width : area.minX, y: middle.y)
+        }
         return CGPoint(
             x: max(area.minX, min(area.maxX - window.width, point.x - anchor.x)),
             y: max(area.minY, min(area.maxY - window.height, point.y - (content.height - anchor.y)))

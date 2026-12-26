@@ -8,6 +8,9 @@ extension View {
     ///
     /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
     /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
+    ///
+    /// No list, group or row may be turned or mirrored inside this view, with `rotationEffect` or a negative
+    /// `scaleEffect`. What is inside a row may be, a handle too.
     /// - Parameters:
     ///   - item: the type of the items.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
@@ -36,7 +39,8 @@ extension View {
     ///     that update, so that the item is in its place at once.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
-    ///   - picture: what follows the pointer in place of a picture of the row.
+    ///   - picture: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
+    ///     same part of it as the row was, and says nothing about where the item lands.
     public func lazyReorderContainer<Item: Identifiable, Picture: View>(
         for item: Item.Type, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
@@ -57,6 +61,9 @@ extension View {
     ///
     /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
     /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
+    ///
+    /// No list, group or row may be turned or mirrored inside this view, with `rotationEffect` or a negative
+    /// `scaleEffect`. What is inside a row may be, a handle too.
     ///
     /// Headings that stay at the top (`pinnedViews: .sectionHeaders`) are not supported yet: a press or a
     /// drop on one means the row under it.
@@ -106,7 +113,8 @@ extension View {
     ///     that update, so that the item is in its place at once.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
-    ///   - picture: what follows the pointer in place of a picture of the row.
+    ///   - picture: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
+    ///     same part of it as the row was, and says nothing about where the item lands.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>(
         for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
@@ -157,7 +165,9 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
             .gesture(drag, isEnabled: isEnabled)
             .coordinateSpace(.named(ContainerSpace()))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { state.bounds = CGRect(origin: .zero, size: $0) }
-            .overlay { ReorderLayer(state: state, picture: picture) }
+            // The line and what is with it are not animated. In a group they still go along when the app animates what is
+            // above the container.
+            .overlay { ReorderLayer(state: state, picture: picture).geometryGroup() }
             .onChange(of: pulse && !isMotionReduced, initial: true) { state.showsPulse = $1 }
             .onChange(of: isEnabled) { if !$1 { state.cancel() } }
             .onChange(of: isScrollEnabled, initial: true) { state.isScrollEnabled = $1 }

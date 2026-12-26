@@ -12,6 +12,7 @@ struct CheckRulesTests {
         #expect(try Options.parse(["--check", "controls"]) == .check(.controls))
         #expect(try Options.parse(["--check", "cancel"]) == .check(.cancel) && CheckName.cancel.limit <= 60)
         #expect(try Options.parse(["--check", "locks"]) == .check(.locks))
+        #expect(try Options.parse(["--check", "heights"]) == .check(.heights))
         #expect(Options.helpText.contains("--check NAME") && CheckName.allCases.allSatisfy { Options.helpText.contains($0.rawValue) && $0.limit <= 120 })
     }
 
@@ -45,10 +46,23 @@ struct CheckRulesTests {
     }
 
     @Test func aWrongThingFailsAndSaysWhatWasWanted() async throws {
-        let run = CheckRun()
+        let run = CheckRun(isOffScreen: true)
         #expect(run.check("one", true, seen: "1", wanted: "1") && !run.check("two", false, seen: "3", wanted: "2"))
         let isTold = try await run.check("three", within: 0.02, wanted: "4", { false }, seen: { "5" })
         #expect(!isTold && run.lines == ["PASS one: 1", "FAIL two: wanted 2, seen 3", "FAIL three: wanted 4 within 0.02 s, seen 5"])
+    }
+
+    /// Beside the screen the system is not asked: the test says it.
+    @Test func aWrongThingNamesTheAppThatWasInFront() {
+        let run = CheckRun(isOffScreen: true), why = ". Since the last check another app was in front, which may be why: "
+        run.cameToFront("Mail")
+        run.check("one", true, seen: "1", wanted: "1")
+        // Mail still is, and Notes was for a moment.
+        run.cameToFront("Notes")
+        run.cameToFront(nil)
+        run.check("two", false, seen: "1", wanted: "2")
+        run.check("three", false, seen: "1", wanted: "2")
+        #expect(run.lines == ["PASS one: 1", "FAIL two: wanted 2, seen 1\(why)Mail, Notes", "FAIL three: wanted 2, seen 1"])
     }
 }
 
@@ -154,8 +168,8 @@ extension MainThreadTests {
             #expect(CheckList.isPicture(first, at: before) && list.isLineRight(first, pointer: before) && first.line == 436, "\(first)")
 
             // The movement to 414 is not handled yet: this is what one look sees, and it is told apart by the picture.
-            let (early, looks) = try await list.look(heldAt: point, limit: 0.05)
-            #expect(early.line == 436 && !CheckList.isPicture(early, at: point) && !list.isLineRight(early, pointer: point) && looks > 1, "\(early)")
+            let (early, looks) = try await list.look(heldAt: point, limit: 0)
+            #expect(early.line == 436 && !CheckList.isPicture(early, at: point) && !list.isLineRight(early, pointer: point) && looks == 2, "\(early)")
             let later = Task { try await Task.sleep(for: .milliseconds(20)); try mouse(.leftMouseDragged, point.y) }
             let (look, _) = try await list.look(heldAt: point)
             try await later.value

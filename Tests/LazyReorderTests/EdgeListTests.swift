@@ -334,6 +334,22 @@ extension ShownListTests {
             isKnown(passedOver)
         }
 
+        /// The same with rows that end between two pixels: the list goes back by the least that shows the item.
+        @Test(arguments: [true, false], [1.0, 2]) func aDropAtTheEdgeBetweenRowsThatEndBetweenPixelsIsSeenAtOnce(isLow: Bool, scale: CGFloat) throws {
+            for heights in [[30.6], [28.25], [30.6, 28.25]] as [[CGFloat]] { for spacing in [0, 7.3] as [CGFloat] {
+                let height: (Int) -> CGFloat = { heights[$0 % heights.count] }
+                var passedOver: [String] = []
+                for frames in [150, 187, 230, 262] {
+                    let list = ShownList(.long(height), spacing: spacing, scale: scale)
+                    defer { list.close() }
+                    if !isLow { list.scroll(to: 6_000); list.settle(20) }
+                    let start = try #require(list.state.links.values.compactMap { $0.row?.frame }.filter { $0.minY > 200 }.min { $0.minY < $1.minY })
+                    try dropAtTheEdge(list, from: CGPoint(x: 40, y: start.midY), isLow: isLow, frames: frames, spacing: spacing, height: height, isTight: true, passedOver: &passedOver)
+                }
+                #expect(passedOver.isEmpty, "\(heights) by \(spacing): \(passedOver)")
+            } }
+        }
+
         /// The same far down in 10,000 rows from 28 to 1,600 high. There SwiftUI guesses the heights of most of them,
         /// and the offset may grow by thousands while the rows that are seen stand still.
         @Test(arguments: [true, false], [(share: 200, seed: 4), (200, 8)]) func aDropBetweenRowsOfAllHeightsIsSeenAtOnce(isLow: Bool, rowsAre: (share: Int, seed: UInt64)) throws {
@@ -399,8 +415,10 @@ extension ShownListTests {
             withKnownIssue("Show an item that is dropped beside a very tall row") { #expect(passedOver.isEmpty) }
         }
 
-        /// - Parameter passedOver: gets the drops where all of the item is out of sight at the real place of the line.
-        private func dropAtTheEdge(_ list: ShownList, from start: CGPoint, isLow: Bool, frames: Int, spacing: CGFloat, height heightOf: (Int) -> CGFloat, isCounted: Bool = true, passedOver: inout [String]) throws {
+        /// - Parameters:
+        ///   - isTight: whether the list has to go back by the least that shows the item, to a point.
+        ///   - passedOver: gets the drops where all of the item is out of sight at the real place of the line.
+        private func dropAtTheEdge(_ list: ShownList, from start: CGPoint, isLow: Bool, frames: Int, spacing: CGFloat, height heightOf: (Int) -> CGFloat, isCounted: Bool = true, isTight: Bool = false, passedOver: inout [String]) throws {
             let point = isLow ? low : high
             list.drag(start, point)
             let item = try #require(list.state.held)
@@ -428,7 +446,13 @@ extension ShownListTests {
                 passedOver.append("\(name), the line was at \(edge)")
                 return
             }
-            #expect(row.height == height)
+            #expect(abs(row.height - height) < 0.01)
+            if isTight {
+                // Below the line, as SwiftUI puts it, or as far up as it takes to be seen. The other way round it is the
+                // same above the first row that is seen, and right at the line below that one.
+                let wanted = isLow ? [max(edge, min(edge + spacing + height, 400))] : [edge, min(edge, max(edge - spacing - height, 0))]
+                #expect(wanted.contains { abs((isLow ? row.maxY : row.minY) - $0) <= 1.01 }, "\(name): \(row), the line at \(edge), wanted \(wanted)")
+            }
             // As a whole when it was seen as a whole there. At most as far as that, and at most a row and a space from it.
             let isWhole = row.minY >= -0.6 && row.maxY <= 400.6
             #expect(isWhole || abs(row.minY - old.lowerBound) <= spacing + 0.6, "\(name): \(row), before \(old)")

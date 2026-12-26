@@ -229,6 +229,8 @@ extension ShownListTests {
 
         /// A field that is typed in takes Esc itself, if it gets it.
         @Test func escEndsTheDragWithTheFocusInAField() async throws {
+            let turn = try await FocusTurn.take()
+            defer { turn.done() }
             let model = Model.long()
             model.parts[0].items[3].hasField = true
             let list = try await LiveList(model)

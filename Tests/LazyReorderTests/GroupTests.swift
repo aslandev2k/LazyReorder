@@ -114,6 +114,21 @@ struct DropTargetTests {
         #expect(target(150, Shown(spaces: [SpaceFrame(group: "a", frame: CGRect(x: 0, y: 36, width: 300, height: 32), visible: nil)]))?.group == "a")
     }
 
+    /// The list is told its new size later in the turn: until then the heights the space had count as well, and no other.
+    @Test func aSpaceThatChangesIsAllOfItsListBeforeThatKnowsItsSize() {
+        func space(_ height: CGFloat) -> SpaceFrame<String> {
+            SpaceFrame(group: "a", frame: CGRect(x: 0, y: 0, width: 300, height: height), visible: CGRect(x: 0, y: 0, width: 300, height: 400))
+        }
+        func isWhole(_ space: SpaceFrame<String>, _ content: CGFloat) -> Bool { space.holding(CGSize(width: 300, height: content)).isWholeList }
+        var last = space(100).following(space(70).following(space(40)))
+        for content in [40, 70, 100] as [CGFloat] { #expect(isWhole(last, content), "\(content)") }
+        for content in [30, 140] as [CGFloat] { #expect(!isWhole(last, content), "\(content)") }
+        // Only moved: it is still not known to the list.
+        #expect(isWhole(space(100).following(last), 40) && space(100).following(space(100)).old == nil)
+        last.old = nil
+        #expect(isWhole(last, 100) && !isWhole(last, 40))
+    }
+
     /// The space may be told to be gone a little after the first row is there.
     @Test func whereARowHasComeTheSpaceNoLongerCounts() {
         var all = shown([[1]])

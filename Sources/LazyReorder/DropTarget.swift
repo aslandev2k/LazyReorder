@@ -8,6 +8,16 @@ nonisolated struct SpaceFrame<GroupID: Hashable & Sendable>: Equatable, Sendable
     let visible: CGRect?
     /// The size of everything the list holds. `nil`: not known.
     var content: CGSize?
+    /// The heights it had until now that the size of the list may still be from: it follows later in the same turn.
+    var old: ClosedRange<CGFloat>?
+
+    /// The same place, told after another one that the list may not have followed yet.
+    func following(_ last: Self?) -> Self {
+        guard let last, last.old != nil || last.frame.height != frame.height else { return self }
+        var space = self
+        space.old = min(last.old?.lowerBound ?? .infinity, last.frame.height)...max(last.old?.upperBound ?? 0, last.frame.height)
+        return space
+    }
 
     func holding(_ content: CGSize?) -> Self {
         var space = self
@@ -25,7 +35,8 @@ nonisolated struct SpaceFrame<GroupID: Hashable & Sendable>: Equatable, Sendable
     var isWholeList: Bool {
         guard let visible, let content else { return false }
         // Where it starts too: a heading that has just come is not in the size yet.
-        return abs(frame.minY - visible.minY) < 1 && abs(content.height - frame.height) < 1
+        let least = min(old?.lowerBound ?? .infinity, frame.height), most = max(old?.upperBound ?? 0, frame.height)
+        return abs(frame.minY - visible.minY) < 1 && content.height > least - 1 && content.height < most + 1
             && content.height < visible.height + 1 && content.width < visible.width + 1
     }
 }

@@ -82,7 +82,8 @@ final class MeasureRun {
         guard record.outcome == .landed else { throw RunFailure(record.outcome.text) }
     }
 
-    func run() async throws {
+    /// - Returns: what of STANDARDS.md the run does not prove. Empty: all limits are met.
+    func run() async throws -> [String] {
         let stage = try await begin(), model = stage.model, recorder = stage.recorder, hand = stage.hand
 
         // On a picture that stands still only the strip changes. If it is not seen, the summary must not say it was.
@@ -138,6 +139,12 @@ final class MeasureRun {
             try encoder.encode(File(summary: summary, plainMoves: plain, backWork: before?.backWork, lateChanges: late, drops: records)).write(to: URL(fileURLWithPath: file))
             print("every frame, turn and move: \(file)")
         }
+        let shortfalls = summary.shortfalls(
+            pictures: isLibrary ? Share(right: heldPictures.count { $0 }, all: heldPictures.count) : nil,
+            secondDrags: quick.map { Share(right: $0, all: Self.quickTries) }
+        )
+        print(DropSummary.text(for: shortfalls))
+        return shortfalls
     }
 
     private struct File: Encodable {

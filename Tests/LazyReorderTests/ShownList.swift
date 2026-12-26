@@ -84,12 +84,13 @@ final class ShownList {
     let window: NSWindow
     let view: NSView
 
-    init<Picture: View>(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false, picture: ((Item) -> Picture)?) {
+    init<Picture: View>(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false, scale: CGFloat? = nil, picture: ((Item) -> Picture)?) {
         self.model = model
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: [.titled], backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
+        window = Self.window()
         let host = NSHostingView(rootView: TestList(model: model, state: state, spacing: spacing, pulse: pulse, picture: picture)
             .environment(\.layoutDirection, direction)
+            // Pixels in a point. Not given: as the screen has them.
+            .transformEnvironment(\.displayScale) { if let scale { $0 = scale } }
             // Only the system can set the public one.
             .environment(\._accessibilityReduceMotion, isMotionReduced))
         host.sizingOptions = []
@@ -98,8 +99,25 @@ final class ShownList {
         settle(20)
     }
 
-    convenience init(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false) {
-        self.init(model, spacing: spacing, direction: direction, pulse: pulse, isMotionReduced: isMotionReduced, picture: Optional<(Item) -> EmptyView>.none)
+    convenience init(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false, scale: CGFloat? = nil) {
+        self.init(model, spacing: spacing, direction: direction, pulse: pulse, isMotionReduced: isMotionReduced, scale: scale, picture: Optional<(Item) -> EmptyView>.none)
+    }
+
+    /// A list of another shape, in the same window.
+    init(_ model: Model, @ViewBuilder content: (Model, DragState<Int, Int>) -> some View) {
+        self.model = model
+        window = Self.window()
+        let host = NSHostingView(rootView: content(model, state))
+        host.sizingOptions = []
+        view = host
+        window.contentView = view
+        settle(20)
+    }
+
+    private static func window() -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        return window
     }
 
     func close() {

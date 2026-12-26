@@ -181,6 +181,21 @@ private final class ClickList {
         host.mouseMoved(with: try event(.mouseMoved, 60, y))
     }
 
+    /// Hovers over an item and waits until it is told.
+    ///
+    /// The first hover of a new window is sent once more in each turn: on a busy Mac it is sometimes not told. Every other one
+    /// is sent once: one that is lost after a drag would be a fault.
+    func hover(_ y: CGFloat, until item: Int, isFirst: Bool = false) async throws {
+        let end = ContinuousClock.now + .seconds(5)
+        try hover(y, enters: isFirst)
+        repeat {
+            try await turn()
+            if clicked.hovers.last == "over \(item)" { return }
+            if isFirst { try hover(y, enters: true) }
+        } while ContinuousClock.now < end
+        throw Late(what: "Item \(item) is hovered, told was \(clicked.hovers)")
+    }
+
     func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws { window.sendEvent(try event(type, x, y)) }
 
     /// - Parameter held: the item that is expected to be held then. `nil`: none.
@@ -493,23 +508,21 @@ extension ShownListTests {
             let list = ClickList()
             defer { list.close() }
             try await list.ready()
-            try list.hover(90, enters: true)
-            try await list.wait("Item 2 is hovered") { list.clicked.hovers.last == "over 2" }
-            try list.hover(130)
-            try await list.wait("Item 3 is hovered") { list.clicked.hovers.last == "over 3" }
-            try list.hover(90)
-            try await list.wait("Item 2 is hovered again") { list.clicked.hovers.last == "over 2" }
+            try await list.hover(90, until: 2, isFirst: true)
+            try await list.hover(130, until: 3)
+            try await list.hover(90, until: 2)
             #expect(list.host.trackingAreas.allSatisfy { !$0.options.contains(.enabledDuringMouseDrag) })
             list.clicked.hovers = []
             try await list.mouse(.leftMouseDown, Self.onRow, 90)
             for y in [100, 140, 200, 270] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y, held: 2) }
             #expect(list.clicked.hovers.allSatisfy { $0.hasSuffix(" 2") }, "\(list.clicked.hovers)")
             try await list.mouse(.leftMouseUp, Self.onRow, 270)
-            try list.hover(330)
-            try await list.wait("Item 8 is hovered") { list.clicked.hovers.last == "over 8" }
+            try await list.hover(330, until: 8)
         }
 
         @Test func aFieldTakesTheClickAndTheText() async throws {
+            let turn = try await FocusTurn.take()
+            defer { turn.done() }
             let list = ClickList()
             defer { list.close() }
             try await list.ready()

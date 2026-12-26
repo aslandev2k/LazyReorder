@@ -18,7 +18,8 @@ extension View {
     /// ```
     ///
     /// The whole frame of the view counts, so make it at least 24 by 24 points: a smaller one is hard
-    /// to hit. A `Button` can't be a handle: a drag that starts on one is the button's own.
+    /// to hit. Of one that is drawn turned, the box around it counts. A `Button` can't be a handle: a drag
+    /// that starts on one is the button's own.
     ///
     /// A row may have more than one handle. A row whose handle is taken away can be dragged from anywhere
     /// again, and an item that is locked with `canDrag` stays locked.
@@ -29,15 +30,18 @@ extension View {
 final class RowHandles {
     /// One handle. It keeps its place while it is not shown: SwiftUI does not tell it again.
     final class Handle {
-        /// From the top left corner of the row, so a row that moves has nothing to tell.
-        var frame: CGRect?
+        /// The boxes around its two edges as they are drawn, from the top left corner of the row as that is drawn: so a
+        /// row that moves has nothing to tell.
+        fileprivate(set) var top: CGRect?, bottom: CGRect?
+        /// The box around all of it, also when it is drawn turned.
+        var frame: CGRect? { top.flatMap { top in bottom.map(top.union) } }
     }
 
     private(set) var shown: [Handle] = []
 
     #if DEBUG
-    /// How often a handle told its place: a test counts it.
-    var placesTold = 0
+    /// How often an edge of a handle was told: a test counts it.
+    var edgesTold = 0
     #endif
 
     func appeared(_ handle: Handle) {
@@ -67,10 +71,10 @@ private struct ReorderHandle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RowSpace())) } action: {
-                handle.frame = $0
+            .onDrawnEdgeChange(in: RowSpace()) { edge, frame in
+                if edge == .top { handle.top = frame } else { handle.bottom = frame }
                 #if DEBUG
-                handles?.placesTold += 1
+                handles?.edgesTold += 1
                 #endif
             }
             .onAppear { handles?.appeared(handle) }

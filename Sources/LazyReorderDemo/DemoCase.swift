@@ -50,32 +50,15 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var look = DemoLook(hasSecondList: false)
     var change: HoldChange?
 
-    /// The issues that are done: their cases are dragged with the library.
-    static let done: Set<Int> = [2, 3, 4, 5, 6, 7, 8]
-
     /// The ways to drag here, the best one last.
-    func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] {
-        possible.filter { way in
-            switch way {
-            case .none: true
-            case .system: worksWithSystem
-            case .library: Self.done.contains(issue)
-            }
-        }
-    }
+    func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] { possible.filter { $0 != .system || worksWithSystem } }
 
     func way(possible: [DragWay] = DragWay.possible) -> DragWay { ways(possible: possible).last ?? .none }
 
     func state(possible: [DragWay] = DragWay.possible) -> String {
-        let ways = ways(possible: possible)
-        if ways.contains(.library) {
-            if look.isDraggingOff { return "The library's drag is turned off here." }
-            return "Dragged by the library." + (ways.contains(.system) ? " Pick system below to compare it with SwiftUI's own reorderable()." : "")
-        }
-        guard ways.contains(.system) else { return "Can't be dragged yet: waits for issue #\(issue)." }
-        return look.isDraggingOff
-            ? "SwiftUI's own reorderable() is turned off here, until issue #\(issue) can turn off the library's drag."
-            : "Dragged by SwiftUI's own reorderable() until issue #\(issue) is done. It may not do what is expected."
+        if look.isDraggingOff { return "The library's drag is turned off here." }
+        let isCompared = ways(possible: possible).contains(.system)
+        return "Dragged by the library." + (isCompared ? " Pick system below to compare it with SwiftUI's own reorderable()." : "")
     }
 }
 

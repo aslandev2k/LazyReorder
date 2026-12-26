@@ -14,6 +14,10 @@ import Testing
     @ObservationIgnored var hiddenLocks: Set<Int> = []
     @ObservationIgnored let ownLocks: [OwnLock]
     var handles = 0
+    /// The handles are at the upper edge of a row, not in its middle.
+    var handlesAreAtTheTop = false
+    /// The handles are 36 by 16 and drawn turned, and mirrored if so.
+    var turn: Turn?
     /// Whether the handles are buttons.
     var handlesAreButtons = false
     var isEnabled = true
@@ -36,6 +40,11 @@ import Testing
     }
 }
 
+nonisolated private struct Turn: Equatable, Sendable {
+    var degrees = 0.0
+    var isMirrored = false
+}
+
 private struct LockRow: View {
     let item: Item
     let model: LockModel
@@ -50,13 +59,18 @@ private struct LockRow: View {
             Color.white.frame(width: 40, height: 40)
             if model.handles > 0 { handle }
         }
-        .frame(height: item.height)
+        .frame(height: item.height, alignment: model.handlesAreAtTheTop ? .top : .center)
         .background(Color.white)
         .contextMenu { Button("Rename") {} }
     }
 
     @ViewBuilder private var handle: some View {
-        if model.handlesAreButtons {
+        if let turn = model.turn {
+            Color.gray.frame(width: 36, height: 16)
+                .lazyReorderHandle()
+                .rotationEffect(.degrees(turn.degrees))
+                .scaleEffect(x: turn.isMirrored ? -1 : 1, y: turn.isMirrored ? -1 : 1)
+        } else if model.handlesAreButtons {
             Button { model.handleClicks.append(item.id) } label: { Color.gray.frame(width: 24, height: 24) }
                 .buttonStyle(.plain)
                 .lazyReorderHandle()
@@ -546,6 +560,64 @@ extension ShownListTests {
             for (x, y) in [(217.0, 48.0), (230, 35), (230, 61), (100, 48)] { #expect(try await list.drag(x, y, to: y + 10) == nil, "\(x), \(y)") }
         }
 
+        /// While the app animates a height, a press takes the item where the handle is drawn: in the row that changes and
+        /// in one below it.
+        @Test(arguments: [true, false], [(40.0, 100.0), (100, 40)])
+        func theHandleIsWhereItIsDrawnWhileAHeightIsAnimated(isAtTheTop: Bool, change: (old: Double, new: Double)) async throws {
+            let model = LockModel(20)
+            model.handles = 1
+            model.handlesAreAtTheTop = isAtTheTop
+            model.items[1].height = change.old
+            let list = try await MouseList(model)
+            defer { list.close() }
+            let rows = try [1, 3].map { try #require(list.state.links[$0]) }
+            withAnimation(.linear(duration: 0.4)) { model.items[1].height = change.new }
+            let start = ContinuousClock.now
+            var between = 0
+            while ContinuousClock.now < start + .milliseconds(700) {
+                list.host.layoutSubtreeIfNeeded()
+                for row in rows {
+                    let frame = try #require(row.row?.frame), middle = isAtTheTop ? frame.minY + 20 : frame.midY
+                    if row === rows[0], frame.height > 45, frame.height < 95 { between += 1 }
+                    // It is 24 high.
+                    for (way, isHit) in [(0.0, true), (-10, true), (10, true), (-14, false), (14, false)] {
+                        #expect(row.canBeTaken(at: CGPoint(x: last, y: middle + way)) == isHit, "\(way) from the middle, in a row at \(frame)")
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            #expect(between >= 3 && abs(Double(rows[0].row?.frame.height ?? 0) - change.new) < 0.01)
+        }
+
+        /// The app draws a handle turned or mirrored, from the start or later: a press takes the item where the handle is
+        /// drawn, and not beside it. Turned by 45 degrees the box around it counts.
+        @Test(arguments: [(0, false), (90, false), (180, false), (-90, false), (45, false), (0, true), (90, true)], [false, true])
+        func aTurnedHandleIsWhereItIsDrawn(turned: (degrees: Double, isMirrored: Bool), isLater: Bool) async throws {
+            let model = LockModel(20), turn = Turn(degrees: turned.degrees, isMirrored: turned.isMirrored)
+            model.handles = 1
+            model.turn = isLater ? Turn() : turn
+            let list = try await MouseList(model)
+            defer { list.close() }
+            if isLater { model.turn = turn; try await list.settle() }
+            // 36 by 16, turned around its middle, which is the one of the row.
+            let angle = turned.degrees * .pi / 180, middle = CGPoint(x: 282, y: 60)
+            let half = CGSize(width: 18 * abs(cos(angle)) + 8 * abs(sin(angle)), height: 18 * abs(sin(angle)) + 8 * abs(cos(angle)))
+            let row = try #require(list.state.links[1]), frame = try #require(row.handles.shown.first?.frame)
+            #expect(row.row?.frame == CGRect(x: 0, y: 40, width: 300, height: 40))
+            #expect(abs(frame.midX - 282) < 0.01 && abs(frame.midY - 20) < 0.01 && abs(frame.width / 2 - half.width) < 0.01 && abs(frame.height / 2 - half.height) < 0.01, "\(frame)")
+            // With the mouse: right in it at each side, then right beside it.
+            for (x, y) in [(half.width - 1, 0), (1 - half.width, 0), (0, half.height - 1), (0, 1 - half.height)] {
+                try await list.hold(middle.x + x, middle.y + y, to: 130)
+                #expect(list.state.held == 1, "\(x), \(y) from the middle")
+                try await list.mouse(.leftMouseUp, middle.x + x, 60)
+            }
+            for (x, y) in [(half.width + 1, 0), (-half.width - 1, 0), (0, half.height + 1), (0, -half.height - 1)] where abs(y) < 20 && middle.x + x < 300 {
+                try await list.hold(middle.x + x, middle.y + y, to: 130)
+                #expect(list.state.held == nil, "\(x), \(y) from the middle")
+                try await list.mouse(.leftMouseUp, middle.x + x, 60)
+            }
+        }
+
         /// The part of the row that is not the handle.
         @Test func theRestOfARowWithAHandleKeepsItsClicksAndItsMenu() async throws {
             let model = LockModel(2)
@@ -594,11 +666,12 @@ extension ShownListTests {
             try await list.scroll(to: 2)
             try await list.until("the row below is there") { list.state.links[10] != nil }
             let link = try #require(list.state.links[5])
-            #expect(link.handles.placesTold == 2)
+            // Two handles with two edges each, told once.
+            #expect(link.handles.edgesTold == 4)
             let evaluated = model.rowsEvaluated, frame = link.row?.frame
             // By parts of a point too.
             for y in stride(from: 2.0, through: 10, by: 0.3) { try await list.scroll(to: y) }
-            #expect(link.row?.frame != frame && link.handles.placesTold == 2 && model.rowsEvaluated == evaluated)
+            #expect(link.row?.frame != frame && link.handles.edgesTold == 4 && model.rowsEvaluated == evaluated)
             list.state.rowsChecked = 0
             try await list.hold(last, 60, to: 200)
             #expect(list.state.held == 1 && model.rowsEvaluated == evaluated && list.state.rowsChecked == 1, "the held row's wrapper, to dim it")

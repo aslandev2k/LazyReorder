@@ -92,6 +92,21 @@ final class CheckList {
         let builtRows: Int
         /// The background of the empty group under the pointer, where the picture does not hide it.
         var areas: [PixelRange] = []
+        /// What is drawn in the column that is read, from the top.
+        var colors = Column()
+    }
+
+    struct Paint: Equatable, Sendable {
+        let red: Int, green: Int, blue: Int
+
+        /// Two rows beside each other differ by more.
+        nonisolated func isLike(_ other: Self) -> Bool { abs(red - other.red) <= 1 && abs(green - other.green) <= 1 && abs(blue - other.blue) <= 1 }
+    }
+
+    /// Says how long it is only, so that a look can be told in a line.
+    struct Column: Sendable, CustomStringConvertible {
+        var all: [Paint] = []
+        var description: String { "\(all.count) colors" }
     }
 
     /// Looks at the window after the next turn.
@@ -112,7 +127,8 @@ final class CheckList {
     func look(heldAt pointer: CGPoint, grip: CGFloat = 20, limit: Double = 2) async throws -> (look: Look, count: Int) {
         let end = CACurrentMediaTime() + limit
         var now = try await look(), count = 1
-        while !Self.isPicture(now, at: pointer, grip: grip), CACurrentMediaTime() < end {
+        // Never after one look alone, however long that took.
+        while !Self.isPicture(now, at: pointer, grip: grip), count < 2 || CACurrentMediaTime() < end {
             try await Task.sleep(for: .milliseconds(5))
             now = try await look()
             count += 1
@@ -148,7 +164,8 @@ final class CheckList {
             place: place, line: green.count == 1 ? CGFloat(green[0].top + green[0].bottom + 1) / 2 : nil,
             marked: ranges { mark($0) > 60 }, dimmed: ranges { (61..<180).contains(mark($0)) }.filter { $0.height > 2 }, builtRows: model.built.inList.now,
             // A light green, more so than any row. The ends of the line are too, but not as high.
-            areas: ranges { let (red, green, blue) = color($0); return (29...90).contains(green - max(red, blue)) }.filter { $0.height > 2 }
+            areas: ranges { let (red, green, blue) = color($0); return (29...90).contains(green - max(red, blue)) }.filter { $0.height > 2 },
+            colors: Column(all: (0..<height).map { let (red, green, blue) = color($0); return Paint(red: red, green: green, blue: blue) })
         )
     }
 
