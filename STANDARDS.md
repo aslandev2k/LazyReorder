@@ -43,11 +43,14 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
 | Moment | Middle of 20 | Worst of 20 |
 | --- | --- | --- |
 | Main thread's own work in one turn, while an item is held | 4 ms | 8 ms |
-| The same, in the 0.5 s after the release | 4 ms | 8 ms |
+| The library's part of the same, in the 0.5 s after the release | 4 ms | 8 ms |
 | Frames late by one or more, from the release to 0.5 s after it | 0 | 1 |
 | Time until everything but the ripple stands still | 0.12 s | 0.12 s |
 
-- These count the library's work with plain rows. The app's own work in the move is measured apart.
+- These are measured with plain rows. While an item is held the whole turn counts. After the release
+  the library's part counts: the most work in one turn, less SwiftUI's own part, which is the middle
+  value of the same moves made without the library in the same run, the lower one of two in the
+  middle. The whole turn is always shown beside it. The app's own work in the move is measured apart.
 - Only items whose place or content changed are evaluated again.
 - With Reduce Motion there is no ripple.
 

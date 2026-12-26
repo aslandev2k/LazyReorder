@@ -1,12 +1,15 @@
-/// The numbers of one drop. Those with a limit are lines of STANDARDS.md.
+/// The numbers of one drop, and two that only a whole run has: `plainWork` and `libraryWork`.
+/// Those with a limit are lines of STANDARDS.md.
 nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, Sendable {
-    case heldWork, dropWork, lateFrames, longestStop, allStill, rippleOver, itemStill, heldFrames, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames
+    case heldWork, dropWork, plainWork, libraryWork, lateFrames, longestStop, allStill, rippleOver, itemStill, heldFrames, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames
     case moveAt, moveWork, evaluatedRows, builtRows, keptRows
 
     var title: String {
         switch self {
         case .heldWork: "Most work in one turn, held (ms)"
         case .dropWork: "Most work in one turn, 0.5 s after (ms)"
+        case .plainWork: "SwiftUI's own part, the same moves without the library (ms)"
+        case .libraryWork: "The library's part, the rest of it (ms)"
         case .lateFrames: "Late frames, 0.5 s after"
         case .longestStop: "Longest stop of the main thread, 0.5 s after (ms)"
         case .allStill: "Until everything but a ripple stands still (ms)"
@@ -26,14 +29,16 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
     }
 
     /// From STANDARDS.md, sections 3 and 4. Never raised to make a run pass.
+    ///
+    /// While an item is held the whole turn counts. After the release only the library's part does.
     var limit: (middle: Double, worst: Double)? {
         switch self {
-        case .heldWork, .dropWork: (4, 8)
+        case .heldWork, .libraryWork: (4, 8)
         case .lateFrames: (0, 1)
         case .allStill: (120, 120)
         case .rippleOver: (700, 700)
         case .oldPlaceFrames, .missingFrames, .twiceFrames: (0, 0)
-        case .longestStop, .itemStill, .heldFrames, .unseenFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
+        case .dropWork, .plainWork, .longestStop, .itemStill, .heldFrames, .unseenFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
         }
     }
 
@@ -240,6 +245,8 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     var framesPerSecond: Int
     /// Whether a strip that changes at every frame kept the display at its full rate, see `Beat`.
     var hasBeat = false
+    /// Whether a second recorder looked at the whole screen meanwhile, see `LateChanges`.
+    var hasWholeScreen = false
 
     static let neededDrops = 20
     static let byHand = "by hand"
@@ -261,7 +268,7 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     }
 
     var text: String {
-        "\(way), \(items) items, heights \(heights), mouse \(mouse), \(isRelease ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasBeat ? ", kept there by a strip at the edge" : "")"
+        "\(way), \(items) items, heights \(heights), mouse \(mouse), \(isRelease ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasBeat ? ", kept there by a strip at the edge" : "")\(hasWholeScreen ? ", the whole screen recorded too" : "")"
     }
 }
 
@@ -289,7 +296,9 @@ nonisolated struct DropSummary: Codable, Sendable {
     let leftOut: Int
     let rows: [Row]
 
-    init(_ records: [DropRecord], conditions: RunConditions) {
+    /// - Parameter plainMoves: the most work in one turn of each move made without the library in the same run, in
+    ///   milliseconds. None: the library's part of the work is not known, so it is not judged.
+    init(_ records: [DropRecord], conditions: RunConditions, plainMoves: [Double] = []) {
         let good = records.filter { $0.flaw == nil }
         self.conditions = conditions
         drops = good.count
@@ -297,24 +306,44 @@ nonisolated struct DropSummary: Codable, Sendable {
         // The numbers of a miss count, so that none is hidden, but only drops that landed prove something.
         let landed = good.count { $0.outcome == .landed }
         onTarget = landed
+        let plain = Self.lowerMiddle(plainMoves)
         rows = Metric.allCases.compactMap { metric in
             let counted = good.filter { !metric.needsMove || !$0.calls.isEmpty }
-            let values = counted.compactMap { $0.values[metric] }
+            let values: [Double] = switch metric {
+            case .plainWork: plainMoves
+            // Below zero it stays as it is: cut to zero it would hide that the two can't be compared.
+            case .libraryWork: plain.map { plain in counted.compactMap { $0.values[.dropWork].map { $0 - plain } } } ?? []
+            default: counted.compactMap { $0.values[metric] }
+            }
             guard let middle = Self.middle(values), let worst = values.max() else { return nil }
             var verdict: Verdict?
             if let limit = metric.limit, conditions.problems.isEmpty {
                 // What breaks the limit counts in every drop. To prove that nothing does, enough of them must be fully seen.
                 let sawAll = !metric.needsEveryFrame || counted.count { $0.sawEveryFrame && $0.outcome == .landed } >= RunConditions.neededDrops
+                // What is taken off must be as sure as what it is taken off from.
+                let hasPlain = metric != .libraryWork || plainMoves.count >= RunConditions.neededDrops
                 if middle > limit.middle || worst > limit.worst { verdict = .missed }
-                else { verdict = landed >= RunConditions.neededDrops && sawAll ? .met : .notProven }
+                else { verdict = landed >= RunConditions.neededDrops && sawAll && hasPlain ? .met : .notProven }
             }
             return Row(metric: metric, drops: values.count, middle: middle, worst: worst, verdict: verdict)
         }
     }
 
-    /// Of two values in the middle the higher one: a real value, and never a flattering one.
+    /// Whether a run must do one more drop. One the user's hand got into is left out, and another one done for it.
+    /// Another one is also done for a drop with a frame that was not seen, but that one still counts.
+    /// - Parameter spare: how many more than `wanted` there can be.
+    static func needsAnother(after records: [DropRecord], wanted: Int, spare: Int) -> Bool {
+        records.count { $0.flaw == nil && $0.sawEveryFrame } < wanted && records.count < wanted + spare
+    }
+
+    /// Of two values in the middle the higher one: a real value, and never a flattering one where less is better.
     static func middle(_ values: [Double]) -> Double? {
         values.isEmpty ? nil : values.sorted()[values.count / 2]
+    }
+
+    /// Of two values in the middle the lower one: for a value that is taken off, where the higher one would flatter.
+    static func lowerMiddle(_ values: [Double]) -> Double? {
+        values.isEmpty ? nil : values.sorted()[(values.count - 1) / 2]
     }
 
     var text: String {
@@ -329,7 +358,9 @@ nonisolated struct DropSummary: Codable, Sendable {
         }
         let head = String(repeating: " ", count: title) + cell("middle", 8) + cell("worst", 8) + cell("drops", 6)
         let problems = conditions.problems.isEmpty ? [] : ["The limits are not judged: \(conditions.problems.joined(separator: ", "))."]
+        let isPartUnknown = conditions.way == DragWay.library.rawValue && !rows.contains { $0.metric == .plainWork }
+        let part = isPartUnknown ? ["The library's part of the work is not judged: no moves were made without it."] : []
         let target = "On target: \(onTarget) of \(drops)\(leftOut == 0 ? "" : ", \(leftOut) more left out")"
-        return ([conditions.text] + problems + [target, head] + lines).joined(separator: "\n")
+        return ([conditions.text] + problems + part + [target, head] + lines).joined(separator: "\n")
     }
 }

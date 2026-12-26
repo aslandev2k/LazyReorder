@@ -14,6 +14,9 @@ final class Recorder {
 
     let model: DemoModel
     let eye: ScreenEye
+    /// Looks at the whole screen meanwhile, only to tell where a late change comes from. No number is made of it.
+    let wholeEye: ScreenEye?
+    private let above = AboveWatch()
     /// The columns from the left a ripple can reach. 0: there is none, or it is not known where.
     private let ripple: Int
     let watch = MainThreadWatch()
@@ -24,11 +27,14 @@ final class Recorder {
 
     /// - Parameters:
     ///   - hasBeat: whether a `Beat` is in the picture.
-    ///   - isOwnOnly: whether only this app's windows are recorded. The system draws its drag in another app's.
-    init(model: DemoModel, ripple: Int = 0, hasBeat: Bool = false, isOwnOnly: Bool = false) {
+    ///   - part: whose windows the numbers are made of.
+    ///   - hasWholeEye: whether the whole screen is recorded too, see `lateChanges`.
+    init(model: DemoModel, ripple: Int = 0, hasBeat: Bool = false, part: ScreenPart = .everything, hasWholeEye: Bool = false) {
         self.model = model
         self.ripple = ripple
-        eye = ScreenEye(ripple: ripple, beat: hasBeat ? Beat.width : 0, isOwnOnly: isOwnOnly)
+        let beat = hasBeat ? Beat.width : 0
+        eye = ScreenEye(ripple: ripple, beat: beat, part: part)
+        wholeEye = hasWholeEye ? ScreenEye(ripple: ripple, beat: beat, part: .everything) : nil
     }
 
     /// Starts to look at the part of the screen the view covers.
@@ -41,6 +47,10 @@ final class Recorder {
         let place = window.convertToScreen(view.convert(view.bounds, to: nil))
         let area = CGRect(x: place.minX - screen.frame.minX, y: screen.frame.maxY - place.maxY, width: place.width, height: place.height)
         try await eye.start(area, on: display)
+        if let wholeEye {
+            try await wholeEye.start(area, on: display)
+            above.start(over: window)
+        }
         watch.start(on: screen)
         model.built.isRecording = true
     }
@@ -48,13 +58,24 @@ final class Recorder {
     func stop() async {
         model.built.isRecording = false
         watch.stop()
+        above.stop()
         await eye.stop()
+        await wholeEye?.stop()
+    }
+
+    /// Stops the strip at the edge: from now on a picture that is the same counts as seen, by either eye.
+    func stopBeat() {
+        BeatView.stop()
+        eye.stopBeat()
+        wholeEye?.stopBeat()
     }
 
     /// Starts a new recording with the press of the button.
     /// - Parameter time: when the button went down. What came before is forgotten.
     func press(at time: Double = CACurrentMediaTime()) {
         eye.clear(before: time)
+        wholeEye?.clear(before: time)
+        above.clear(before: time)
         watch.clear(before: time)
         model.calls.removeAll { $0.at < time }
         model.built.clear(before: time)
@@ -108,6 +129,28 @@ final class Recorder {
             eye.problem != nil || CACurrentMediaTime() - max(from, eye.changedAt) >= seconds
         }
         if let problem = eye.problem { throw RunFailure("the screen is no longer recorded: \(problem)") }
+    }
+
+    /// What changed in the picture of the last drop too late, and where it came from. Call it after `finish`.
+    /// None: the whole screen is not recorded.
+    func lateChanges() async throws -> LateChanges? {
+        guard let wholeEye else { return nil }
+        // The last pictures come a little after they were shown. If they never come, those frames count as not seen.
+        let ended = CACurrentMediaTime()
+        while CACurrentMediaTime() < ended + 0.25, (wholeEye.looks.last ?? 0) < ended { try await Task.sleep(for: .milliseconds(5)) }
+        if let problem = wholeEye.problem { throw RunFailure("the whole screen is no longer recorded: \(problem)") }
+        return LateChanges(
+            own: .init(frames: eye.frames, looks: eye.looks), whole: .init(frames: wholeEye.frames, looks: wholeEye.looks),
+            release: release, ended: ended, period: 1 / Double(max(1, framesPerSecond)), above: above.notes
+        )
+    }
+
+    /// The press this recording began with. Call it after `finish`.
+    func firstPress(_ record: DropRecord, heights: DemoHeights, isClicked: Bool) -> FirstPress {
+        FirstPress(
+            turns: watch.turns, pressed: pressed, release: release, record: record, heights: heights,
+            isRelease: RunConditions.isReleaseBuild, framesPerSecond: framesPerSecond, isClicked: isClicked
+        )
     }
 
     /// Call it after `finish`.

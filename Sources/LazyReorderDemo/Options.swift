@@ -17,12 +17,16 @@ nonisolated enum Options: Equatable, Sendable {
         var mouse = MouseWay.pointer
         var heights = DemoHeights.same
         var file: String?
+        /// Also records the whole screen, to tell where a late change of the picture comes from.
+        var wholeScreen = false
     }
 
     case window
     case help
     case probe
     case measure(Measure)
+    /// One drag with the library, the first of this process.
+    case firstPress(DemoHeights)
 
     struct Wrong: Error, Equatable { let message: String }
 
@@ -36,6 +40,11 @@ nonisolated enum Options: Equatable, Sendable {
                                         if not given: pointer for system, queue for library
             --heights same|mixed        plain rows (as given), or rows of very different heights
             --file PATH                 writes every frame, turn and move as JSON
+            --whole-screen              for library only: records the whole screen beside the demo's own windows,
+                                        and says where a late change of the picture came from
+        LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
+                                        line that starts with "first-press"; start it 20 times for 20 of them
+            --heights same|mixed        as above
         """
 
     /// - Parameter arguments: without the name of the program.
@@ -58,10 +67,20 @@ nonisolated enum Options: Equatable, Sendable {
                 case "--mouse": measure.mouse = try value(name, &rest, MouseWay.init)
                 case "--heights": measure.heights = try value(name, &rest, DemoHeights.init)
                 case "--file": measure.file = try value(name, &rest) { $0 }
+                case "--whole-screen": measure.wholeScreen = true
                 default: throw Wrong(message: "unknown: \(name)")
                 }
             }
+            // The system draws its drag in another app's window: with it the two pictures always differ.
+            guard !measure.wholeScreen || measure.way == .library else { throw Wrong(message: "--whole-screen is for library only") }
             return .measure(measure)
+        case "--first-press":
+            var heights = DemoHeights.same
+            while let name = rest.popFirst() {
+                guard name == "--heights" else { throw Wrong(message: "unknown: \(name)") }
+                heights = try value(name, &rest, DemoHeights.init)
+            }
+            return .firstPress(heights)
         default: throw Wrong(message: "unknown: \(first)")
         }
     }

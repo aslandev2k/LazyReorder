@@ -2,6 +2,18 @@ import AppKit
 import os
 import ScreenCaptureKit
 
+/// Whose windows are recorded.
+nonisolated enum ScreenPart: Equatable, Sendable {
+    /// Only those of this app, so that nothing of another app over them counts as theirs.
+    case ownWindows
+    case everything
+
+    /// The system draws its drag in another app's window, so only the library's can be recorded alone.
+    static func needed(for way: DragWay) -> ScreenPart { way == .library ? .ownWindows : .everything }
+
+    func records(process: pid_t) -> Bool { self == .everything || process == getpid() }
+}
+
 /// Watches one part of the screen, at every frame of the display, and notes where the marked item is.
 /// The drag picture of the system is a window of its own, so only a picture of the screen shows it.
 nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
@@ -30,11 +42,10 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
     /// The columns at the right edge that are left out, see `Beat`.
     private let beat: Int
 
-    /// Whether only windows of this app are seen, so that nothing of another app over them counts as theirs.
-    private let isOwnOnly: Bool
+    let part: ScreenPart
 
-    init(ripple: Int = 0, beat: Int = 0, isOwnOnly: Bool = false) {
-        self.isOwnOnly = isOwnOnly
+    init(ripple: Int = 0, beat: Int = 0, part: ScreenPart = .everything) {
+        self.part = part
         self.ripple = ripple
         self.beat = beat
     }
@@ -55,9 +66,14 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
         wanted.pixelFormat = kCVPixelFormatType_32BGRA
         wanted.colorSpaceName = CGColorSpace.sRGB
         wanted.queueDepth = 8
-        let own = content.applications.filter { $0.processID == getpid() }
-        if isOwnOnly, own.isEmpty { throw RunFailure("the window is not there to record") }
-        let filter = isOwnOnly ? SCContentFilter(display: screen, including: own, exceptingWindows: []) : SCContentFilter(display: screen, excludingWindows: [])
+        let filter: SCContentFilter
+        switch part {
+        case .everything: filter = SCContentFilter(display: screen, excludingWindows: [])
+        case .ownWindows:
+            let own = content.applications.filter { part.records(process: $0.processID) }
+            if own.isEmpty { throw RunFailure("the window is not there to record") }
+            filter = SCContentFilter(display: screen, including: own, exceptingWindows: [])
+        }
         let stream = SCStream(filter: filter, configuration: wanted, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()

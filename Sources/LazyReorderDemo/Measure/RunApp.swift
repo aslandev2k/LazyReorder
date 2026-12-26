@@ -11,12 +11,15 @@ final class RunApp: NSObject, NSApplicationDelegate {
     enum Work {
         case probe
         case measure(Options.Measure)
+        case firstPress(DemoHeights)
 
         /// Seconds after which the run is stopped, whatever it is doing.
         var limit: Double {
             switch self {
             case .probe: 60
             case .measure(let measure): 15 + 4 * Double(measure.drops + MeasureRun.spareDrops)
+            // Up to 20 s of it to wait for a click.
+            case .firstPress: 45
             }
         }
     }
@@ -59,6 +62,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
                 switch work {
                 case .probe: try await SendProbe().run()
                 case .measure(let measure): try await MeasureRun(measure).run()
+                case .firstPress(let heights): try await MeasureRun(.init(way: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
                 }
             } catch is CancellationError {
                 code = 5
@@ -109,30 +113,46 @@ final class RunApp: NSObject, NSApplicationDelegate {
 
     /// The apps that have a window over this one.
     static func above(_ window: NSWindow) -> String {
-        let all = CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
+        let names = names(above: CGWindowID(window.windowNumber), at: frameFromTop(window))
+        return names.isEmpty ? "none" : names.joined(separator: ", ")
+    }
+
+    /// Where a window is, from the top left corner of the main display.
+    static func frameFromTop(_ window: NSWindow) -> CGRect {
         let height = NSScreen.screens.first?.frame.maxY ?? 0
-        let own = CGRect(x: window.frame.minX, y: height - window.frame.maxY, width: window.frame.width, height: window.frame.height)
-        let names = all.compactMap { one -> String? in
+        return CGRect(x: window.frame.minX, y: height - window.frame.maxY, width: window.frame.width, height: window.frame.height)
+    }
+
+    /// The same as `above`, from any thread.
+    nonisolated static func names(above window: CGWindowID, at own: CGRect) -> [String] {
+        names(in: CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, window) as? [[String: Any]] ?? [], over: own)
+    }
+
+    /// - Parameter windows: as the system lists them.
+    /// - Returns: the app of each window that covers a part of `own` and can be seen, with its place there.
+    nonisolated static func names(in windows: [[String: Any]], over own: CGRect) -> [String] {
+        windows.compactMap { one -> String? in
             guard let place = (one[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }), place.intersects(own),
                   (one[kCGWindowAlpha as String] as? Double ?? 1) > 0
             else { return nil }
             return "\(one[kCGWindowOwnerName as String] as? String ?? "?") at \(place.offsetBy(dx: -own.minX, dy: -own.minY))"
         }
-        return names.isEmpty ? "none" : names.joined(separator: ", ")
     }
 
-    static func takeKeyboard(_ window: NSWindow) async throws {
+    /// - Returns: whether the user had to click the window.
+    @discardableResult static func takeKeyboard(_ window: NSWindow) async throws -> Bool {
         func isTaken() -> Bool { NSApp.isActive && window.isKeyWindow }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         // The system may refuse while another app is in use. A click by the user always does it.
         for _ in 0..<100 where !isTaken() { try await Task.sleep(for: .milliseconds(10)) }
-        guard !isTaken() else { return }
+        guard !isTaken() else { return false }
         print("click the window to start")
         window.title = "Click here to start"
         defer { window.title = "LazyReorder" }
         try await wait("the window is active (is the screen locked?)", limit: 20, until: isTaken)
         // The click is over before the first drag.
         try await Task.sleep(for: .milliseconds(500))
+        return true
     }
 }

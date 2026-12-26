@@ -8,6 +8,7 @@ import Foundation
             case .help: print(Options.helpText)
             case .probe: RunApp.start(.probe)
             case .measure(let measure): RunApp.start(.measure(measure))
+            case .firstPress(let heights): RunApp.start(.firstPress(heights))
             }
         } catch {
             print("\(error.message)\n\n\(Options.helpText)")

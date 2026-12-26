@@ -5,6 +5,8 @@ final class MeasureRun {
     /// For each drop: whether the picture was at the pointer before the release.
     private var heldPictures: [Bool] = []
     let options: Options.Measure
+    /// Kept here: nothing else is sure to hold it until the run is over.
+    private var window: NSWindow?
     /// Drops that may be done again.
     nonisolated static let spareDrops = 5
     private let item = 5
@@ -24,7 +26,24 @@ final class MeasureRun {
 
     init(_ options: Options.Measure) { self.options = options }
 
-    func run() async throws {
+    /// All that is there before the first press.
+    private struct Stage {
+        let model: DemoModel
+        let recorder: Recorder
+        let hand: MouseHand
+        /// Whether the user had to click the window to start.
+        let isClicked: Bool
+    }
+
+    func recorder(for model: DemoModel) -> Recorder {
+        Recorder(
+            model: model, ripple: isLibrary ? Int(nearEdge + rippleReach) : 0, hasBeat: true,
+            part: .needed(for: options.way), hasWholeEye: options.wholeScreen
+        )
+    }
+
+    /// Opens the window and waits until its picture stands still.
+    private func begin() async throws -> Stage {
         let model = DemoModel(lists: .sample(heights: options.heights), way: options.way, markedItem: item)
         model.showsScrollers = false
         let isPointerMoved = options.mouse == .pointer
@@ -32,15 +51,15 @@ final class MeasureRun {
             DemoListsView(model: model).overlay(alignment: .topTrailing) { Beat() }, size: size,
             holding: isPointerMoved ? nil : NSEvent.mouseLocation, at: CGPoint(x: size.width / 4, y: size.height / 2)
         )
-        try await RunApp.takeKeyboard(window)
-        let recorder = Recorder(model: model, ripple: isLibrary ? Int(nearEdge + rippleReach) : 0, hasBeat: true, isOwnOnly: isLibrary), hand = MouseHand(way: options.mouse, view: view, model: model)
+        self.window = window
+        let isClicked = try await RunApp.takeKeyboard(window)
+        let recorder = recorder(for: model), hand = MouseHand(way: options.mouse, view: view, model: model)
         try await recorder.start(view)
-        try await RunApp.wait("the first picture (is the screen locked?)", limit: 3) { recorder.eye.last != nil }
+        try await RunApp.wait("the first picture (is the screen locked?)", limit: 3) { recorder.eye.last != nil && recorder.wholeEye.map { $0.last != nil } != false }
         do { try await recorder.stillness(0.35) } catch let failure as RunFailure {
             // The lists do not move yet, so it is the strip. Without it the run still says most of what it is for.
             print("\(failure.message): going on without the strip at the edge")
-            BeatView.stop()
-            recorder.eye.stopBeat()
+            recorder.stopBeat()
             do { try await recorder.stillness(0.35) } catch let failure as RunFailure {
                 recorder.eye.startComparing()
                 try await Task.sleep(for: .seconds(1))
@@ -48,6 +67,22 @@ final class MeasureRun {
                 throw RunFailure("\(failure.message). What changes: \(part). Above the window: \(RunApp.above(window))")
             }
         }
+        return Stage(model: model, recorder: recorder, hand: hand, isClicked: isClicked)
+    }
+
+    /// Drags once and prints one line: what the first press of a process costs.
+    func runFirstPress() async throws {
+        let stage = try await begin()
+        let record = try await drop(1, model: stage.model, recorder: stage.recorder, hand: stage.hand)
+        print(stage.recorder.firstPress(record, heights: options.heights, isClicked: stage.isClicked).line)
+        await stage.recorder.stop()
+        // A drag that did not run says nothing of what a press costs.
+        if let flaw = record.flaw { throw RunFailure("the press says nothing: \(flaw)") }
+        guard record.outcome == .landed else { throw RunFailure(record.outcome.text) }
+    }
+
+    func run() async throws {
+        let stage = try await begin(), model = stage.model, recorder = stage.recorder, hand = stage.hand
 
         // On a picture that stands still only the strip changes. If it is not seen, the summary must not say it was.
         let looks = recorder.eye.looks.count { $0 > CACurrentMediaTime() - 0.3 }
@@ -56,34 +91,38 @@ final class MeasureRun {
 
         // Half before the drops and half after them, so that neither has the better time of the run.
         let half = options.drops / 2
-        var plain = isLibrary ? try await plainMoves(1...max(1, half), model: model, recorder: recorder) : []
+        let before = isLibrary ? try await plainMoves(1...max(1, half), model: model, recorder: recorder) : nil
+        var plain = before?.work ?? []
+        if let before { print("the library put back after the moves without it: \(DropRecord.short(before.backWork)) ms of work in one turn, over before the first press") }
 
         var records: [DropRecord] = []
-        // A drop the user's hand got into is left out, and another one done for it. Another one is also done for
-        // a drop with a frame that was not seen, but that one still counts.
-        while records.count(where: { $0.flaw == nil && $0.sawEveryFrame }) < options.drops, records.count < options.drops + Self.spareDrops {
+        var late: [LateChanges] = []
+        while DropSummary.needsAnother(after: records, wanted: options.drops, spare: Self.spareDrops) {
             let record = try await drop(records.count + 1, model: model, recorder: recorder, hand: hand)
             print(record.line)
             records.append(record)
+            if let changes = try await recorder.lateChanges() {
+                changes.lines.forEach { print("    \($0)") }
+                late.append(changes)
+            }
         }
         let quick = isLibrary ? try await quickDrags(model: model, recorder: recorder, hand: hand) : nil
-        if isLibrary, half < options.drops, options.drops > 1 { plain += try await plainMoves(half + 1...options.drops, model: model, recorder: recorder) }
+        if isLibrary, half < options.drops, options.drops > 1 { plain += try await plainMoves(half + 1...options.drops, model: model, recorder: recorder).work }
         await recorder.stop()
 
         let summary = DropSummary(records, conditions: RunConditions(
             way: options.way.rawValue, items: model.lists.itemCount, heights: options.heights.rawValue, mouse: options.mouse.rawValue,
-            isRelease: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond, hasBeat: hasBeat
-        ))
+            isRelease: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond, hasBeat: hasBeat,
+            hasWholeScreen: options.wholeScreen
+        ), plainMoves: plain)
         print("\n\(summary.text)")
         if isLibrary { print("The picture was at the pointer: \(heldPictures.count { $0 }) of \(heldPictures.count)") }
         if let quick { print("Second drag, pressed 0.1 s after a release: \(quick) of \(Self.quickTries) landed") }
-        if let middle = DropSummary.middle(plain), let worst = plain.max() {
-            print("The same moves made by the app alone, without the library: \(DropRecord.short(middle)) / \(DropRecord.short(worst)) ms of work in one turn, \(plain.count) moves")
-        }
+        if options.wholeScreen { print(LateChanges.text(late)) }
         if let file = options.file {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(File(summary: summary, plainMoves: plain, drops: records)).write(to: URL(fileURLWithPath: file))
+            try encoder.encode(File(summary: summary, plainMoves: plain, backWork: before?.backWork, lateChanges: late, drops: records)).write(to: URL(fileURLWithPath: file))
             print("every frame, turn and move: \(file)")
         }
     }
@@ -92,6 +131,10 @@ final class MeasureRun {
         let summary: DropSummary
         /// The most work in one turn for each move without the library, in milliseconds.
         let plainMoves: [Double]
+        /// The most work in one turn when the library was put back before the first drop, in milliseconds.
+        let backWork: Double?
+        /// One for each drop, in their order. Empty when the whole screen was not recorded.
+        let lateChanges: [LateChanges]
         let drops: [DropRecord]
     }
 
@@ -101,12 +144,21 @@ final class MeasureRun {
         return seen.contains { abs(CGFloat($0.top) - (way.end.y - half)) <= 1.5 } && seen.contains { abs(CGFloat($0.bottom + 1) - (way.end.y + half)) <= 1.5 }
     }
 
+    /// Work in one turn, in milliseconds.
+    struct PlainMoves {
+        /// The most for each move.
+        let work: [Double]
+        /// The most from the moment the library was put back until the picture stood still.
+        let backWork: Double
+    }
+
     /// Changes the order as the drops did, in the same lists without the library: what the system needs
     /// to draw the new order whoever changes it.
-    /// - Returns: the most work in one turn of each move, in milliseconds.
-    private func plainMoves(_ numbers: ClosedRange<Int>, model: DemoModel, recorder: Recorder) async throws -> [Double] {
+    ///
+    /// Then puts the library back, which builds the lists again, and waits until that is over: it must
+    /// not count as work of the next press.
+    func plainMoves(_ numbers: ClosedRange<Int>, model: DemoModel, recorder: Recorder) async throws -> PlainMoves {
         model.way = .none
-        defer { model.way = options.way }
         var work: [Double] = []
         for number in numbers {
             // As still as before a release.
@@ -123,7 +175,11 @@ final class MeasureRun {
             guard model.long[0].items.prefix(Recorder.orderLength).map(\.id) == way.order else { throw RunFailure("a move without the library went wrong") }
             work.append(Turn.mostWork(in: recorder.watch.turns, from: start, to: start + DropFrames.window) * 1000)
         }
-        return work
+        let back = CACurrentMediaTime()
+        model.way = options.way
+        // From now on, not from the last change: the picture may still be the one from before.
+        try await recorder.stillness(0.35)
+        return PlainMoves(work: work, backWork: Turn.mostWork(in: recorder.watch.turns, from: back, to: CACurrentMediaTime()) * 1000)
     }
 
     private static let quickTries = 5
