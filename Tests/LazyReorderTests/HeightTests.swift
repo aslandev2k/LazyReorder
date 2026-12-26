@@ -285,7 +285,7 @@ extension ShownListTests {
         }
 
         /// A view above the container gets higher or lower in an animation of the app, and the list below it goes along: the
-        /// line is drawn where two rows are drawn to meet.
+        /// line is drawn where two rows are drawn to meet. The mouse stands still, so it goes to the rows that come under it.
         @Test(arguments: [(0.0, 60.0), (60, 0)]) func aHeightAboveTheContainerThatIsAnimatedTakesTheLineAlong(change: (old: Double, new: Double)) async throws {
             let shape = Shape(above: change.old)
             let list = ShownList(.long()) { ShapedList(model: $0, state: $1, shape: shape) }
@@ -300,13 +300,25 @@ extension ShownListTests {
             while CACurrentMediaTime() < start + 0.6 {
                 list.turn()
                 let green = try #require(list.rows(.green, x: 100)), red = try #require(list.rows(.red, x: 100))
-                // It is 2 high, half of it over the red row.
-                #expect(abs(green.upperBound + 1 - red.lowerBound) <= 1 && list.state.line?.midY == 236, "the line at \(green), the row at \(red), \(list.state.line as Any)")
+                // Where the red row starts, from the middle of what is seen of it: each end is off its own way. Rows of
+                // 40 meet there and every 40 from it. The mouse stays where it was in the window: over the upper half of
+                // a row the line is at its start, over the lower half at its end, and at the very middle either way.
+                let top = CGFloat(red.lowerBound + red.upperBound + 1) / 2 - 20, mouse = point.y + change.old
+                // How far the mouse is into the row under it.
+                let way = (mouse - top).truncatingRemainder(dividingBy: 40), into = way < 0 ? way + 40 : way, start = mouse - into
+                let edges = abs(into - 20) <= 1 ? [start, start + 40] : [into < 20 ? start : start + 40]
+                let drawn = CGFloat(green.lowerBound + green.upperBound + 1) / 2
+                #expect(edges.contains { abs(drawn - $0) <= 1.5 }, "the line at \(green), not at \(edges), the row at \(red), \(list.state.line as Any)")
                 if red.lowerBound > 240, red.lowerBound < 294 { between.insert(red.lowerBound) }
                 try await Task.sleep(for: .milliseconds(8))
             }
-            #expect(between.count >= 3 && list.rows(.red, x: 100)?.upperBound == Int(change.new) + 275)
-            try drop(list, (id: 1, point: point), "after it")
+            // By its top: the line may end up over its last pixels.
+            #expect(between.count >= 3 && list.rows(.red, x: 100)?.lowerBound == Int(change.new) + 236)
+            // Where the line is at the end, in the window.
+            let last = try #require(list.rows(.green, x: 100))
+            #expect(CGFloat(last.lowerBound + last.upperBound + 1) / 2 == (change.new == 60 ? 216 : 276), "\(last)")
+            // The mouse in the container as it stands now.
+            try drop(list, (id: 1, point: CGPoint(x: point.x, y: point.y + change.old - change.new)), "after it")
         }
 
         /// The app animates how large the rows are drawn: in each turn they are told where they are drawn, and the line is

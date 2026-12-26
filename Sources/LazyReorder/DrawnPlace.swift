@@ -6,7 +6,14 @@ extension View {
     /// For a view that is upright in the space: one place is told for each step of a scroll, so it is read once.
     func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, _ told: @escaping (DrawnPlace) -> Void) -> some View {
         overDrawn {
-            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, in: space) } told: { told($0) } }
+            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, in: .named(space)) } told: { told($0) } }
+        }
+    }
+
+    /// The same in the window, so also when what is around the view moves it.
+    func onDrawnWindowPlaceChange(_ told: @escaping (DrawnPlace) -> Void) -> some View {
+        overDrawn {
+            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, in: .global) } told: { told($0) } }
         }
     }
 
@@ -52,9 +59,15 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
     /// The part of the space in which its list can be seen. `nil`: the list does not scroll.
     let visible: CGRect?
 
+    init(frame: CGRect, size: CGSize, visible: CGRect? = nil) {
+        self.frame = frame
+        self.size = size
+        self.visible = visible
+    }
+
     /// - Parameter edge: of the view at the lower edge.
-    fileprivate init(edge: GeometryProxy, in space: some Hashable & Sendable) {
-        let own = edge.frame(in: .named(DrawnSpace())), end = edge.frame(in: .named(space))
+    fileprivate init(edge: GeometryProxy, in space: some CoordinateSpaceProtocol) {
+        let own = edge.frame(in: .named(DrawnSpace())), end = edge.frame(in: space)
         // The points of the space in one of its own. The view at the edge always has a height.
         let scale = CGSize(width: own.width > 0 ? end.width / own.width : 1, height: own.height > 0 ? end.height / own.height : 1)
         size = CGSize(width: own.width, height: own.maxY)
@@ -67,6 +80,23 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
                 width: $0.width * scale.width, height: $0.height * scale.height
             )
         }
+    }
+
+    /// The same view at another place, as large as it was.
+    func moved(to origin: CGPoint) -> DrawnPlace {
+        DrawnPlace(frame: CGRect(origin: origin, size: frame.size), size: size, visible: visible)
+    }
+
+    /// A point of the view, in its own points, that stays where it is in the space while the view goes to another place.
+    /// Both places have to have a size.
+    /// - Returns: the point of the view that is there then.
+    func point(_ point: CGPoint, stayingAsItGoesTo next: DrawnPlace) -> CGPoint {
+        let scale = CGSize(width: frame.width / size.width, height: frame.height / size.height)
+        let nextScale = CGSize(width: next.frame.width / next.size.width, height: next.frame.height / next.size.height)
+        return CGPoint(
+            x: (frame.minX + point.x * scale.width - next.frame.minX) / nextScale.width,
+            y: (frame.minY + point.y * scale.height - next.frame.minY) / nextScale.height
+        )
     }
 }
 

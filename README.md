@@ -220,6 +220,8 @@ What is not right yet:
 - A row with a long press whose `maximumDistance` is above 12 points can't be dragged slowly. SwiftUI's own default is fine.
 - When another mouse button was already down before a drag and comes up while the item is held, the drag ends there: the
   item is dropped where the line is, or nothing moves.
+- When your app moves its window while an item is held and the mouse stands still, the line can be off until the mouse
+  moves again. When it resizes the window, or moves the lists inside it, the line is right at once.
 
 ## Try the demo
 

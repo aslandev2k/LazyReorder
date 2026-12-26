@@ -25,6 +25,7 @@ final class StageView: NSView {
         super.viewWillMove(toWindow: newWindow)
         edges.stop()
         guard newWindow !== window else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: window)
         // The app may keep the list: then nothing of the drag ends by itself.
         otherButtons.keep(false)
         cancelWatch.leftWindow()
@@ -34,8 +35,15 @@ final class StageView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // Not only while an item is held: the press comes before that.
-        if let window { pressWatch.start(in: window) }
+        guard let window else { return }
+        pressWatch.start(in: window)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidResize), name: NSWindow.didResizeNotification, object: window)
     }
+
+    /// Told when the window has another size: its upper left corner may have moved on the screen.
+    var windowResized: (() -> Void)?
+
+    @objc private func windowDidResize() { windowResized?() }
 
     // MARK: The picture of an item
 

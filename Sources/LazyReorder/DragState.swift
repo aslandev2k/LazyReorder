@@ -110,8 +110,23 @@ struct HeldPicture {
     @ObservationIgnored private var hasOld = false
     @ObservationIgnored private(set) var order = GroupOrder<GroupID>([])
     @ObservationIgnored var bounds: CGRect?
+    /// Where the container is drawn in the window, as it was last told.
+    @ObservationIgnored private var containerPlace: DrawnPlace?
+    /// The upper left corner of the window on the screen when the pointer was last right, its y downwards.
+    @ObservationIgnored private var windowCorner = CGPoint.zero
     @ObservationIgnored weak var stage: StageView? {
-        didSet { stage?.edges.sizeChanged = { [weak self] in self?.lookSoon(isResized: true) } }
+        didSet {
+            stage?.edges.sizeChanged = { [weak self] in self?.lookSoon(isResized: true) }
+            stage?.windowResized = { [weak self] in
+                guard let self, held != nil else { return }
+                // SwiftUI lays out a turn later, and an event before that would already count from the new layout: the
+                // drop would miss the line, and a movement would count the way twice. The window is asked, not its content
+                // view: the app may resize it from inside a layout, and AppKit then complains about the view's.
+                stage?.window?.layoutIfNeeded()
+                // It tells nothing when the container has the same place in the window.
+                keepUnderMouse()
+            }
+        }
     }
     /// Whether a drop that moves an item shows the pulse.
     @ObservationIgnored var showsPulse = false
@@ -462,16 +477,54 @@ struct HeldPicture {
         let isFirst = held == nil
         if isFirst, !isIgnored { take(at: start, takesPicture: takesPicture) }
         guard held != nil else { return }
-        if pointer != point { pointer = point }
-        if let picture, picture.item == nil {
-            stage?.movePicture(to: CGPoint(x: point.x - picture.grip.x, y: point.y - picture.grip.y))
-        }
+        windowCorner = corner ?? windowCorner
+        movePointer(to: point)
         // Three movements for three pieces of work, so that no turn has more than one of them.
         if isFirst { settleSoon() } else if !isSettled { settle() } else if heldIndex == nil {
             // Once for each drag: in a group of 10,000 it takes a moment. The drop then finds its neighbors at once.
             _ = isHeldThere()
         }
         followPointer()
+    }
+
+    private func movePointer(to point: CGPoint) {
+        if pointer != point { pointer = point }
+        if let picture, picture.item == nil {
+            stage?.movePicture(to: CGPoint(x: point.x - picture.grip.x, y: point.y - picture.grip.y))
+        }
+    }
+
+    /// Downwards, as the places in the window are.
+    private var corner: CGPoint? { stage?.window.map { CGPoint(x: $0.frame.minX, y: -$0.frame.maxY) } }
+
+    /// The container is drawn somewhere else in the window: the app has moved it.
+    func containerDrawn(at place: DrawnPlace) {
+        // One with no size has no points of its own: it has those of the last that had some, where it is now.
+        guard let place = place.frame.isEmpty ? containerPlace?.moved(to: place.frame.origin) : place else { return }
+        keepUnderMouse(place)
+    }
+
+    /// The app has moved the container on the screen, in its window or with a corner of that. A pointer that stands still
+    /// on the screen is then another one in the container, so the picture is put there and the place looked for, as after
+    /// a movement. Right away: a release in this turn counts from the new place, too.
+    /// - Parameter place: of the container in the window. `nil`: the one it was told last.
+    private func keepUnderMouse(_ place: DrawnPlace? = nil) {
+        guard let place = place ?? containerPlace else { return }
+        let last = containerPlace, lastCorner = windowCorner
+        containerPlace = place
+        windowCorner = corner ?? lastCorner
+        // As if the window had stood still, and the container had gone the way of its corner too.
+        let now = place.moved(to: CGPoint(x: place.frame.minX + windowCorner.x - lastCorner.x, y: place.frame.minY + windowCorner.y - lastCorner.y))
+        guard held != nil, let new = last?.point(pointer, stayingAsItGoesTo: now),
+              // Not by what is left of the sums: then nothing has moved.
+              abs(new.x - pointer.x) > 0.001 || abs(new.y - pointer.y) > 0.001
+        else { return }
+        movePointer(to: new)
+        followPointer()
+        // Told while views are laid out: the lists and the stage may not be where they belong yet.
+        lookSoon()
+        // The picture was put on the pixels as the stage stood, so it is put there once more.
+        Task { movePointer(to: pointer) }
     }
 
     private func followPointer() {

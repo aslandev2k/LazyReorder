@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Scrolling at the edges, and with the wheel, while an item is held.
 extension CheckRun {
@@ -7,6 +8,7 @@ extension CheckRun {
         try await checkShortList()
         try await checkWheel()
         try await checkCutOffRows()
+        try await checkMovedList()
     }
 
     private static let item = 5
@@ -179,6 +181,44 @@ extension CheckRun {
         }
     }
 
+    // MARK: Lists that the app moves
+
+    /// The app makes room above the lists while the mouse stands still: the line goes to the place that is under the
+    /// pointer then, and the item lands there.
+    func checkMovedList() async throws {
+        let above = RoomAbove(), model = DemoModel(lists: rows(60), way: .library, markedItem: Self.item, look: DemoLook(hasSecondList: false, hasPulse: false))
+        model.showsScrollers = false
+        let list = try await show(model) { MovedContent(model: $0, above: above) }, hand = list.hand, order = model.long[0].items.map(\.id)
+        let point = CGPoint(x: Self.x, y: 150), room: CGFloat = 60
+        /// The place under the pointer, and the line there, with the list moved down and scrolled by so much.
+        func line(movedBy way: CGFloat, place: CGFloat) -> (rows: Int, y: CGFloat) {
+            let rows = CheckList.rowsAbove(point.y - way, place: place, count: order.count)
+            return (rows, CheckList.line(below: rows, place: place) + way)
+        }
+        func isRight(_ look: CheckList.Look, movedBy way: CGFloat) -> Bool {
+            look.line.map { abs($0 - line(movedBy: way, place: look.place).y) <= 1.5 } ?? false
+        }
+        /// The line passes by many places on the way, so the lists have to have arrived.
+        func hasArrived() -> Bool { list.scroller.map { list.frame(of: $0).minY == room } ?? false }
+        try await hand.drag(from: CheckList.row(Self.item), to: point)
+        let (held, _) = try await list.look(heldAt: point)
+        withAnimation(.linear(duration: 0.3)) { above.height = room }
+        var now = try await list.look()
+        let limit = CACurrentMediaTime() + 2
+        while !(hasArrived() && isRight(now, movedBy: room)), CACurrentMediaTime() < limit { now = try await list.look() }
+        // SwiftUI may scroll a list by a little as it gets lower: so by the place it has now.
+        let wanted = line(movedBy: room, place: now.place)
+        _ = try await hand.letGo(at: point)
+        do { try await RunApp.wait("the drop is told", limit: 2) { !model.calls.isEmpty } } catch is RunFailure {}
+        check(
+            "lists moved down under a mouse that stands still: the line goes to the pointer and the item lands on it",
+            isRight(held, movedBy: 0) && hasArrived() && isRight(now, movedBy: room) && now.line != held.line && CheckList.isPicture(now, at: point)
+                && model.calls.count == 1 && model.calls[0].before == order[wanted.rows],
+            seen: "the line at \(held.line ?? -1), then \(now.line ?? -1), told \(model.calls.count) times, \(words(model.calls.first?.before))",
+            wanted: "\(line(movedBy: 0, place: held.place).y), then \(wanted.y), told once, \(words(order[wanted.rows]))"
+        )
+    }
+
     // MARK: Drops
 
     /// Lets go at the pointer, and checks that the item went to where the line was in the turn of the release,
@@ -227,5 +267,19 @@ extension CheckRun {
     private func picture(_ look: CheckList.Look) -> String { CheckList.picture(in: look).map { "the picture from \($0.top) to \($0.bottom)" } ?? "no picture" }
     private func line(for look: CheckList.Look, at point: CGPoint, in list: CheckList) -> String {
         "\(CheckList.line(below: CheckList.rowsAbove(point.y, place: look.place, count: list.model.long[0].items.count), place: look.place))"
+    }
+}
+
+/// Room that the app makes above its lists.
+@Observable private final class RoomAbove {
+    var height: CGFloat = 0
+}
+
+private struct MovedContent: View {
+    let model: DemoModel
+    let above: RoomAbove
+
+    var body: some View {
+        CheckList.content(model).padding(.top, above.height)
     }
 }

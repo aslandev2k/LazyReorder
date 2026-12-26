@@ -165,6 +165,8 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
             .gesture(drag, isEnabled: isEnabled)
             .coordinateSpace(.named(ContainerSpace()))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { state.bounds = CGRect(origin: .zero, size: $0) }
+            // The app may move the container under a pointer that stands still.
+            .onDrawnWindowPlaceChange { state.containerDrawn(at: $0) }
             // The line and what is with it are not animated. In a group they still go along when the app animates what is
             // above the container.
             .overlay { ReorderLayer(state: state, picture: picture).geometryGroup() }
