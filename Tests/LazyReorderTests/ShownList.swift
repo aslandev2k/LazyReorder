@@ -39,7 +39,8 @@ struct TestRow: View {
     var body: some View {
         let _ = model.rowsEvaluated += 1
         HStack(spacing: 0) {
-            // As wide as its own state says: a new identity would show.
+            // As wide as its own state says: a new identity would show. Never less than 11, so that a part of
+            // a row from 10 on has some of it, whatever was built before.
             Color.black.frame(width: CGFloat(born), height: 4)
             if item.hasField { TextField("", text: .constant("text")).frame(width: 60) }
             Spacer(minLength: 0)
@@ -47,7 +48,7 @@ struct TestRow: View {
         .frame(width: item.width)
         .frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height)
         .background(item.id == 5 ? Color(red: 1, green: 0, blue: 0) : Color.white)
-        .onAppear { if born == 0 { Self.births = Self.births % 50 + 1; born = Self.births } }
+        .onAppear { if born == 0 { Self.births = Self.births % 50 + 1; born = Self.births + 10 } }
     }
 }
 

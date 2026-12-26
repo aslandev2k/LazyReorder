@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Covers the container and takes no clicks. It takes the picture of an item, moves it with the pointer,
-/// and shows the ripple.
+/// tells when the drag is cancelled, and shows the ripple.
 final class StageView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -18,9 +18,10 @@ final class StageView: NSView {
     /// Scrolls the list while an item is held near an edge.
     private(set) lazy var edges = EdgeScroller(self)
 
-    override func viewWillMove(toWindow window: NSWindow?) {
-        super.viewWillMove(toWindow: window)
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
         edges.stop()
+        if newWindow !== window { cancelWatch.leftWindow() }
     }
 
     // MARK: The picture of an item
@@ -87,6 +88,24 @@ final class StageView: NSView {
     var heldLayer: CALayer? { held.superlayer == nil ? nil : held }
     /// For a test: the picture that is shown.
     var heldImage: CGImage? { heldLayer?.contents.flatMap { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? ($0 as! CGImage) : nil } }
+    #endif
+
+    // MARK: What cancels a drag
+
+    private let cancelWatch = CancelWatch()
+
+    /// Until `stopWatching()`, or until it was called once. The rest of an Esc that cancelled is still kept from the app.
+    func watchForCancel(_ onCancel: @escaping () -> Void) {
+        if let window { cancelWatch.start(in: window, onCancel: onCancel) }
+    }
+
+    func stopWatching() { cancelWatch.stop() }
+
+    #if DEBUG
+    /// For a test: whether it listens for what cancels the drag.
+    var isWatching: Bool { cancelWatch.isOn }
+    /// For a test: whether anything of it is still there, also for the rest of an Esc.
+    var isListening: Bool { cancelWatch.isListening }
     #endif
 
     // MARK: The ripple

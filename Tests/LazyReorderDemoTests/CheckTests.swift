@@ -7,6 +7,7 @@ import Testing
 struct CheckRulesTests {
     @Test func readsTheNameOfACheck() throws {
         #expect(try Options.parse(["--check", "edges"]) == .check(.edges))
+        #expect(try Options.parse(["--check", "cancel"]) == .check(.cancel) && CheckName.cancel.limit <= 60)
         #expect(try Options.parse(["--check", "locks"]) == .check(.locks))
         #expect(Options.helpText.contains("--check NAME") && CheckName.allCases.allSatisfy { Options.helpText.contains($0.rawValue) && $0.limit <= 120 })
     }
@@ -83,8 +84,17 @@ extension MainThreadTests {
             #expect(CheckList.row(5).y == 256)
             let calm = try await look { $0.marked.count == 1 }
             #expect(calm.place == 0 && calm.line == nil && calm.marked == [PixelRange(top: 236, bottom: 275)] && calm.dimmed.isEmpty)
-            // SwiftUI guesses the heights of what is not built yet.
-            #expect((16...40).contains(calm.builtRows) && abs(list.end - 1_796) < 60)
+            #expect((16...40).contains(calm.builtRows))
+            // SwiftUI guesses the heights of what is not built yet, and not the same in the first list of a process
+            // and in a later one. So all of it is shown once, down and up again.
+            let whole = try #require(list.scroller)
+            for y in Array(stride(from: 0.0, through: 1_796, by: 200)) + [1_796, 0] {
+                whole.contentView.scroll(to: CGPoint(x: 0, y: y))
+                whole.reflectScrolledClipView(whole.contentView)
+                view.layoutSubtreeIfNeeded()
+                _ = try await list.look()
+            }
+            #expect(abs(list.end - 1_796) < 1 && list.place == 0, "\(list.end)")
 
             for (type, y) in [(.leftMouseDown, 256), (.leftMouseDragged, 300), (.leftMouseDragged, 400), (.leftMouseDragged, 410)] as [(NSEvent.EventType, CGFloat)] { try await mouse(type, y) }
             let point = CGPoint(x: 40, y: 410)

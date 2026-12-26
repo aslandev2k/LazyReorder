@@ -47,7 +47,7 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var change: HoldChange?
 
     /// The issues that are done: their cases are dragged with the library.
-    static let done: Set<Int> = [2, 3, 8]
+    static let done: Set<Int> = [2, 3, 4, 8]
 
     /// The ways to drag here, the best one last.
     func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] {

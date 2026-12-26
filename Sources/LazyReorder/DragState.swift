@@ -225,6 +225,8 @@ struct HeldPicture {
         held = id
         heldGroup = row.group
         dimmed = [link]
+        let press = press
+        stage?.watchForCancel { [weak self] in if self?.press == press { self?.cancel() } }
     }
 
     private var place: Place? {
@@ -342,11 +344,14 @@ struct HeldPicture {
         CFRunLoopAddObserver(CFRunLoopGetMain(), sleeps, .commonModes)
     }
 
-    /// Lets go of the item with no move. What is left of the same drag does nothing.
+    /// Lets go of the item with no move, also while the app animates something, such as a sheet that opens.
+    /// What is left of the same drag does nothing.
     func cancel() {
         guard held != nil else { return }
         isIgnored = true
-        clear()
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) { clear() }
     }
 
     /// The drag is over, also when no release was ever told.
@@ -364,6 +369,7 @@ struct HeldPicture {
         isSettled = false
         picture = nil
         stage?.hidePicture()
+        stage?.stopWatching()
         stage?.edges.stop()
         line = nil
         for link in dimmed where link.isDimmed != false { link.isDimmed = false }

@@ -9,8 +9,10 @@ final class MouseHand {
     /// real pointer may be anywhere, and is never touched.
     private var needsPointer: Bool { model.way == .system }
     /// Where the button is held down. None: it is up.
-    private var held: CGPoint?
+    private(set) var held: CGPoint?
     private var wheelWatch: Any?
+    /// Puts a mouse event into the queue of the app. A test has no app that empties it, and hands them on itself.
+    var post: (NSEvent) -> Void = { NSApp.postEvent($0, atStart: false) }
 
     init(way: MouseWay, view: NSView, model: DemoModel) {
         self.way = way
@@ -51,7 +53,7 @@ final class MouseHand {
                 with: act.event, location: inWindow, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: act == .letGo ? 0 : 1
             ) else { throw RunFailure("no mouse event could be made") }
-            NSApp.postEvent(event, atStart: false)
+            post(event)
         case .process:
             guard let event = CGEvent(mouseEventSource: nil, mouseType: act.systemEvent, mouseCursorPosition: onDisplay, mouseButton: .left)
             else { throw RunFailure("no mouse event could be made") }

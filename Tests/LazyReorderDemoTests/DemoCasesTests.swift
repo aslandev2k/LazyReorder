@@ -91,7 +91,7 @@ struct DemoCasesTests {
 
     @Test func aCaseOfADoneIssueIsDraggedByTheLibrary() throws {
         let all = DragWay.allCases
-        #expect(DemoCase.done == [2, 3, 8])
+        #expect(DemoCase.done == [2, 3, 4, 8])
         for demoCase in DemoCase.all {
             #expect((demoCase.way(possible: all) == .library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")
             #expect(demoCase.ways(possible: all).contains(.library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")

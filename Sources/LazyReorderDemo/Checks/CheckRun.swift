@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Drags by itself and says of each thing whether it is right: one line for each.
 ///
@@ -13,6 +14,7 @@ final class CheckRun {
         do {
             switch name {
             case .edges: try await checkEdges()
+            case .cancel: try await checkCancel()
             case .locks: try await checkLocks()
             }
         } catch {
@@ -42,12 +44,23 @@ final class CheckRun {
         return check(name, isTrue(), seen: seen(), wanted: "\(wanted) within \(limit) s")
     }
 
+    /// Closes the last list. This one is closed in its place, or let go of if the run fails.
+    func take(_ list: CheckList) {
+        open?.close()
+        open = list
+    }
+
     /// Closes the last list and shows another one, in front and with the keyboard.
     func show(_ lists: DemoLists, marked: Int, look: DemoLook = DemoLook(hasSecondList: false, hasRipple: false)) async throws -> CheckList {
-        open?.close()
         let model = DemoModel(lists: lists, way: .library, markedItem: marked, look: look)
         model.showsScrollers = false
-        let (window, view) = try RunApp.window(CheckList.content(model), size: CheckList.size)
+        return try await show(model, content: CheckList.content)
+    }
+
+    /// The same with more in the window than the list.
+    func show(_ model: DemoModel, @ViewBuilder content: (DemoModel) -> some View) async throws -> CheckList {
+        open?.close()
+        let (window, view) = try RunApp.window(content(model), size: CheckList.size)
         let list = CheckList(model: model, window: window, view: view)
         open = list
         try await RunApp.takeKeyboard(window)
