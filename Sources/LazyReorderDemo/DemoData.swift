@@ -1,26 +1,105 @@
 import Foundation
 
-struct DemoItem: Identifiable, Equatable {
+nonisolated struct DemoItem: Identifiable, Equatable, Sendable {
     let id: Int
     let height: CGFloat
     let hue: Double
     var title: String { "Item \(id)" }
 }
 
-struct DemoGroup: Identifiable {
+nonisolated struct DemoGroup: Identifiable, Equatable, Sendable {
     let id: Int
+    let name: String
     var items: [DemoItem]
-    var title: String { items.isEmpty ? "Group \(id + 1), empty" : "Group \(id + 1)" }
+    var title: String { items.isEmpty ? "\(name), empty" : name }
+}
 
-    /// The same list every time: items of different heights, spread over the groups, the last group empty.
-    static func sample(items count: Int, groups groupCount: Int) -> [DemoGroup] {
-        let heights: [CGFloat] = [28, 44, 32, 96, 60, 28, 160, 40]
+nonisolated enum DemoHeights: String, CaseIterable, Sendable {
+    /// From one line to a third of the window.
+    case mixed
+    /// Plain rows, all alike: what the numbers in STANDARDS.md are about.
+    case same
+
+    func height(of id: Int) -> CGFloat {
+        switch self {
+        case .same: 40
+        case .mixed: [28, 44, 32, 96, 60, 28, 160, 40][id % 8]
+        }
+    }
+}
+
+extension DemoGroup {
+    nonisolated static let headingHeight: CGFloat = 36
+
+    /// The same list every time: the items spread over the groups, the last group empty.
+    /// Ids of items and groups start at `firstID`, so two lists in one window never share one.
+    nonisolated static func sample(items count: Int, groups groupCount: Int, heights: DemoHeights = .mixed, firstID: Int = 0) -> [DemoGroup] {
         let filled = max(1, groupCount - 1)
         return (0..<groupCount).map { group in
-            let ids = group < filled ? Array(count * group / filled ..< count * (group + 1) / filled) : []
-            return DemoGroup(id: group, items: ids.map { id in
-                DemoItem(id: id, height: heights[id % heights.count], hue: Double(id % 24) / 24)
+            let numbers = group < filled ? Array(count * group / filled ..< count * (group + 1) / filled) : []
+            return DemoGroup(id: firstID + group, name: "Group \(group + 1)", items: numbers.map { number in
+                DemoItem(id: firstID + number, height: heights.height(of: number), hue: Double(number % 24) / 24)
             })
         }
+    }
+}
+
+/// The two lists of the window, as plain values.
+nonisolated struct DemoLists: Equatable, Sendable {
+    var long: [DemoGroup]
+    var short: [DemoGroup]
+
+    static func sample(heights: DemoHeights = .mixed) -> DemoLists {
+        DemoLists(
+            long: DemoGroup.sample(items: 10_000, groups: 20, heights: heights),
+            short: DemoGroup.sample(items: 10, groups: 3, heights: heights, firstID: 100_000)
+        )
+    }
+
+    var itemCount: Int { (long + short).reduce(0) { $0 + $1.items.count } }
+
+    /// Takes an item out and puts it before another one, or at the end of the group.
+    /// Returns whether the order is another one now. It is not when the item is dropped on its own
+    /// place, or when the item, the group or the other item is not there.
+    mutating func move(_ id: Int, toGroup group: Int, before next: Int?) -> Bool {
+        guard id != next, let from = place(of: id),
+              let target = groupPlace(group),
+              next == nil || self[target.list][target.group].items.contains(where: { $0.id == next })
+        else { return false }
+        let rows = self[from.list][from.group].items
+        if from.list == target.list, from.group == target.group, next == (from.index + 1 < rows.count ? rows[from.index + 1].id : nil) { return false }
+        let item = self[from.list][from.group].items.remove(at: from.index)
+        let index = next.flatMap { next in self[target.list][target.group].items.firstIndex { $0.id == next } }
+        self[target.list][target.group].items.insert(item, at: index ?? self[target.list][target.group].items.count)
+        return true
+    }
+
+    struct Place: Equatable, Sendable {
+        let list: WritableKeyPath<DemoLists, [DemoGroup]> & Sendable
+        let group: Int
+        let index: Int
+    }
+
+    func place(of id: Int) -> Place? {
+        for list in Self.all {
+            for (group, value) in self[list].enumerated() {
+                if let index = value.items.firstIndex(where: { $0.id == id }) { return Place(list: list, group: group, index: index) }
+            }
+        }
+        return nil
+    }
+
+    private func groupPlace(_ id: Int) -> (list: WritableKeyPath<DemoLists, [DemoGroup]> & Sendable, group: Int)? {
+        for list in Self.all {
+            if let group = self[list].firstIndex(where: { $0.id == id }) { return (list, group) }
+        }
+        return nil
+    }
+
+    private static let all: [WritableKeyPath<DemoLists, [DemoGroup]> & Sendable] = [\.long, \.short]
+
+    private subscript(list: WritableKeyPath<DemoLists, [DemoGroup]>) -> [DemoGroup] {
+        get { self[keyPath: list] }
+        set { self[keyPath: list] = newValue }
     }
 }

@@ -1,0 +1,115 @@
+import AppKit
+import SwiftUI
+
+nonisolated struct RunFailure: Error, Equatable {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+/// A run that opens its own window, does its work and ends by itself.
+final class RunApp: NSObject, NSApplicationDelegate {
+    enum Work {
+        case probe
+        case measure(Options.Measure)
+
+        /// Seconds after which the run is stopped, whatever it is doing.
+        var limit: Double {
+            switch self {
+            case .probe: 60
+            case .measure(let measure): 15 + 4 * Double(measure.drops + MeasureRun.spareDrops)
+            }
+        }
+    }
+
+    private let work: Work
+    /// Only a run that moves the pointer puts it back: one the user moves is left alone.
+    private var movesPointer: Bool {
+        if case .measure(let measure) = work { measure.mouse == .pointer } else { false }
+    }
+    private static var running: Task<Void, Never>?
+    private init(_ work: Work) { self.work = work }
+
+    static func start(_ work: Work) -> Never {
+        setvbuf(stdout, nil, _IONBF, 0)
+        let delegate = RunApp(work)
+        let pointer = delegate.movesPointer ? MouseHand.pointer : nil
+        let limit = work.limit
+        DispatchQueue.global().asyncAfter(deadline: .now() + limit) { @Sendable in
+            print("stopped: longer than \(Int(limit)) s")
+            // The run lets go of an item it holds and ends. If the main thread hangs it can't: then it is ended.
+            DispatchQueue.main.async { MainActor.assumeIsolated { running?.cancel() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 4) { @Sendable in
+                if let pointer { CGWarpMouseCursorPosition(pointer) }
+                exit(5)
+            }
+        }
+        let app = NSApplication.shared
+        app.delegate = delegate
+        // No icon in the Dock and no menu: a run is over soon.
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+        exit(0)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let pointer = MouseHand.pointer, before = NSWorkspace.shared.frontmostApplication
+        Self.running = Task {
+            var code: Int32 = 0
+            do {
+                switch work {
+                case .probe: try await SendProbe().run()
+                case .measure(let measure): try await MeasureRun(measure).run()
+                }
+            } catch is CancellationError {
+                code = 5
+            } catch {
+                print("failed: \((error as? RunFailure)?.message ?? error.localizedDescription)")
+                code = 1
+            }
+            if movesPointer { CGWarpMouseCursorPosition(pointer) }
+            if NSApp.isActive { before?.activate() }
+            exit(code)
+        }
+    }
+
+    /// A window above all others that does not take the keyboard. With `holding`, it is placed so that
+    /// this point of the screen is at `anchor` of the content, as far as the screen allows.
+    static func window<Content: View>(_ content: Content, size: CGSize, holding point: CGPoint? = nil, at anchor: CGPoint = .zero) throws -> (NSWindow, NSView) {
+        let screens = NSScreen.screens
+        guard let screen = point.flatMap({ point in screens.first { $0.frame.contains(point) } }) ?? screens.first else { throw RunFailure("no screen") }
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false, screen: screen)
+        window.title = "LazyReorder"
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        let view = NSHostingView(rootView: content)
+        view.sizingOptions = []
+        window.contentView = view
+        window.setFrameOrigin(origin(window: window.frame.size, content: size, in: screen.visibleFrame, holding: point, at: anchor))
+        window.orderFrontRegardless()
+        return (window, view)
+    }
+
+    /// Lower left corner of the window. Without a point: the middle of the screen.
+    /// - Parameter anchor: from the top left corner of the content.
+    nonisolated static func origin(window: CGSize, content: CGSize, in area: CGRect, holding point: CGPoint?, at anchor: CGPoint) -> CGPoint {
+        guard let point else { return CGPoint(x: area.midX - window.width / 2, y: area.midY - window.height / 2) }
+        return CGPoint(
+            x: max(area.minX, min(area.maxX - window.width, point.x - anchor.x)),
+            y: max(area.minY, min(area.maxY - window.height, point.y - (content.height - anchor.y)))
+        )
+    }
+
+    static func wait(_ what: String, limit: Double, until isTrue: () -> Bool) async throws {
+        let end = CACurrentMediaTime() + limit
+        while !isTrue() {
+            guard CACurrentMediaTime() < end else { throw RunFailure("waited \(limit) s for this: \(what)") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    static func takeKeyboard(_ window: NSWindow) async throws {
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        try await wait("the window is active (is the screen locked?)", limit: 3) { NSApp.isActive && window.isKeyWindow }
+    }
+}

@@ -15,5 +15,10 @@ let package = Package(
             dependencies: ["LazyReorder"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
+        .testTarget(
+            name: "LazyReorderDemoTests",
+            dependencies: ["LazyReorderDemo"],
+            swiftSettings: [.defaultIsolation(MainActor.self)]
+        ),
     ]
 )

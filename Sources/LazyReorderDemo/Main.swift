@@ -1,0 +1,17 @@
+import Foundation
+
+@main enum Main {
+    static func main() {
+        do {
+            switch try Options.parse(Array(CommandLine.arguments.dropFirst())) {
+            case .window: DemoApp.main()
+            case .help: print(Options.helpText)
+            case .probe: RunApp.start(.probe)
+            case .measure(let measure): RunApp.start(.measure(measure))
+            }
+        } catch {
+            print("\(error.message)\n\n\(Options.helpText)")
+            exit(2)
+        }
+    }
+}

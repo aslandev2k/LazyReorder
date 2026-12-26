@@ -1,0 +1,156 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import LazyReorderDemo
+
+struct DemoListsTests {
+    /// Long: 0 1 2 3 | (empty). Short: 100 101 | (empty).
+    private let start = DemoLists(
+        long: DemoGroup.sample(items: 4, groups: 2),
+        short: DemoGroup.sample(items: 2, groups: 2, firstID: 100)
+    )
+
+    private func ids(_ group: DemoGroup) -> [Int] { group.items.map(\.id) }
+
+    @Test func sampleHasEveryItemOnceAndAnEmptyGroup() {
+        let lists = DemoLists.sample()
+        let all = (lists.long + lists.short).flatMap(ids)
+        #expect(all.count == 10_010 && Set(all).count == 10_010)
+        #expect(lists.itemCount == 10_010)
+        #expect(Set((lists.long + lists.short).map(\.id)).count == 23)
+        #expect(lists.long.last?.items.isEmpty == true && lists.short.last?.items.isEmpty == true)
+        #expect(Set(lists.long.flatMap(\.items).map(\.height)).count > 5)
+        #expect(Set(DemoLists.sample(heights: .same).long.flatMap(\.items).map(\.height)) == [40])
+    }
+
+    @Test func movesDownUpAndToTheEnd() {
+        var lists = start
+        let moved1 = lists.move(0, toGroup: 0, before: 3)
+        #expect(moved1)
+        #expect(ids(lists.long[0]) == [1, 2, 0, 3])
+        let moved2 = lists.move(3, toGroup: 0, before: 1)
+        #expect(moved2)
+        #expect(ids(lists.long[0]) == [3, 1, 2, 0])
+        let moved3 = lists.move(3, toGroup: 0, before: nil)
+        #expect(moved3)
+        #expect(ids(lists.long[0]) == [1, 2, 0, 3])
+    }
+
+    @Test func movesIntoAnEmptyGroupAndIntoTheOtherList() {
+        var lists = start
+        let moved4 = lists.move(2, toGroup: 1, before: nil)
+        #expect(moved4)
+        #expect(ids(lists.long[1]) == [2])
+        let moved5 = lists.move(2, toGroup: 100, before: 101)
+        #expect(moved5)
+        #expect(ids(lists.short[0]) == [100, 2, 101] && lists.long[1].items.isEmpty)
+        #expect(lists.itemCount == 6)
+    }
+
+    @Test(arguments: [(9, 0, nil), (0, 9, nil), (0, 0, 9), (0, 0, 0), (0, 1, 3)] as [(Int, Int, Int?)])
+    func changesNothingForAnUnknownPlace(id: Int, group: Int, next: Int?) {
+        var lists = start
+        let moved6 = lists.move(id, toGroup: group, before: next)
+        #expect(!moved6)
+        #expect(lists == start)
+    }
+
+    /// A drop on its own place comes as "before the next one", or as "the end" for the last one.
+    @Test(arguments: [(1, 2), (3, nil)] as [(Int, Int?)]) func aDropOnItsOwnPlaceIsNoChange(id: Int, next: Int?) {
+        var lists = start
+        let moved = lists.move(id, toGroup: 0, before: next)
+        #expect(!moved && lists == start)
+    }
+
+    @Test func modelNotesEveryCall() {
+        let model = DemoModel(lists: start)
+        model.move(0, toGroup: 0, before: 2)
+        model.move(0, toGroup: 0, before: 0)
+        #expect(model.calls.map(\.changed) == [true, false])
+        #expect(model.calls[0].item == 0 && model.calls[0].before == 2)
+        #expect(ids(model.long[0]) == [1, 0, 2, 3])
+    }
+}
+
+extension MainThreadTests {
+    /// Rows in a window that is never put on screen.
+    @Suite(.serialized) struct BuiltItemsTests {
+        /// Scrolls through thousands of rows. The window is 640 high and a row 40: 16 or 17 fill it.
+        @Test(arguments: DragWay.possible) func onlyRowsNearTheVisibleAreaAreBuilt(way: DragWay) async throws {
+            let model = DemoModel(lists: DemoLists(long: DemoLists.sample(heights: .same).long, short: []), way: way)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: DemoListsView(model: model))
+            view.sizingOptions = []
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            #expect((14...20).contains(model.built.inList.now))
+
+            func scrollers(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollers) }
+            let long = try #require(scrollers(view).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+            for y in stride(from: 0.0, through: 80_000, by: 400) {
+                long.contentView.scroll(to: CGPoint(x: 0, y: y))
+                long.reflectScrolledClipView(long.contentView)
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            #expect(long.contentView.bounds.minY > 70_000)
+            // Rows that are scrolled away are counted out again.
+            #expect((14...20).contains(model.built.inList.now))
+            #expect(model.built.inList.highest < 60)
+            #expect(!window.isVisible)
+            window.contentView = nil
+        }
+
+        /// A run presses where the plan says the marked row is, and looks for its color there.
+        @Test(arguments: DemoHeights.allCases, DragWay.possible) func theMarkedRowIsSeenWhereThePlanSays(heights: DemoHeights, way: DragWay) async throws {
+            let model = DemoModel(lists: .sample(heights: heights), way: way, markedItem: 5)
+            model.showsScrollers = false
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 760, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: DemoListsView(model: model))
+            view.sizingOptions = []
+            window.contentView = view
+
+            func seen() async throws -> [PixelRange] {
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(100))
+                let picture = try #require(NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: 760, pixelsHigh: 640, bitsPerSample: 8, samplesPerPixel: 4,
+                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 760 * 4, bitsPerPixel: 32
+                ))
+                view.cacheDisplay(in: view.bounds, to: picture)
+                // Red and blue are swapped here, which the mark's color does not mind.
+                let data = try #require(picture.bitmapData)
+                return MarkedPixels.read(UnsafeRawBufferPointer(start: data, count: 760 * 4 * 640), width: 760, height: 640, bytesPerRow: 760 * 4).marked
+            }
+            func planned() throws -> ClosedRange<CGFloat> {
+                let items = model.long[0].items, index = try #require(items.firstIndex { $0.id == 5 })
+                return DropPlan(heights: items.prefix(60).map(\.height), heading: DemoGroup.headingHeight).slot(from: index, to: index)
+            }
+            for next in [nil, 2, 8] as [Int?] {
+                if let next { model.move(5, toGroup: 0, before: next) }
+                let marked = try await seen(), slot = try planned()
+                #expect(marked.count == 1)
+                #expect(abs(CGFloat(marked.first?.top ?? -99) - slot.lowerBound) <= 1)
+                #expect(abs(CGFloat((marked.first?.bottom ?? -99) + 1) - slot.upperBound) <= 1)
+            }
+            #expect(!window.isVisible)
+            window.contentView = nil
+        }
+
+        @Test func countsARowOnceAndUntilItIsGone() {
+            let items = BuiltItems()
+            items.isRecording = true
+            var token: BuiltItems.Token? = BuiltItems.Token()
+            token?.evaluated(in: items)
+            token?.evaluated(in: items)
+            #expect(items.kept.now == 1 && items.kept.highest == 1 && items.evaluations.count == 2)
+            token = nil
+            #expect(items.kept.now == 0 && items.kept.highest == 1)
+            items.clear(before: .infinity)
+            #expect(items.kept.highest == 0 && items.evaluations.isEmpty)
+        }
+    }
+}
