@@ -1,0 +1,278 @@
+import Foundation
+
+/// How the rows and lists of a case look.
+nonisolated struct DemoLook: Equatable, Sendable {
+    enum Rows: Sendable {
+        case plain
+        /// With a button, a text field and a menu.
+        case controls
+        case handle
+    }
+
+    var rows = Rows.plain
+    var hasSecondList = true
+    /// None: both lists are as wide.
+    var secondWidth: CGFloat?
+    var isDraggingOff = false
+    /// What follows the pointer is drawn by the app.
+    var hasOwnPicture = false
+    var hasRipple = true
+}
+
+/// Something that happens to the list while an item is held.
+nonisolated enum HoldChange: Equatable, Sendable {
+    /// Between a low and a high one, in turns.
+    case height(of: Int)
+    case delete(Int)
+    case add(after: Int)
+}
+
+/// One thing the library must do, with a list to try it on.
+nonisolated struct DemoCase: Identifiable, Sendable {
+    let id: String
+    let title: String
+    /// What to do.
+    let toTry: String
+    /// What must be seen then.
+    let toExpect: String
+    /// Lines of STANDARDS.md: 2.3 is the third one of section 2.
+    let standards: [String]
+    /// The issue that makes the library do it.
+    let issue: Int
+    /// Whether SwiftUI's own `reorderable()` can drag here too.
+    var worksWithSystem = true
+    var canRecord = false
+    let lists: DemoLists
+    var look = DemoLook(hasSecondList: false)
+    var change: HoldChange?
+
+    /// The issues that are done: their cases are dragged with the library.
+    static let done: Set<Int> = [2]
+
+    /// The ways to drag here, the best one last.
+    func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] {
+        possible.filter { way in
+            switch way {
+            case .none: true
+            case .system: worksWithSystem
+            case .library: Self.done.contains(issue)
+            }
+        }
+    }
+
+    func way(possible: [DragWay] = DragWay.possible) -> DragWay { ways(possible: possible).last ?? .none }
+
+    func state(possible: [DragWay] = DragWay.possible) -> String {
+        let ways = ways(possible: possible)
+        if ways.contains(.library) {
+            return "Dragged by the library." + (ways.contains(.system) ? " Pick system below to compare it with SwiftUI's own reorderable()." : "")
+        }
+        guard ways.contains(.system) else { return "Can't be dragged yet: waits for issue #\(issue)." }
+        return look.isDraggingOff
+            ? "SwiftUI's own reorderable() is turned off here, until issue #\(issue) can turn off the library's drag."
+            : "Dragged by SwiftUI's own reorderable() until issue #\(issue) is done. It may not do what is expected."
+    }
+}
+
+nonisolated struct DemoCaseSection: Identifiable, Sendable {
+    let title: String
+    let cases: [DemoCase]
+    var id: String { title }
+}
+
+extension DemoCase {
+    nonisolated static let all = sections.flatMap(\.cases)
+    nonisolated static let first = sections[0].cases[0]
+
+    nonisolated static let sections = [
+        DemoCaseSection(title: "Lists", cases: [
+            DemoCase(
+                id: "long-and-short", title: "Long and short",
+                toTry: "Drag items in both lists, one right after the other. Turn on Record to see what each drop did.",
+                toExpect: "The item is in its new place at once, nothing slides, and the app is told once. A ripple spreads from the pointer for 0.7 s.",
+                standards: ["3.1", "3.2", "3.3", "3.4", "3.6", "4.4"], issue: 2, canRecord: true, lists: .sample(), look: DemoLook()
+            ),
+            DemoCase(
+                id: "ten-thousand", title: "10,000 items",
+                toTry: "Drag an item, scroll far down, and drag another one.",
+                toExpect: "The number of built items below follows the height of the window, not the length of the list. A drop does not scroll the list.",
+                standards: ["1.1", "1.2", "3.5"], issue: 2, lists: .one(rows(0..<10_000))
+            ),
+            DemoCase(
+                id: "heights", title: "Very different heights",
+                toTry: "Drag low items past high ones, and the other way round. Item 4 is higher than the window.",
+                toExpect: "No other item moves while one is held. The line is right between two items: before the one whose upper half is under the pointer, after it over the lower half.",
+                standards: ["2.6", "2.7", "6.1", "6.2"], issue: 2,
+                lists: .one(rows(0..<200) { $0 == 4 ? 1_600 : DemoHeights.mixed.height(of: $0) })
+            ),
+            DemoCase(
+                id: "single", title: "A single item",
+                toTry: "Drag the item and drop it in its own list.",
+                toExpect: "The item stays where it is, and the app is not told of a move.",
+                standards: ["2.5"], issue: 2, lists: .one(rows(0..<1))
+            ),
+            DemoCase(
+                id: "own-picture", title: "Own picture",
+                toTry: "Drag an item.",
+                toExpect: "The picture at the pointer is the one the app gives, not the row.",
+                standards: ["2.1"], issue: 2, worksWithSystem: false, lists: .one(rows(0..<20)),
+                look: DemoLook(hasSecondList: false, hasOwnPicture: true)
+            ),
+            DemoCase(
+                id: "no-ripple", title: "No ripple",
+                toTry: "Drop an item. Then turn on Reduce Motion in System Settings and do the same in another case.",
+                toExpect: "The item is in its place at once, with no ripple. Clicks work as always.",
+                standards: ["3.6", "4.7"], issue: 2, worksWithSystem: false, lists: .one(rows(0..<20)),
+                look: DemoLook(hasSecondList: false, hasRipple: false)
+            ),
+        ]),
+        DemoCaseSection(title: "Changes While Held", cases: [
+            DemoCase(
+                id: "height-changes", title: "A height changes",
+                toTry: "Hold an item for more than a second. Item 3 gets higher or lower.",
+                toExpect: "The others move with no jump, and the line is still right between two items.",
+                standards: ["6.2", "6.3"], issue: 2, lists: .one(rows(0..<30)), change: .height(of: 3)
+            ),
+            DemoCase(
+                id: "item-deleted", title: "An item is deleted",
+                toTry: "Hold an item for more than a second. Item 3 goes away. Start over, and hold Item 3 itself.",
+                toExpect: "The item lands where the line was. Item 3 does not come back, also when it was the one held.",
+                standards: ["3.1"], issue: 2, lists: .one(rows(0..<30)), change: .delete(3)
+            ),
+            DemoCase(
+                id: "new-neighbor", title: "A new neighbor",
+                toTry: "Hold Item 3 for more than a second, and let go near it. A new item comes in after it.",
+                toExpect: "The line follows the new order, and the item lands where the line was.",
+                standards: ["3.1", "6.2"], issue: 2, lists: .one(rows(0..<30)), change: .add(after: 3)
+            ),
+        ]),
+        DemoCaseSection(title: "Beyond the Screen", cases: [
+            DemoCase(
+                id: "edges", title: "Past the edges",
+                toTry: "Hold an item near the bottom edge, then near the top one. Use the wheel while it is held, too.",
+                toExpect: "The list scrolls to its very start and end, and the item stays with the pointer.",
+                standards: ["1.3", "2.2"], issue: 3, lists: .one(rows(0..<300))
+            ),
+        ]),
+        DemoCaseSection(title: "Cancel", cases: [
+            DemoCase(
+                id: "escape", title: "Esc",
+                toTry: "Drag an item and press Esc before letting go. Then switch to another app during a drag.",
+                toExpect: "The picture and the line are gone at once, no item moves, and the app is not told of a move.",
+                standards: ["2.4"], issue: 4, lists: .one(rows(0..<30))
+            ),
+            DemoCase(
+                id: "outside", title: "A drop outside",
+                toTry: "Let go of an item over the sidebar, and outside the window.",
+                toExpect: "No item moves, and the app is not told of a move.",
+                standards: ["2.4"], issue: 4, lists: .one(rows(0..<30))
+            ),
+            DemoCase(
+                id: "own-place", title: "A drop on its own place",
+                toTry: "Drag an item away and back, and let go over its own row.",
+                toExpect: "No item moves, and the app is not told of a move.",
+                standards: ["2.5"], issue: 4, lists: .one(rows(0..<30))
+            ),
+        ]),
+        DemoCaseSection(title: "Clicks", cases: [
+            DemoCase(
+                id: "controls", title: "Button, field and menu",
+                toTry: "Click the button, also with a slightly shaky hand. Type in the field. Right-click the row.",
+                toExpect: "The button counts each click, the field takes the text, and the menu opens. No drag starts.",
+                standards: ["2.3"], issue: 5, lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false)
+            ),
+        ]),
+        DemoCaseSection(title: "Groups", cases: [
+            DemoCase(
+                id: "empty-first", title: "First group empty",
+                toTry: "Drop an item into Group 1, then drag it out again.",
+                toExpect: "The empty group changes its background while the item is over it, and takes it.",
+                standards: ["5.1", "5.3"], issue: 6,
+                lists: .one(rows(0..<0, group: 0), rows(0..<5, group: 1), rows(5..<10, group: 2))
+            ),
+            DemoCase(
+                id: "empty-last", title: "Last group empty",
+                toTry: "Drop an item into Group 3. Drop others just above and just below the heading of Group 2.",
+                toExpect: "The empty group takes the item. Beside a heading it is clear which group gets it.",
+                standards: ["5.1", "5.3"], issue: 6,
+                lists: .one(rows(0..<5, group: 0), rows(5..<10, group: 1), rows(10..<10, group: 2))
+            ),
+            DemoCase(
+                id: "empty-in-a-row", title: "Two empty in a row",
+                toTry: "Drop an item into Group 2, and another one into Group 3.",
+                toExpect: "Only the group under the pointer changes its background, and that one gets the item.",
+                standards: ["5.1", "5.3"], issue: 6,
+                lists: .one(rows(0..<5, group: 0), rows(5..<5, group: 1), rows(5..<5, group: 2), rows(5..<10, group: 3))
+            ),
+        ]),
+        DemoCaseSection(title: "Between Lists", cases: [
+            DemoCase(
+                id: "widths", title: "Different widths",
+                toTry: "Drag items from the wide list to the narrow one and back. Scroll one of them first.",
+                toExpect: "The picture is drawn above both lists and never cut off. Only the list under the pointer has a line.",
+                standards: ["5.2"], issue: 7,
+                lists: DemoLists(long: [rows(0..<100)], short: [rows(100..<200, group: 1)]), look: DemoLook(secondWidth: 180)
+            ),
+            DemoCase(
+                id: "empty-list", title: "An empty list",
+                toTry: "Drop an item into the empty list on the right.",
+                toExpect: "The empty list changes its background while the item is over it, and takes it.",
+                standards: ["5.2"], issue: 7,
+                lists: DemoLists(long: [rows(0..<20)], short: [rows(20..<20, group: 1)]), look: DemoLook()
+            ),
+            DemoCase(
+                id: "refusing-list", title: "A list that refuses",
+                toTry: "Drop an item on the list on the right, which takes none.",
+                toExpect: "That list shows no line, no item moves, and the app is not told of a move.",
+                standards: ["2.4", "5.2"], issue: 7, worksWithSystem: false,
+                lists: DemoLists(long: [rows(0..<20)], short: [rows(100..<105, group: 1, name: "Takes no items")]), look: DemoLook()
+            ),
+        ]),
+        DemoCaseSection(title: "Locks and Handles", cases: [
+            DemoCase(
+                id: "locked", title: "Locked items",
+                toTry: "Drag an item with a lock. Then drag another one past it.",
+                toExpect: "The locked item can't be dragged. Others move past it.",
+                standards: ["7.1"], issue: 8, worksWithSystem: false,
+                lists: .one(rows(0..<30, locked: [2, 5, 6]))
+            ),
+            DemoCase(
+                id: "handle", title: "A handle",
+                toTry: "Drag an item by its handle, then by its text.",
+                toExpect: "Only the handle starts a drag.",
+                standards: ["7.2"], issue: 8, worksWithSystem: false,
+                lists: .one(rows(0..<30)), look: DemoLook(rows: .handle, hasSecondList: false)
+            ),
+            DemoCase(
+                id: "dragging-off", title: "Dragging turned off",
+                toTry: "Drag any item. Click a button and right-click a row.",
+                toExpect: "No drag starts. Clicks and menus work.",
+                standards: ["2.3"], issue: 8,
+                lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false, isDraggingOff: true)
+            ),
+        ]),
+        DemoCaseSection(title: "Access", cases: [
+            DemoCase(
+                id: "voiceover", title: "VoiceOver",
+                toTry: "Turn on VoiceOver (Command-F5) and use the actions of Item 4: Move Up and Move Down.",
+                toExpect: "The item moves, also into the next group. VoiceOver stays on it and says its new place.",
+                standards: ["7.3"], issue: 9, worksWithSystem: false,
+                lists: .one(rows(0..<5, group: 0), rows(5..<10, group: 1))
+            ),
+        ]),
+    ]
+
+    /// A group of rows, plain ones if no height is given.
+    private nonisolated static func rows(
+        _ ids: Range<Int>, group: Int = 0, name: String? = nil, locked: Set<Int> = [], height: (Int) -> CGFloat = { DemoHeights.same.height(of: $0) }
+    ) -> DemoGroup {
+        DemoGroup(id: group, name: name ?? "Group \(group + 1)", items: ids.map { id in
+            DemoItem(id: id, height: height(id), hue: DemoItem.hue(of: id), isLocked: locked.contains(id))
+        })
+    }
+}
+
+extension DemoLists {
+    /// Only the first list has something in it.
+    fileprivate nonisolated static func one(_ groups: DemoGroup...) -> DemoLists { DemoLists(long: groups, short: []) }
+}

@@ -1,13 +1,19 @@
-import LazyReorder
 import SwiftUI
 
 /// The window to drag in by hand.
 struct DemoApp: App {
     @NSApplicationDelegateAdaptor private var delegate: Delegate
+    @State private var desk = DemoDesk()
 
     var body: some Scene {
-        Window("LazyReorder", id: "demo") { DemoWindow() }
-            .defaultSize(width: 760, height: 640)
+        Window("LazyReorder", id: "demo") { DemoWindow(desk: desk) }
+            .defaultSize(width: 1_040, height: 760)
+            .commands {
+                SidebarCommands()
+                CommandMenu("Case") {
+                    Button("Start Over") { desk.startOver() }.keyboardShortcut("r")
+                }
+            }
     }
 
     final class Delegate: NSObject, NSApplicationDelegate {
@@ -19,69 +25,6 @@ struct DemoApp: App {
 
         func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     }
-}
-
-private struct DemoWindow: View {
-    @State private var model: DemoModel
-    @State private var hand: HandRecording
-
-    init() {
-        let model = DemoModel(way: DragWay.possible.last ?? .none)
-        _model = State(initialValue: model)
-        _hand = State(initialValue: HandRecording(model: model))
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            DemoListsView(model: model)
-                .background(ViewFinder { hand.view = $0 })
-            Divider()
-            HStack(spacing: 12) {
-                BuiltText(model: model, isPaused: hand.isOn)
-                Text(hand.text).lineLimit(1).truncationMode(.tail).help(hand.text)
-                Spacer()
-                Picker("Drag", selection: $model.way) {
-                    ForEach(DragWay.possible, id: \.self) { Text($0.rawValue) }
-                }
-                .fixedSize()
-                Toggle("Record", isOn: Binding { hand.isOn } set: { hand.turn($0) })
-            }
-            .font(.callout)
-            .padding(8)
-        }
-    }
-}
-
-/// How many rows are built. Stands still while drags are recorded, so that it is not measured itself.
-private struct BuiltText: View {
-    let model: DemoModel
-    let isPaused: Bool
-    @State private var text = ""
-
-    var body: some View {
-        Text(text)
-            .monospacedDigit()
-            .task(id: isPaused) {
-                while !isPaused, !Task.isCancelled {
-                    let new = "Built: \(model.built.inList.now) of \(model.lists.itemCount), still kept: \(model.built.kept.now)"
-                    if new != text { text = new }
-                    try? await Task.sleep(for: .milliseconds(500), tolerance: .milliseconds(250))
-                }
-            }
-    }
-}
-
-/// Hands out the AppKit view behind a SwiftUI one, to know which part of the screen it covers.
-private struct ViewFinder: NSViewRepresentable {
-    let found: (NSView) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        found(view)
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 /// Records what the user drags by hand: one line for each drop, and the middle and worst at the end in the terminal.
@@ -115,11 +58,17 @@ private struct ViewFinder: NSViewRepresentable {
         text = "Drag the pink item, or any other"
         recorder.watch.onTick = { [weak self] in self?.look() }
         // The recorded part of the screen is fixed: elsewhere it would show something else.
-        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.willCloseNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+        // The sidebar changes the lists too, with no change of the window.
+        view.postsFrameChangedNotifications = true
+        let changes: [(Notification.Name, NSObject)] = [
+            (NSView.frameDidChangeNotification, view), (NSWindow.didMoveNotification, window),
+            (NSWindow.didResizeNotification, window), (NSWindow.willCloseNotification, window),
+        ]
+        for (name, object) in changes {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.turn(false)
-                    self?.text = "The window has changed: turn on Record again"
+                    self?.text = "The window or the lists have changed: turn on Record again"
                 }
             })
         }
