@@ -46,7 +46,9 @@ struct HeldPicture {
     private(set) var pointer = CGPoint.zero
     private(set) var line: CGRect?
 
-    @ObservationIgnored private(set) var held: ItemID?
+    @ObservationIgnored private(set) var held: ItemID? {
+        didSet { if (held == nil) != (oldValue == nil) { stage?.otherButtons.keep(held != nil, in: stage?.window) } }
+    }
     @ObservationIgnored private var heldGroup: GroupID?
     /// Where the held item was in its group when it was last looked for. `nil`: not looked for yet.
     @ObservationIgnored private var heldIndex: Int?

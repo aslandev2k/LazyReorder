@@ -138,10 +138,18 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
         }
     }
 
+    /// Whether the event that is handled now is the release of the button.
+    private var isLetGo: Bool { state.stage?.window?.currentEvent?.type == .leftMouseUp }
+
     private var drag: some Gesture {
         DragGesture(minimumDistance: Self.shake, coordinateSpace: .named(ContainerSpace()))
             .updating($pressed) { _, pressed, _ in if pressed.state == nil { pressed.state = state } }
-            .onChanged { state.drag(from: $0.startLocation, to: $0.location, takesPicture: picture == nil) }
+            .onChanged {
+                // A press on a button is the button's. Let go beside it, it is told here after all, the whole
+                // way at once: nobody saw an item held, so none is moved.
+                guard state.held != nil || !isLetGo else { return }
+                state.drag(from: $0.startLocation, to: $0.location, takesPicture: picture == nil)
+            }
             .onEnded { state.drop(at: $0.location, move: move) }
     }
 }

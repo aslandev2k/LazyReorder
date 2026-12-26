@@ -15,6 +15,7 @@ struct DemoListsView: View {
             }
         }
         .modifier(SystemReorder(model: model))
+        .environment(model.controls)
     }
 }
 
@@ -118,24 +119,46 @@ private struct DemoRowContent: View {
 private struct ControlsRow: View {
     let item: DemoItem
     @State private var clicks = 0
-    @Environment(\.clickLog) private var log
+    @State private var rowClicks = 0
     @State private var text = ""
+    @State private var isHovered = false
+    @Environment(ControlLog.self) private var log: ControlLog?
 
     var body: some View {
         HStack {
             Text(item.title)
+            if rowClicks > 0 { Text("\(rowClicks)").foregroundStyle(.secondary).accessibilityLabel("Clicks on the row: \(rowClicks)") }
             Spacer()
             TextField("Type here", text: $text)
                 .accessibilityLabel("Text of \(item.title)")
                 .frame(maxWidth: 160)
-            Button("Clicked: \(clicks)") { clicks += 1; log?.items.append(item.id) }
+            Button("Clicked: \(clicks)") {
+                clicks += 1
+                log?.buttonClicks[item.id, default: 0] += 1
+            }
                 .monospacedDigit()
         }
         .padding(.horizontal, 12)
         // The menu opens anywhere on the row.
         .frame(maxHeight: .infinity)
         .contentShape(.rect)
-        .contextMenu { Button("Set Clicks to 0") { clicks = 0 } }
+        // So that a row that lights up during a drag is seen.
+        .background { if isHovered { Color.primary.opacity(0.15).padding(.horizontal, -12) } }
+        .onHover {
+            isHovered = $0
+            log?.hover(item.id, $0)
+        }
+        .onTapGesture {
+            rowClicks += 1
+            log?.rowClicks[item.id, default: 0] += 1
+        }
+        .onChange(of: text) { log?.texts[item.id] = $1 }
+        .contextMenu {
+            Button("Set Clicks of \(item.title) to 0") {
+                clicks = 0
+                rowClicks = 0
+            }
+        }
     }
 }
 

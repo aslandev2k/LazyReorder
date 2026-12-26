@@ -14,6 +14,7 @@ final class CheckRun {
         do {
             switch name {
             case .edges: try await checkEdges()
+            case .controls: try await checkControls()
             case .cancel: try await checkCancel()
             case .locks: try await checkLocks()
             }

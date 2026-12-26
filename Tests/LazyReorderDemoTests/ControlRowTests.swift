@@ -1,0 +1,57 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import LazyReorderDemo
+
+extension MainThreadTests {
+    /// The rows of the run for clicks, in a window beside every screen. The menu and the keyboard need one on it.
+    @Suite(.serialized) struct ControlRowTests {
+        @Test func aRowTellsOfClicksAndHover() async throws {
+            let model = DemoModel(
+                lists: DemoLists(long: DemoGroup.sample(items: 30, groups: 1, heights: .same), short: []), way: .library, markedItem: 2,
+                look: DemoLook(rows: .controls, hasSecondList: false, hasRipple: false)
+            )
+            model.showsScrollers = false
+            let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: CheckList.size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: CheckList.content(model))
+            view.sizingOptions = []
+            window.contentView = view
+            window.orderFrontRegardless()
+            #expect(window.screen == nil)
+            let list = CheckList(model: model, window: window, view: view), log = model.controls
+            defer { list.close() }
+            list.column = CheckList.size.width - 5
+            // The row is marked over its whole height there: no control is in the way.
+            try await RunApp.wait("the marked row is drawn", limit: 2) { view.layoutSubtreeIfNeeded(); return list.read()?.marked == [PixelRange(top: 116, bottom: 155)] }
+
+            func click(_ x: CGFloat) throws {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    window.sendEvent(try #require(NSEvent.mouseEvent(
+                        with: type, location: CGPoint(x: x, y: CheckList.size.height - 136), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+                    )))
+                }
+            }
+            try click(40)
+            try await RunApp.wait("the row counts", limit: 2) { log.rowClicks == [2: 1] }
+            try click(CheckList.size.width - 42)
+            try await RunApp.wait("the button counts", limit: 2) { log.buttonClicks == [2: 1] }
+            #expect(log.rowClicks == [2: 1] && model.calls.isEmpty)
+
+            // The run's own events are of the button that they name, at the place that is asked for.
+            var posted: [NSEvent] = []
+            list.hand.post = { posted.append($0) }
+            try list.hand.click(at: CheckList.row(2))
+            for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] { try list.hand.put(type, at: CheckList.row(2)) }
+            #expect(posted.map(\.type) == [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp] && posted.map(\.buttonNumber) == [0, 0, 1, 1])
+            #expect(posted.allSatisfy { $0.window === window && $0.locationInWindow == posted[0].locationInWindow && $0.clickCount == 1 })
+
+            try list.enter(at: CheckList.row(1))
+            for row in [1, 4, 2] {
+                try list.hover(at: CheckList.row(row))
+                try await RunApp.wait("the pointer over Item \(row) is told", limit: 2) { log.hovered == [row] }
+            }
+        }
+    }
+}

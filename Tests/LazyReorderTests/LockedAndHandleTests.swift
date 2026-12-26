@@ -99,7 +99,7 @@ private final class MouseList {
         let host = NSHostingView(rootView: LockList(model: model, state: state).environment(\.layoutDirection, direction))
         host.sizingOptions = []
         self.host = host
-        window = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window = EventWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderFrontRegardless()
@@ -522,7 +522,7 @@ extension ShownListTests {
             for y in [70.0, 100, 150, 150] { try await list.mouse(.leftMouseDragged, last, y); held.append(list.state.held) }
             #expect(held == [nil, nil, nil, nil])
             try await list.mouse(.leftMouseUp, last, 150)
-            withKnownIssue("#5: the release alone moves the item") { #expect(model.moves.isEmpty) }
+            #expect(model.moves.isEmpty)
             // It works as a button, and the same place drags once it is none.
             try await list.click(last, 60)
             #expect(model.handleClicks.count == 1 && list.isClean)
@@ -652,11 +652,7 @@ extension ShownListTests {
             // Let go beside it is no click.
             try await list.click(30, 55, shake: 60)
             #expect(model.clicks == [1, 1] && list.isClean)
-            if kind == .plain {
-                withKnownIssue("#5: the release alone moves the item") { #expect(model.moves.isEmpty) }
-            } else {
-                #expect(model.moves.isEmpty)
-            }
+            #expect(model.moves.isEmpty)
         }
 
         /// The list lets go by itself, not only because its gesture was told to end: here there is none.

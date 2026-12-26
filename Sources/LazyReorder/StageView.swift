@@ -15,13 +15,18 @@ final class StageView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not made from a file") }
 
+    let otherButtons = OtherButtons()
+
     /// Scrolls the list while an item is held near an edge.
     private(set) lazy var edges = EdgeScroller(self)
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         edges.stop()
-        if newWindow !== window { cancelWatch.leftWindow() }
+        guard newWindow !== window else { return }
+        // The app may keep the list: then nothing of the drag ends by itself.
+        otherButtons.keep(false)
+        cancelWatch.leftWindow()
     }
 
     // MARK: The picture of an item

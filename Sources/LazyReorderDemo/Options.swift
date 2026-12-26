@@ -12,6 +12,8 @@ nonisolated enum MouseWay: String, CaseIterable, Codable, Sendable {
 nonisolated enum CheckName: String, CaseIterable, Sendable {
     /// Scrolling at the edges and with the wheel while an item is held.
     case edges
+    /// Clicks, a button, a text field, the menu and hover in rows that can be dragged.
+    case controls
     /// What ends a drag without a move: Esc, the keyboard going elsewhere, a drop outside or on its own place.
     case cancel
     /// Locked items, a handle, and dragging turned off.
@@ -21,6 +23,7 @@ nonisolated enum CheckName: String, CaseIterable, Sendable {
     var limit: Double {
         switch self {
         case .edges: 90
+        case .controls: 60
         case .cancel: 60
         case .locks: 60
         }

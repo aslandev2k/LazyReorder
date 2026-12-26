@@ -8,6 +8,8 @@ final class CheckList {
     let window: NSWindow
     let view: NSView
     let hand: MouseHand
+    /// How far from the left the colors are read. Not given: right of the text.
+    var column = size.width * 3 / 4
     /// Where the list stood at the end of the last turns of the main thread, the newest last.
     private(set) var recentPlaces: [CGFloat] = []
     /// What was drawn in the turn in which the app was told of the last move: the first frame after the drop.
@@ -16,7 +18,7 @@ final class CheckList {
 
     /// The line is pure green: no row is.
     static func content(_ model: DemoModel) -> some View {
-        DemoListsView(model: model).tint(Color(red: 0, green: 1, blue: 0)).environment(\.clickLog, model.clicks)
+        DemoListsView(model: model).tint(Color(red: 0, green: 1, blue: 0))
     }
 
     init(model: DemoModel, window: NSWindow, view: NSView) {
@@ -114,8 +116,7 @@ final class CheckList {
         picture.size = view.bounds.size
         view.cacheDisplay(in: view.bounds, to: picture)
         guard let data = picture.bitmapData else { return nil }
-        // Right of the text.
-        let column = (width * 3 / 4) * 4
+        let column = Int(column) * 4
         func color(_ y: Int) -> (red: Int, green: Int, blue: Int) {
             let pixel = y * width * 4 + column
             return (Int(data[pixel]), Int(data[pixel + 1]), Int(data[pixel + 2]))

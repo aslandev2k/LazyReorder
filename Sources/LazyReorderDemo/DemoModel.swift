@@ -44,7 +44,7 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     private(set) var told: [MoveCall] = []
     @ObservationIgnored var calls: [MoveCall] = []
     @ObservationIgnored let built = BuiltItems()
-    @ObservationIgnored let clicks = ClickLog()
+    @ObservationIgnored let controls = ControlLog()
     /// What the system said of the drag, in order, each once.
     @ObservationIgnored private(set) var phases: [String] = []
     /// Whether an item is held now. Known of the system's drag, and of the library's when the list changes meanwhile.

@@ -32,7 +32,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     work, and others can still be moved past it. If left out, every item can be dragged. An item
     ///     that is locked while it is held is let go, with no move: at once if the lock is in the items or
     ///     in something `@Observable`, otherwise when the button goes up.
-    ///   - row: the row of one item: one view.
+    ///   - row: the row of one item: one view. A drag that starts on a button or a text field belongs to
+    ///     that control, so a row that is a `Button` as a whole can't be dragged: use `onTapGesture` for a
+    ///     row that is clicked.
     public init(_ data: Data, in group: GroupID, canDrag: ((Data.Element) -> Bool)? = nil, @ViewBuilder row: @escaping (Data.Element) -> Row) {
         self.data = data
         self.group = group
@@ -61,7 +63,9 @@ extension LazyReorderForEach where GroupID == LazyReorderSingleGroup {
     ///     work, and others can still be moved past it. If left out, every item can be dragged. An item
     ///     that is locked while it is held is let go, with no move: at once if the lock is in the items or
     ///     in something `@Observable`, otherwise when the button goes up.
-    ///   - row: the row of one item: one view.
+    ///   - row: the row of one item: one view. A drag that starts on a button or a text field belongs to
+    ///     that control, so a row that is a `Button` as a whole can't be dragged: use `onTapGesture` for a
+    ///     row that is clicked.
     public init(_ data: Data, canDrag: ((Data.Element) -> Bool)? = nil, @ViewBuilder row: @escaping (Data.Element) -> Row) {
         self.init(data, in: LazyReorderSingleGroup(), canDrag: canDrag, row: row)
     }

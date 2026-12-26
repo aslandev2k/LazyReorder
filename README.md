@@ -3,8 +3,9 @@
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
 **Status: in the making. An item can be dragged to another place, also further than the screen
-shows, single items can be locked, a row can be dragged by a handle alone, and a drag can be
-cancelled; clicks, empty groups and more are still to come. There is no release.**
+shows, single items can be locked, a row can be dragged by a handle alone, a drag can be cancelled,
+and clicks and menus of a row still work; empty groups and more are still to come. There is no
+release.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
@@ -59,6 +60,9 @@ ScrollView {
   nothing to write for it. The wheel and the trackpad scroll while an item is held, too.
   To keep a list from scrolling, put `scrollDisabled` after `lazyReorderContainer`: directly on the
   `ScrollView` it is not seen by the library, and the list still scrolls at its edges.
+- Clicks, double clicks, buttons, text fields and context menus in a row work as before: a drag starts
+  only after 4 points. A drag that starts on a button or a text field belongs to that control, so a row
+  that is a `Button` as a whole can't be dragged: use `onTapGesture` for a row that is clicked.
 - Esc, a drop outside the list, and the window or app losing the keyboard cancel a drag: nothing
   moves, and `move` is not called. Esc cancels when the window of the list has the keyboard. While
   no item is held, Esc reaches your app as usual.
@@ -94,11 +98,12 @@ The demo can also drag by itself and print how smooth it was, from a release bui
 swift run -c release LazyReorderDemo --help
 ```
 
-Or drag by itself and say of each thing if it is right, here for scrolling at the edges and for
-what cancels a drag:
+Or drag by itself and say of each thing if it is right, here for scrolling at the edges, for clicks,
+the menu and hover, and for what cancels a drag:
 
 ```sh
 swift run LazyReorderDemo --check edges
+swift run LazyReorderDemo --check controls
 swift run LazyReorderDemo --check cancel
 ```
 

@@ -37,7 +37,7 @@ private final class LiveList {
     }
 
     static func emptyWindow() -> NSWindow {
-        let window = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = EventWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.orderFrontRegardless()
         return window
@@ -167,6 +167,34 @@ extension ShownListTests {
             try list.press(LiveList.esc, isRepeat: true)
             #expect(list.keys() == [LiveList.esc, LiveList.esc])
             #expect(list.isUnmoved)
+        }
+
+        /// Both are watched while an item is held, and each until the rest of it is over.
+        @Test func escWhileTheRightButtonIsDownTakesBoth() async throws {
+            let list = try await LiveList()
+            defer { list.close() }
+            /// The rows have no menu that could open.
+            func isTold(_ type: NSEvent.EventType) throws -> Bool {
+                let event = try #require(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: 40, y: 150), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: list.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                )).withItsButton()
+                NSApplication.shared.sendEvent(event)
+                return list.window.currentEvent === event
+            }
+            try await list.hold()
+            #expect(try !isTold(.rightMouseDown))
+            try await list.settle()
+            #expect(list.state.held == 5)
+            try list.press(LiveList.esc)
+            #expect(list.isClean && list.keys().isEmpty)
+            #expect(try !isTold(.rightMouseUp))
+            try list.release(LiveList.esc)
+            try await list.mouse(.leftMouseUp, 81)
+            #expect(list.isClean && list.isUnmoved && !list.isListening)
+            #expect(try isTold(.rightMouseDown) && isTold(.rightMouseUp))
+            try list.press(LiveList.esc)
+            #expect(list.keys() == [LiveList.esc])
         }
 
         /// The key may come up where nobody tells it, such as in another app.

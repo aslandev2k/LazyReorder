@@ -1,15 +1,4 @@
 import AppKit
-import SwiftUI
-
-/// What the buttons of the rows were told, for a check that clicks them.
-final class ClickLog {
-    var items: [Int] = []
-}
-
-extension EnvironmentValues {
-    /// Only a check gives one.
-    @Entry var clickLog: ClickLog?
-}
 
 /// Locked items, a handle, and dragging turned off, in the cases of the window.
 ///
@@ -160,8 +149,8 @@ extension CheckRun {
             scroller.reflectScrolledClipView(scroller.contentView)
             _ = try await list.look()
         }
-        let clicks = list.model.clicks
-        clicks.items = []
+        let log = list.model.controls
+        log.buttonClicks = [:]
         let point = CGPoint(x: Self.button, y: CheckList.row(index ?? item).y)
         for (number, shake) in [0.0, 3].enumerated() {
             let end = CGPoint(x: point.x, y: point.y + shake)
@@ -169,7 +158,7 @@ extension CheckRun {
             _ = try await list.hand.letGo(at: end)
             try await check(
                 "\(name) a click \(shake == 0 ? "" : "that shakes ")counts", within: 2, wanted: "\(number + 1) of Item \(item)",
-                { clicks.items == Array(repeating: item, count: number + 1) }, seen: { "\(clicks.items.count) of Item \(clicks.items.last ?? -1)" }
+                { log.buttonClicks == [item: number + 1] }, seen: { "\(log.buttonClicks)" }
             )
         }
     }

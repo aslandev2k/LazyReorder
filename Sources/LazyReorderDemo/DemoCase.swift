@@ -47,7 +47,7 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var change: HoldChange?
 
     /// The issues that are done: their cases are dragged with the library.
-    static let done: Set<Int> = [2, 3, 4, 8]
+    static let done: Set<Int> = [2, 3, 4, 5, 8]
 
     /// The ways to drag here, the best one last.
     func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] {
@@ -178,8 +178,8 @@ extension DemoCase {
         DemoCaseSection(title: "Clicks", cases: [
             DemoCase(
                 id: "controls", title: "Button, field and menu",
-                toTry: "Click the button, also with a slightly shaky hand. Type in the field. Right-click the row.",
-                toExpect: "The button counts each click, the field takes the text, and the menu opens. No drag starts.",
+                toTry: "Click the button and the name, also with a slightly shaky hand. Type in the field. Right-click the row. Then drag an item by its name past others.",
+                toExpect: "The button and the row count each click, the field takes the text, and the menu opens, with no drag. The row under the pointer is lighter, but during a drag no other row gets lighter or flickers.",
                 standards: ["2.3"], issue: 5, lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false)
             ),
         ]),
