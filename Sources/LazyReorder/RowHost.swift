@@ -1,0 +1,56 @@
+import SwiftUI
+
+/// One row, with all that must outlive a move to another group.
+///
+/// A lazy stack keeps the row of an item that goes to another `ForEach`, with its focus and its state, but
+/// evaluates nothing of it there: it would show for good what the item was in its old group (macOS 27.3). So such
+/// a row gets its content from the container, which knows the new group.
+///
+/// The row comes ready made: built in here, SwiftUI would evaluate every row in view once more at the first change.
+struct RowHost<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable, Row: View>: View {
+    let id: ItemID
+    let group: GroupID
+    let items: GroupLink<ItemID>
+    /// Whether the app lets this item be dragged.
+    let canDrag: Bool
+    let state: DragState<ItemID, GroupID>?
+    let row: Row
+    @State private var link = RowLink<ItemID, GroupID>()
+    @State private var content = RowContent<Row>()
+
+    var body: some View {
+        // Not observed by any view, so it is safe to write here.
+        let _ = link.content = content
+        let _ = link.hasMoved ? () : link.enter(group, items)
+        (content.row() ?? row).modifier(ReorderRow(id: id, link: link, canDrag: link.lock?() ?? canDrag, state: state))
+    }
+}
+
+/// What a row shows since its item went to another group. `nil`: it never did, and its `ForEach` tells it.
+@Observable final class RowContent<Row> {
+    /// Asks the closure of the group it is in. `nil` from it: the item is not there any more.
+    var moved: (() -> Row?)?
+    @ObservationIgnored private var last: Row?
+
+    /// Called while the row is evaluated, so that a change of what the app's closure reads is seen here too.
+    func row() -> Row? {
+        if let new = moved?() { last = new }
+        return last
+    }
+}
+
+/// The items of a group as its view knows them. SwiftUI keeps that view when the group is deleted, and
+/// shows it again when the group comes back, with nothing evaluated.
+final class GroupLink<ItemID: Hashable> {
+    var items: GroupItems<ItemID>?
+    /// Which group it was last. In sections by their place it may be another one after each update.
+    var group: AnyHashable?
+    /// Gives a row that came from another group its content: a `RowContent`, the item, and its place in this group.
+    /// - Returns: `false` when the rows of this group are of another type.
+    var show: ((AnyObject, ItemID, Int) -> Bool)?
+
+    /// Counts the updates of the group.
+    var turn = 0
+
+    init(_ items: GroupItems<ItemID>? = nil) { self.items = items }
+}

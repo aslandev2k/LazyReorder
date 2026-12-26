@@ -3,8 +3,7 @@
 /// Give it to ``apply(to:)`` or ``apply(to:items:)``, or read the three values and move the item
 /// in your own store. Ids say what goes where, never places in an array.
 nonisolated public struct LazyReorderMove<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Hashable, Sendable {
-    /// The item that was dragged. If you deleted its whole group in the meantime it is not there any
-    /// more: `apply` then changes nothing, and your own store should do the same.
+    /// The item that was dragged.
     public let item: ItemID
     /// The group it was dropped into, as given to ``LazyReorderForEach``.
     public let group: GroupID

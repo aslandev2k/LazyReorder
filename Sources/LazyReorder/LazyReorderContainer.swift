@@ -20,7 +20,7 @@ extension View {
         for item: Item.Type, isEnabled: Bool = true, ripple: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(isEnabled: isEnabled, ripple: ripple, move: move, picture: nil))
+        modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(groups: [LazyReorderSingleGroup()], isEnabled: isEnabled, ripple: ripple, move: move, picture: nil))
     }
 
     /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, with a picture of your own.
@@ -38,19 +38,37 @@ extension View {
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         @ViewBuilder picture: @escaping (Item) -> Picture
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Picture>(isEnabled: isEnabled, ripple: ripple, move: move, picture: picture))
+        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Picture>(groups: [LazyReorderSingleGroup()], isEnabled: isEnabled, ripple: ripple, move: move, picture: picture))
     }
 
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, a list with groups.
     ///
     /// Put it on the `ScrollView`. While an item is held no other item moves: a line shows where it
-    /// would land.
+    /// would land. An empty group shows it by its background.
     ///
     /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
     /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
+    ///
+    /// Headings that stay at the top (`pinnedViews: .sectionHeaders`) are not supported yet: a press or a
+    /// drop on one means the row under it.
+    ///
+    /// ```swift
+    /// ScrollView {
+    ///     LazyVStack {
+    ///         ForEach(groups) { group in
+    ///             Text(group.title)
+    ///             LazyReorderForEach(group.items, in: group.id) { item in Row(item: item) } empty: {
+    ///                 Text("No items").frame(maxWidth: .infinity, alignment: .leading)
+    ///             }
+    ///         }
+    ///     }
+    /// }
+    /// .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in move.apply(to: &groups, items: \.items) }
+    /// ```
     /// - Parameters:
     ///   - item: the type of the items.
-    ///   - group: the type that says which group is which, as given to ``LazyReorderForEach``.
+    ///   - groups: the ids of all groups in the order they are shown, empty ones too, as given to
+    ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
@@ -58,16 +76,17 @@ extension View {
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
-        for item: Item.Type, in group: GroupID.Type, isEnabled: Bool = true, ripple: Bool = true,
+        for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, ripple: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, GroupID, EmptyView>(isEnabled: isEnabled, ripple: ripple, move: move, picture: nil))
+        modifier(ReorderContainer<Item, GroupID, EmptyView>(groups: Array(groups), isEnabled: isEnabled, ripple: ripple, move: move, picture: nil))
     }
 
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, with a picture of your own.
     /// - Parameters:
     ///   - item: the type of the items.
-    ///   - group: the type that says which group is which, as given to ``LazyReorderForEach``.
+    ///   - groups: the ids of all groups in the order they are shown, empty ones too, as given to
+    ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
@@ -76,16 +95,17 @@ extension View {
     ///     that update, so that the item is in its place at once.
     ///   - picture: what follows the pointer in place of a picture of the row.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>(
-        for item: Item.Type, in group: GroupID.Type, isEnabled: Bool = true, ripple: Bool = true,
+        for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, ripple: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         @ViewBuilder picture: @escaping (Item) -> Picture
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, GroupID, Picture>(isEnabled: isEnabled, ripple: ripple, move: move, picture: picture))
+        modifier(ReorderContainer<Item, GroupID, Picture>(groups: Array(groups), isEnabled: isEnabled, ripple: ripple, move: move, picture: picture))
     }
 }
 
 /// Holds the drag, and draws the picture, the line and the ripple above the list.
 struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>: ViewModifier where Item.ID: Sendable {
+    let groups: [GroupID]
     let isEnabled: Bool
     let ripple: Bool
     let move: (LazyReorderMove<Item.ID, GroupID>) -> Void
@@ -101,7 +121,8 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
     private static var shake: CGFloat { 4 }
 
     /// - Parameter state: a test looks into it. An app never sees it.
-    init(isEnabled: Bool = true, ripple: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void, picture: ((Item) -> Picture)?, state: DragState<Item.ID, GroupID> = .init()) {
+    init(groups: [GroupID], isEnabled: Bool = true, ripple: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void, picture: ((Item) -> Picture)?, state: DragState<Item.ID, GroupID> = .init()) {
+        self.groups = groups
         self.isEnabled = isEnabled
         self.ripple = ripple
         self.move = move
@@ -110,6 +131,8 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
     }
 
     func body(content: Content) -> some View {
+        // Not observed by any view, so it is safe to write here. Before the rows ask.
+        let _ = state.note(order: groups)
         content
             .environment(state)
             // An animation of the app's own must not make a dropped item slide.
@@ -162,6 +185,8 @@ private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Pi
     var body: some View {
         // Overlays: whatever their size, they never change where the others stand.
         Stage { state.stage = $0 }
+            // Under the picture: it is the background of a group.
+            .background(alignment: .topLeading) { DropArea(state: state) }
             .overlay(alignment: .topLeading) { if let picture { HeldItem(state: state, picture: picture) } }
             // Above the picture, which never hides it.
             .overlay(alignment: .topLeading) { DropLine(state: state) }

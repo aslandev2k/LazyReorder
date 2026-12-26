@@ -143,6 +143,8 @@ extension ShownListTests {
                 defer { list.close() }
                 // What the library itself reads of the items, not what SwiftUI does.
                 list.state.note(GroupItems((0..<count).map { Thing(number: $0, reads: reads) }), for: 0)
+                // The rows look for their items once after a change of the data: here, and not in the next turn.
+                list.state.follow()
                 list.drag(five, CGPoint(x: 40, y: 200))
                 let edges = try edges(list), before = edges.searches
                 (list.model.rowsEvaluated, list.state.rowsChecked, reads.count) = (0, 0, 0)
@@ -161,7 +163,7 @@ extension ShownListTests {
             // About 50 rows have come into view, each once. A row of these tests is evaluated again when it sets its own state.
             #expect((30...80).contains(many.wrapped) && many.evaluated <= many.wrapped * 2 && many.built <= 14)
             // The held item is looked for once, from the start of its group: it is the sixth.
-            #expect(many.read <= 12 && many.searches == 0, "the list that was found stays the one")
+            #expect(many.read <= 12 && many.searches == 0, "the list that was found stays the one: \(many)")
         }
 
         // MARK: When it stops
@@ -612,7 +614,7 @@ extension ShownListTests {
         }
 
         private func container(_ state: DragState<Int, Int>) -> ReorderContainer<Item, Int, EmptyView> {
-            ReorderContainer(ripple: false, move: { _ in }, picture: nil, state: state)
+            ReorderContainer(groups: [0, 1], ripple: false, move: { _ in }, picture: nil, state: state)
         }
 
         /// Holds the item under one point at another one for half a second.
@@ -730,7 +732,7 @@ extension ShownListTests {
             let state = DragState<Int, Int>()
             var moves: [LazyReorderMove<Int, Int>] = []
             let list = ScrollView { rows(0..<60) }.contentMargins(margins, 20)
-            let (window, view) = shown(list.modifier(ReorderContainer<Item, Int, EmptyView>(ripple: false, move: { moves.append($0) }, picture: nil, state: state)))
+            let (window, view) = shown(list.modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0], ripple: false, move: { moves.append($0) }, picture: nil, state: state)))
             defer { window.contentView = nil }
             let stage = try #require(state.stage), height = stage.bounds.height, x: CGFloat = margins == .all ? 6 : 100
             let start = CGPoint(x: 100, y: 200)

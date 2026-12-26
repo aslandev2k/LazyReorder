@@ -64,7 +64,8 @@ struct DropPlaceTests {
     }
 
     private func place(_ y: CGFloat, x: CGFloat = 50, _ rows: [Row]) -> Place? {
-        Place.find(at: CGPoint(x: x, y: y), in: view, rows: rows)
+        guard case .beside(let place) = DropTarget.find(at: CGPoint(x: x, y: y), in: view, rows: rows, spaces: []) else { return nil }
+        return place
     }
 
     @Test func theUpperHalfIsBeforeTheLowerHalfAfter() throws {

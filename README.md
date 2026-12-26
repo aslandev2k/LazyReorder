@@ -3,9 +3,9 @@
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
 **Status: in the making. An item can be dragged to another place, also further than the screen
-shows, single items can be locked, a row can be dragged by a handle alone, a drag can be cancelled,
-and clicks and menus of a row still work; empty groups and more are still to come. There is no
-release.**
+shows, and into an empty group; single items can be locked, a row can be dragged by a handle alone,
+a drag can be cancelled, and clicks and menus of a row still work. Items that move between two lists,
+VoiceOver and more are still to come. There is no release.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
@@ -37,21 +37,38 @@ ScrollView {
 .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
 ```
 
-A list with groups says which one each row is in:
+A list with groups says which one each row is in, and which groups there are:
 
 ```swift
 ScrollView {
     LazyVStack {
         ForEach(groups) { group in
             Text(group.title)
-            LazyReorderForEach(group.items, in: group.id) { item in Row(item: item) }
+            LazyReorderForEach(group.items, in: group.id) { item in
+                Row(item: item)
+            } empty: {
+                Text("No items").frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }
-.lazyReorderContainer(for: Item.self, in: Group.ID.self) { move in
+.lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
     move.apply(to: &groups, items: \.items)
 }
 ```
+
+- Give the container the ids of all groups in the order they are shown, empty ones too. A group that
+  is not among them takes no item and gives none away.
+- `empty:` is what a group shows while it has no items. An item can be dropped on it, and its
+  background changes then, as wide as the view is. Left out, or with nothing inside, it is a clear
+  space 32 points high.
+- Over a heading, the upper half means the end of the group above, the lower half the start of the
+  one below. Headings that stay in view (`pinnedViews: .sectionHeaders`) are not supported yet: a
+  press or a drop on one means the row under it.
+- Use one type of view for the rows of all groups, and put what differs from group to group inside
+  the closure of the row, not around the `LazyReorderForEach`.
+
+In every list:
 
 - `move` is called once for each drop that changes the order. Change your data right there, not
   later: until then the item is shown in its old place. `move.item`, `move.group` and `move.before`
@@ -88,7 +105,7 @@ The sidebar has a case for each thing that can be tried by hand: long lists, ver
 empty groups, two lists, locked items and more. Each one says what to try and what to expect,
 and shows the moves the app was told of. Command-R puts it back as it was at the start.
 
-The first cases are dragged with the library. What it can't do yet is dragged with SwiftUI's own
+The cases that are done are dragged with the library. What it can't do yet is dragged with SwiftUI's own
 `reorderable()` on macOS 27, or names the issue it waits for. The picker below the lists changes
 between the two, to compare them. In the first case, turn on Record to see what each drop did.
 
@@ -98,13 +115,15 @@ The demo can also drag by itself and print how smooth it was, from a release bui
 swift run -c release LazyReorderDemo --help
 ```
 
-Or drag by itself and say of each thing if it is right, here for scrolling at the edges, for clicks,
-the menu and hover, and for what cancels a drag:
+Or drag by itself and say of each thing if it is right, here for scrolling at the edges, for groups,
+for clicks, the menu and hover, for what cancels a drag, and for locks and handles:
 
 ```sh
 swift run LazyReorderDemo --check edges
+swift run LazyReorderDemo --check groups
 swift run LazyReorderDemo --check controls
 swift run LazyReorderDemo --check cancel
+swift run LazyReorderDemo --check locks
 ```
 
 ## License

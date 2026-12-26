@@ -37,7 +37,7 @@ struct DemoListView: View {
             }
         }
         .scrollIndicators(model.showsScrollers ? .automatic : .never)
-        .modifier(LibraryReorder(model: model))
+        .modifier(LibraryReorder(model: model, groups: groups.map(\.id)))
     }
 }
 
@@ -47,7 +47,14 @@ private struct DemoGroupRows: View {
 
     var body: some View {
         if model.way == .library {
-            LazyReorderForEach(group.items, in: group.id, canDrag: { !$0.isLocked }, row: row)
+            LazyReorderForEach(group.items, in: group.id, canDrag: { !$0.isLocked }, row: row) {
+                if model.look.hasEmptyText {
+                    Text("Drop an item here")
+                        .foregroundStyle(.secondary)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         } else {
             otherRows
         }
@@ -165,21 +172,22 @@ private struct ControlsRow: View {
 /// The library's way to reorder, around one list.
 private struct LibraryReorder: ViewModifier {
     let model: DemoModel
+    let groups: [DemoGroup.ID]
 
     func body(content: Content) -> some View {
         if model.way == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.changesWhileHeld {
-                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
                     .modifier(HoldWatch(model: model))
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
             }
         } else {
             content

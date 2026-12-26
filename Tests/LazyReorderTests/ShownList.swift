@@ -69,7 +69,7 @@ struct TestList<Picture: View>: View {
             }
         }
         .scrollIndicators(.never)
-        .modifier(ReorderContainer<Item, Int, Picture>(ripple: ripple, move: { model.moves.append($0); model.onMove(model, $0) }, picture: picture, state: state))
+        .modifier(ReorderContainer<Item, Int, Picture>(groups: model.parts.map(\.id), ripple: ripple, move: { model.moves.append($0); model.onMove(model, $0) }, picture: picture, state: state))
         .tint(Color(red: 0, green: 1, blue: 0))
     }
 }

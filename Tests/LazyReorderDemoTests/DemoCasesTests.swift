@@ -91,7 +91,7 @@ struct DemoCasesTests {
 
     @Test func aCaseOfADoneIssueIsDraggedByTheLibrary() throws {
         let all = DragWay.allCases
-        #expect(DemoCase.done == [2, 3, 4, 5, 8])
+        #expect(DemoCase.done == [2, 3, 4, 5, 6, 8])
         for demoCase in DemoCase.all {
             #expect((demoCase.way(possible: all) == .library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")
             #expect(demoCase.ways(possible: all).contains(.library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")
@@ -205,7 +205,8 @@ extension MainThreadTests {
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             defer { window.contentView = nil; window.orderOut(nil) }
-            for demoCase in DemoCase.all where demoCase.way() == .library && !demoCase.look.isDraggingOff && demoCase.look.rows != .handle {
+            // A first group with nothing in it: see GroupCasesTests.
+            for demoCase in DemoCase.all where demoCase.way() == .library && !demoCase.lists.long[0].items.isEmpty && !demoCase.look.isDraggingOff && demoCase.look.rows != .handle {
                 let model = DemoModel(
                     lists: demoCase.lists, way: .library, look: demoCase.look, change: demoCase.change, changeDelay: .milliseconds(20)
                 )

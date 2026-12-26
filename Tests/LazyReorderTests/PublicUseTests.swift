@@ -22,10 +22,10 @@ private struct FullUse: View {
 
     var body: some View {
         HStack {
-            list.lazyReorderContainer(for: Item.self, in: Part.ID.self) { move in
+            list.lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
                 move.apply(to: &groups, items: \.items)
             }
-            list.lazyReorderContainer(for: Item.self, in: Part.ID.self, ripple: false) { move in
+            list.lazyReorderContainer(for: Item.self, in: groups.map(\.id), ripple: false) { move in
                 move.apply(to: &groups, items: \.items)
             } picture: { item in Text("Item \(item.id)") }
             ScrollView { LazyVStack { LazyReorderForEach(groups[0].items) { Text("Item \($0.id)") } } }
@@ -39,7 +39,9 @@ private struct FullUse: View {
         ScrollView {
             LazyVStack {
                 ForEach(groups) { group in
-                    LazyReorderForEach(group.items, in: group.id) { item in Text("Item \(item.id)") }
+                    LazyReorderForEach(group.items, in: group.id) { item in Text("Item \(item.id)") } empty: {
+                        Text("No items").frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }

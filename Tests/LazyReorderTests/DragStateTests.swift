@@ -11,6 +11,7 @@ struct DragStateTests {
         var links: [Int: RowLink<Int, String>] = [:]
 
         init() {
+            state.note(order: ["a"])
             tell()
             state.bounds = CGRect(x: 0, y: 0, width: 100, height: 300)
             for id in order { build(id) }

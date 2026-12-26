@@ -17,6 +17,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     /// What follows the pointer is drawn by the app.
     var hasOwnPicture = false
     var hasRipple = true
+    /// An empty group says so in a view of the app's own.
+    var hasEmptyText = false
 }
 
 /// Something that happens to the list while an item is held.
@@ -47,7 +49,7 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var change: HoldChange?
 
     /// The issues that are done: their cases are dragged with the library.
-    static let done: Set<Int> = [2, 3, 4, 5, 8]
+    static let done: Set<Int> = [2, 3, 4, 5, 6, 8]
 
     /// The ways to drag here, the best one last.
     func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] {
@@ -196,7 +198,8 @@ extension DemoCase {
                 toTry: "Drop an item into Group 3. Drop others just above and just below the heading of Group 2.",
                 toExpect: "The empty group takes the item. Beside a heading it is clear which group gets it.",
                 standards: ["5.1", "5.3"], issue: 6,
-                lists: .one(rows(0..<5, group: 0), rows(5..<10, group: 1), rows(10..<10, group: 2))
+                lists: .one(rows(0..<5, group: 0), rows(5..<10, group: 1), rows(10..<10, group: 2)),
+                look: DemoLook(hasSecondList: false, hasEmptyText: true)
             ),
             DemoCase(
                 id: "empty-in-a-row", title: "Two empty in a row",

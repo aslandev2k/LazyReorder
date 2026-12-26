@@ -27,20 +27,18 @@ nonisolated struct DropPlace<ItemID: Hashable & Sendable, GroupID: Hashable & Se
     static var lineHeight: CGFloat { 2 }
 
     /// The upper half of a row is before it, the lower half after it. In a gap, or over something that
-    /// is no row, the nearest row counts.
-    ///
-    /// Only looks at the rows it is given, those on screen: no work here grows with the list.
-    /// - Returns: `nil` when the pointer is not over the part of a list that can be seen.
-    static func find(at pointer: CGPoint, in container: CGRect?, rows: some Collection<RowFrame<ItemID, GroupID>>) -> Self? {
-        guard container?.contains(pointer) ?? true else { return nil }
-        let list = rows.filter { $0.visible?.contains(pointer) ?? true }
-        func distance(_ row: RowFrame<ItemID, GroupID>) -> CGFloat {
-            max(row.frame.minY - pointer.y, pointer.y - row.frame.maxY, 0)
-        }
-        // As near to two rows, the lower one counts: which it is never depends on the order they come in.
-        guard let row = list.min(by: { (distance($0), -$0.frame.minY) < (distance($1), -$1.frame.minY) }) else { return nil }
+    /// is no row, it is given the nearest one: see ``DropTarget``.
+    /// - Parameter list: the rows on screen of the list the row is in.
+    init(beside row: RowFrame<ItemID, GroupID>, at pointer: CGPoint, in list: [RowFrame<ItemID, GroupID>]) {
         let isAfter = pointer.y >= row.frame.midY
-        return Self(row: row.id, group: row.group, isAfter: isAfter, line: line(isAfter: isAfter, of: row, in: list))
+        self.init(row: row.id, group: row.group, isAfter: isAfter, line: Self.line(isAfter: isAfter, of: row, in: list))
+    }
+
+    init(row: ItemID, group: GroupID, isAfter: Bool, line: CGRect) {
+        self.row = row
+        self.group = group
+        self.isAfter = isAfter
+        self.line = line
     }
 
     /// In the middle of the gap between two rows of a group, so that "after this one" and "before the

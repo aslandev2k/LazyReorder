@@ -79,6 +79,8 @@ final class CheckList {
         /// The ones of them that are dimmed.
         let dimmed: [PixelRange]
         let builtRows: Int
+        /// The background of the empty group under the pointer, where the picture does not hide it.
+        var areas: [PixelRange] = []
     }
 
     /// Looks at the window after the next turn.
@@ -133,7 +135,9 @@ final class CheckList {
         let green = ranges { let (red, green, blue) = color($0); return green - max(red, blue) > 90 }
         return Look(
             place: place, line: green.count == 1 ? CGFloat(green[0].top + green[0].bottom + 1) / 2 : nil,
-            marked: ranges { mark($0) > 60 }, dimmed: ranges { (61..<180).contains(mark($0)) }.filter { $0.height > 2 }, builtRows: model.built.inList.now
+            marked: ranges { mark($0) > 60 }, dimmed: ranges { (61..<180).contains(mark($0)) }.filter { $0.height > 2 }, builtRows: model.built.inList.now,
+            // A light green, more so than any row. The ends of the line are too, but not as high.
+            areas: ranges { let (red, green, blue) = color($0); return (29...90).contains(green - max(red, blue)) }.filter { $0.height > 2 }
         )
     }
 

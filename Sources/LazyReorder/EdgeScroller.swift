@@ -157,31 +157,25 @@ final class EdgeScroller: NSObject {
 
     // MARK: After a drop
 
-    /// Where a list stood.
+    /// The list of a drop.
     struct Stand {
         fileprivate let list: NSScrollView
-        fileprivate let place: CGFloat
     }
 
-    /// The list under the pointer, as it stands now.
-    var stand: Stand? { list.map { Stand(list: $0, place: $0.contentView.bounds.minY) } }
-
-    /// Whether the list stands somewhere else by now.
-    ///
-    /// Its offset says no more than that, not even which way: SwiftUI guesses the heights of what is not built,
-    /// and with another guess the offset is another one with the same rows in view.
-    func hasLeft(_ stand: Stand) -> Bool {
-        abs(stand.place - stand.list.contentView.bounds.minY) > pixel / 2
-    }
+    /// The list under the pointer.
+    var stand: Stand? { list.map { Stand(list: $0) } }
 
     /// Scrolls back toward where the list stood, by the least that shows a row.
-    /// - Parameter line: where the row would end (down) or start (up) if the list stood as before. Never further than that.
-    func show(_ row: CGRect, in stand: Stand, isDown: Bool, line: CGFloat) {
+    /// - Parameters:
+    ///   - height: the row's before the drop. The app may show the item taller or lower from then on.
+    ///   - line: where a row of that height would end (down), or any row start (up), if the list stood as before. Never
+    ///     further than that: a row that is there was not shifted.
+    func show(_ row: CGRect, height: CGFloat, in stand: Stand, isDown: Bool, line: CGFloat) {
         guard let visible = visible(stand.list) else { return }
         // Whole pixels, so that the rows stay as sharp as they are.
         func whole(_ way: CGFloat) -> CGFloat { max(0, (way / pixel).rounded(.up) * pixel) }
         let way = isDown
-            ? min(whole(row.maxY - visible.maxY), max(0, row.maxY - line))
+            ? min(whole(row.maxY - visible.maxY), max(0, row.minY + height - line))
             : -min(whole(visible.minY - row.minY), max(0, line - row.minY))
         guard abs(way) > pixel / 2 else { return }
         let clip = stand.list.contentView

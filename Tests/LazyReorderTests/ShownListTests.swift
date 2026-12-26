@@ -151,21 +151,25 @@ struct LayerPictureTests {
     }
 
     /// The app animates its move, or its list. Neither makes a dropped item slide.
-    @Test(arguments: [true, false]) func anAnimationOfTheAppDoesNotSlideTheDrop(isOurs: Bool) {
-        let list = ShownList(.long())
+    @Test(arguments: [true, false], [false, true]) func anAnimationOfTheAppDoesNotSlideTheDrop(isOurs: Bool, isOtherGroup: Bool) {
+        // To another group: item 1 has one of its own then, so that the way is the same.
+        let list = ShownList(isOtherGroup ? Model([Part(id: 0, items: [Item(id: 0)]), Part(id: 1, items: [1, 2, 3].map { Item(id: $0) }), Part(id: 2, items: [Item(id: 5)])]) : .long())
         defer { list.close() }
+        // Item 5 stands at 268 there, and goes to 112, before item 1. In one group it goes from 236 to 76.
+        let five = isOtherGroup ? CGPoint(x: 40, y: 282) : five, top = isOtherGroup ? 112 : 76
         list.model.onMove = { model, move in withAnimation(.linear(duration: 2)) { move.apply(to: &model.parts, items: \.items) } }
         if isOurs {
-            list.drag(five, CGPoint(x: 40, y: 80))
+            list.drag(five, CGPoint(x: 40, y: top + 4))
             list.settle(2)
-            list.drop(CGPoint(x: 40, y: 80))
+            list.drop(CGPoint(x: 40, y: top + 4))
         } else {
             // The control: with no drag the same change does slide, so this test can see it.
-            list.model.onMove(list.model, LazyReorderMove(item: 5, group: 0, before: 1))
+            list.model.onMove(list.model, LazyReorderMove(item: 5, group: isOtherGroup ? 1 : 0, before: 1))
         }
         list.turn()
         list.settle(2)
-        #expect((list.rows(.red) == 76...115) == isOurs)
+        #expect((list.rows(.red) == top...top + 39) == isOurs)
+        #expect(!isOurs || list.model.moves.map(\.group) == [isOtherGroup ? 1 : 0])
         #expect(list.rows(.green) == nil, "the line is gone, not on its way out")
         // Later changes are the app's own again.
         list.settle()
@@ -187,8 +191,10 @@ struct LayerPictureTests {
         #expect(list.model.moves.count == 1 && list.model.rowsEvaluated <= 1 && list.state.rowsChecked == 2)
     }
 
-    @Test func theScrollPlaceAndTheRowsOwnStateStay() throws {
-        let list = ShownList(.long())
+    @Test(arguments: [false, true]) func theScrollPlaceAndTheRowsOwnStateStay(isOtherGroup: Bool) throws {
+        // To another group: item 9 at the end of the first one, item 5 before it, and then the heading.
+        let parts = [[0, 1, 2, 3, 4, 5], Array(6..<200)].enumerated().map { Part(id: $0, items: $1.map { Item(id: $0) }) }
+        let list = ShownList(isOtherGroup ? Model(parts) : .long())
         defer { list.close() }
         list.scroll(to: 120)
         list.settle()
@@ -202,8 +208,9 @@ struct LayerPictureTests {
         list.drag(CGPoint(x: 40, y: 130), CGPoint(x: 40, y: 270))
         list.drop(CGPoint(x: 40, y: 270))
         list.settle()
-        #expect(list.rows(.red) == 236...275)
-        #expect(mark(236) == before)
+        let top = isOtherGroup ? 232 : 236
+        #expect(list.rows(.red) == top...top + 39)
+        #expect(mark(top) == before && list.model.moves.map(\.group) == [isOtherGroup ? 1 : 0])
         #expect(list.scroller?.contentView.bounds.minY == 120)
     }
 
@@ -276,7 +283,7 @@ struct LayerPictureTests {
         #expect(list.rows(.pale) == nil)
     }
 
-    /// Nothing tells that a whole group is gone. The release must still leave nothing behind and change nothing.
+    /// SwiftUI tells nobody that a whole group is gone, the ids do. The release must leave nothing behind and change nothing.
     @Test func aGroupDeletedWhileItsItemIsHeldDoesNoHarm() {
         let list = ShownList(.long())
         defer { list.close() }
@@ -287,7 +294,7 @@ struct LayerPictureTests {
         let parts = list.model.parts
         list.drop(CGPoint(x: 40, y: 200))
         list.settle()
-        #expect(list.model.parts == parts && list.model.moves.count <= 1)
+        #expect(list.model.parts == parts && list.model.moves.isEmpty)
         #expect(list.state.held == nil && list.rows(.red) == nil && list.rows(.green) == nil && list.rows(.pale) == nil)
         // The next drag, in the group that is first now, works.
         list.drag(five, CGPoint(x: 40, y: 80))
@@ -402,6 +409,8 @@ struct LayerPictureTests {
     /// Real rows: the same pixels as when Core Animation draws the whole window.
     @Test(arguments: [CGRect(x: 0, y: 236, width: 300, height: 40), CGRect(x: 0, y: 110, width: 300, height: 100), CGRect(x: 10, y: 200, width: 120, height: 70)])
     func leavingOutWhatLiesElsewhereChangesNothing(area: CGRect) throws {
+        // The third area goes down to the red row, which starts at 256. Above it are two white rows and a bar as wide as a
+        // number that all tests count up together: that alone was sometimes too narrow to be in the area, with one color left.
         let list = ShownList(Model.long { [40, 40, 60, 40, 40][$0 % 5] })
         defer { list.close() }
         let root = try #require(list.view.layer), ours = try #require(LayerPicture.take(of: area, in: root, isTopLow: true, scale: 2, space: nil))
@@ -429,7 +438,7 @@ struct LayerPictureTests {
                 }
             }
         }
-        .modifier(ReorderContainer<Item, Int, EmptyView>(ripple: false, move: { _ in }, picture: nil, state: state)))
+        .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0], ripple: false, move: { _ in }, picture: nil, state: state)))
         host.sizingOptions = []
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 340, height: 440), styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false

@@ -32,7 +32,7 @@ private struct LocksUse: View {
                     }
                 }
             }
-            .lazyReorderContainer(for: Item.self, in: Part.ID.self, isEnabled: !isReadOnly) { move in move.apply(to: &groups, items: \.items) }
+            .lazyReorderContainer(for: Item.self, in: groups.map(\.id), isEnabled: !isReadOnly) { move in move.apply(to: &groups, items: \.items) }
         }
     }
 }

@@ -15,12 +15,16 @@ import SwiftUI
 /// ```
 ///
 /// Only rows in or near the visible area are built, as with `ForEach`.
-public struct LazyReorderForEach<Data: RandomAccessCollection, GroupID: Hashable & Sendable, Row: View>: View
+///
+/// In a list with groups each one has its own `LazyReorderForEach`, see `lazyReorderContainer(for:in:isEnabled:ripple:move:)`.
+public struct LazyReorderForEach<Data: RandomAccessCollection, GroupID: Hashable & Sendable, Row: View, Empty: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let data: Data
     private let group: GroupID
     private let canDrag: ((Data.Element) -> Bool)?
     private let row: (Data.Element) -> Row
+    private let empty: () -> Empty
+    @State private var link = GroupLink<Data.Element.ID>()
     @Environment(DragState<Data.Element.ID, GroupID>.self) private var state: DragState<Data.Element.ID, GroupID>?
 
     /// The rows of one group of a list.
@@ -32,25 +36,58 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     work, and others can still be moved past it. If left out, every item can be dragged. An item
     ///     that is locked while it is held is let go, with no move: at once if the lock is in the items or
     ///     in something `@Observable`, otherwise when the button goes up.
-    ///   - row: the row of one item: one view. A drag that starts on a button or a text field belongs to
-    ///     that control, so a row that is a `Button` as a whole can't be dragged: use `onTapGesture` for a
-    ///     row that is clicked.
-    public init(_ data: Data, in group: GroupID, canDrag: ((Data.Element) -> Bool)? = nil, @ViewBuilder row: @escaping (Data.Element) -> Row) {
+    ///   - row: the row of one item: one view, of the same type in all groups. A row whose item goes to another
+    ///     group is kept, with its focus and its state, and SwiftUI leaves it in what is around the rows of its old
+    ///     group. So what differs from group to group, such as `.foregroundStyle` or `.padding`, belongs in
+    ///     this closure, not on the `LazyReorderForEach`.
+    ///     A drag that starts on a button or a text field belongs to that control, so a row that is a `Button`
+    ///     as a whole can't be dragged: use `onTapGesture` for a row that is clicked.
+    ///   - empty: what the group shows while it has no items: one view. An item can be dropped on it, and
+    ///     its background changes then, as wide as the view is: give it `.frame(maxWidth: .infinity,
+    ///     alignment: .leading)` for the full width. Left out, or with nothing inside: a clear space 32
+    ///     points high.
+    public init(
+        _ data: Data, in group: GroupID, canDrag: ((Data.Element) -> Bool)? = nil,
+        @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }
+    ) {
         self.data = data
         self.group = group
         self.canDrag = canDrag
         self.row = row
+        self.empty = empty
     }
 
     public var body: some View {
         let data = data
         // Not observed by any view, so it is safe to write here.
-        let _ = state?.note(GroupItems.of(data).allowing(canDrag, in: data), for: group)
+        let _ = link.items = GroupItems.of(data).allowing(canDrag, in: data)
+        let _ = link.show = Self.show(data, row)
+        let _ = link.turn += 1
+        let _ = state?.note(link, for: group)
+        let turn = link.turn
         #if DEBUG
         let _ = MissingContainer.tell(state == nil)
         #endif
         ForEach(data) { item in
-            row(item).modifier(ReorderRow(id: item.id, group: group, canDrag: canDrag?(item) ?? true, state: state))
+            RowHost(id: item.id, group: group, items: link, canDrag: canDrag?(item) ?? true, state: state, row: row(item))
+                // In this same update, when all groups were evaluated: nothing observed may be written before.
+                .onChange(of: turn) { state?.follow() }
+        }
+        if data.isEmpty {
+            // Another group in the same place is another space, though nothing that is seen changes.
+            EmptySpace(group: group, state: state, content: empty).id(SpaceID(group: group))
+        }
+    }
+
+    /// Holds the items and the closure only: with the whole view it would hold itself, and a closed list stay in memory.
+    static func show(_ data: Data, _ row: @escaping (Data.Element) -> Row) -> (AnyObject, Data.Element.ID, Int) -> Bool {
+        { content, id, index in
+            guard let content = content as? RowContent<Row> else { return false }
+            // Looked up each time: a binding may have fewer items by then, or others.
+            content.moved = {
+                GroupItems(data).index(of: id, near: index).map { row(data[data.index(data.startIndex, offsetBy: $0)]) }
+            }
+            return true
         }
     }
 }
@@ -66,8 +103,13 @@ extension LazyReorderForEach where GroupID == LazyReorderSingleGroup {
     ///   - row: the row of one item: one view. A drag that starts on a button or a text field belongs to
     ///     that control, so a row that is a `Button` as a whole can't be dragged: use `onTapGesture` for a
     ///     row that is clicked.
-    public init(_ data: Data, canDrag: ((Data.Element) -> Bool)? = nil, @ViewBuilder row: @escaping (Data.Element) -> Row) {
-        self.init(data, in: LazyReorderSingleGroup(), canDrag: canDrag, row: row)
+    ///   - empty: what the list shows while it has no items: one view. Left out, or with nothing
+    ///     inside: a clear space 32 points high.
+    public init(
+        _ data: Data, canDrag: ((Data.Element) -> Bool)? = nil,
+        @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }
+    ) {
+        self.init(data, in: LazyReorderSingleGroup(), canDrag: canDrag, row: row, empty: empty)
     }
 }
 
@@ -92,11 +134,10 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
     }
 
     let id: ItemID
-    let group: GroupID
+    let link: RowLink<ItemID, GroupID>
     /// Whether the app lets this item be dragged.
     let canDrag: Bool
     let state: DragState<ItemID, GroupID>?
-    @State private var link = RowLink<ItemID, GroupID>()
 
     func body(content: Content) -> some View {
         // A row that is built while its item is held is dimmed in its first frame.
@@ -114,6 +155,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
                 let frame = row.frame(in: .named(ContainerSpace()))
                 return Place(frame: frame, visible: row.bounds(of: .scrollView)?.offsetBy(dx: frame.minX, dy: frame.minY), size: row.size)
             } action: { place in
+                guard let group = link.group else { return }
                 link.size = place.size
                 state?.placed(RowFrame(id: id, group: group, frame: place.frame, visible: place.visible), link)
             }

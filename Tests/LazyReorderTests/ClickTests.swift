@@ -109,7 +109,7 @@ private final class ClickList {
         if canDrag {
             let list = ScrollView { LazyVStack(spacing: 0) { LazyReorderForEach(rows, in: 0, row: row) } }
             let host = NSHostingView(rootView: list.modifier(
-                ReorderContainer<Item, Int, EmptyView>(ripple: false, move: { _ in clicked.moves += 1 }, picture: nil, state: state)
+                ReorderContainer<Item, Int, EmptyView>(groups: [0], ripple: false, move: { _ in clicked.moves += 1 }, picture: nil, state: state)
             ))
             host.sizingOptions = []
             self.host = host

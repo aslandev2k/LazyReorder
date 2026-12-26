@@ -82,7 +82,7 @@ private struct LockList: View {
         }
         .scrollIndicators(.never)
         .modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(
-            isEnabled: model.isEnabled, ripple: false, move: { model.moves.append($0); $0.apply(to: &model.items) }, picture: nil, state: state
+            groups: [LazyReorderSingleGroup()], isEnabled: model.isEnabled, ripple: false, move: { model.moves.append($0); $0.apply(to: &model.items) }, picture: nil, state: state
         ))
     }
 }

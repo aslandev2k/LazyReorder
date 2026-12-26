@@ -7,6 +7,29 @@ import SwiftUI
     /// `nil`: nothing was said yet, the row asks the container.
     var isDimmed: Bool?
     @ObservationIgnored var row: RowFrame<ItemID, GroupID>?
+    /// The group it is in, with its items, and where it was there when it was last looked for.
+    @ObservationIgnored private(set) var group: GroupID?
+    @ObservationIgnored private(set) var items: GroupLink<ItemID>?
+    @ObservationIgnored fileprivate var index: Int?
+    /// The `RowContent` of the row.
+    @ObservationIgnored var content: AnyObject?
+    /// It came from another group: from then on its content is told, not evaluated.
+    var hasMoved: Bool { lock != nil }
+    /// Asks the app whether the item can be dragged, in the group it came to. `nil`: its `ForEach` says it.
+    fileprivate(set) var lock: (() -> Bool)?
+    /// It was out of view: it may be in any group by now, or show what its item was.
+    @ObservationIgnored fileprivate var isOld = false
+    /// How many updates there had been when it was made ready, if it is not in view yet.
+    @ObservationIgnored fileprivate var readyAt: Int?
+    /// Its item was in no group that was looked through. It may be in one that is told of later.
+    @ObservationIgnored fileprivate var isLost = false
+
+    func enter(_ group: GroupID, _ items: GroupLink<ItemID>) {
+        self.items = items
+        self.group = group
+        if let row, row.group != group { self.row = RowFrame(id: row.id, group: group, frame: row.frame, visible: row.visible) }
+    }
+
     /// Whether the app lets the item be dragged. Read once, at the press.
     @ObservationIgnored var canDrag = true
     @ObservationIgnored let handles = RowHandles()
@@ -37,14 +60,17 @@ struct HeldPicture {
 @Observable final class DragState<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable> {
     typealias Move = LazyReorderMove<ItemID, GroupID>
     typealias Place = DropPlace<ItemID, GroupID>
+    typealias Target = DropTarget<ItemID, GroupID>
     typealias Link = RowLink<ItemID, GroupID>
     typealias Group = GroupItems<ItemID>
 
-    // Seen by the layer above the lists only. A pointer move writes `line` when that changes, and
+    // Seen by the layer above the lists only. A pointer move writes `line` and `area` when they change, and
     // `pointer`, which only a picture of the app's own reads.
     private(set) var picture: HeldPicture?
     private(set) var pointer = CGPoint.zero
     private(set) var line: CGRect?
+    /// The background of the empty group under the pointer. There is never a line too.
+    private(set) var area: CGRect?
 
     @ObservationIgnored private(set) var held: ItemID? {
         didSet { if (held == nil) != (oldValue == nil) { stage?.otherButtons.keep(held != nil, in: stage?.window) } }
@@ -64,7 +90,16 @@ struct HeldPicture {
     @ObservationIgnored private var looks = 0
 
     @ObservationIgnored private(set) var links: [ItemID: Link] = [:]
-    @ObservationIgnored private var groups: [GroupID: Group] = [:]
+    @ObservationIgnored private(set) var spaces: [GroupID: SpaceLink<GroupID>] = [:]
+    @ObservationIgnored private(set) var groups: [GroupID: GroupLink<ItemID>] = [:]
+    /// The groups that were told of since the rows last followed their items.
+    @ObservationIgnored private var changed: Set<GroupID> = []
+    /// Counts how often a group was told of.
+    @ObservationIgnored private var updates = 0
+    @ObservationIgnored private var isFollowing = false
+    /// Where a row was last found in its group: the next one in view is beside it.
+    @ObservationIgnored private var lastIndex = 0
+    @ObservationIgnored private(set) var order = GroupOrder<GroupID>([])
     @ObservationIgnored var bounds: CGRect?
     @ObservationIgnored weak var stage: StageView?
     /// Whether a drop that moves an item shows the ripple.
@@ -77,22 +112,141 @@ struct HeldPicture {
     #if DEBUG
     /// How often the wrapper of a row was evaluated: a test counts it.
     @ObservationIgnored var rowsChecked = 0
+    /// Whether the app was told of a group that is shown but was not given.
+    @ObservationIgnored private(set) var isToldOfUnknown = false
+    /// Whether the app was told of a row that came into a group with rows of another type.
+    @ObservationIgnored private(set) var isToldOfOtherRow = false
     #endif
 
     // MARK: Rows and groups
 
     /// A group is shown for the first time, or its items have changed. Safe to call while views are updated.
-    func note(_ group: Group, for id: GroupID) {
+    func note(_ group: Group, for id: GroupID) { note(GroupLink(group), for: id) }
+
+    func note(_ group: GroupLink<ItemID>, for id: GroupID) {
+        // Two sections by their place that are swapped: what it told of the other group is not so any more.
+        if let last = group.group?.base as? GroupID, last != id, groups[last] === group { groups[last] = nil }
+        group.group = id
         groups[id] = group
+        updates += 1
+        if !links.isEmpty { followSoon(id) }
         if held != nil, heldGroup == id { Task { letGoIfDeleted() } }
+        #if DEBUG
+        // Later: the container may be told of a new group after its rows are.
+        if !order.contains(id), !isToldOfUnknown { Task { tellIfUnknown(id) } }
+        #endif
     }
 
-    /// Whether the held item is still in the group it was taken from, and not locked since. A group that was deleted as a whole
-    /// is not known to be gone: SwiftUI tells nobody, and keeps its state.
+    #if DEBUG
+    private func tellIfUnknown(_ id: GroupID) {
+        guard !order.contains(id), !isToldOfUnknown else { return }
+        isToldOfUnknown = true
+        print("LazyReorder: the group \(id) is in the list, but not among the ids given to lazyReorderContainer(for:in:), so its rows can't be dragged and it takes none.")
+    }
+    #endif
+
+    /// Which groups the list has, in their order. Safe to call while views are updated.
+    ///
+    /// The app says it: SwiftUI builds only the groups on screen, and tells nobody of one that is deleted.
+    func note(order ids: [GroupID]) {
+        guard ids != order.ids else { return }
+        order = GroupOrder(ids)
+        // What the app deleted is not kept alive here. One that comes back is told of by its rows.
+        groups = groups.filter { order.contains($0.key) }
+        if held != nil {
+            Task {
+                letGoIfDeleted()
+                findPlace()
+            }
+        }
+    }
+
+    #if DEBUG
+    private func tellOfOtherRow(_ id: ItemID) {
+        guard !isToldOfOtherRow else { return }
+        isToldOfOtherRow = true
+        print("LazyReorder: the row of \(id) shows what it was in its old group, because the rows of its new group are views of another type. Use one type of view in all groups of a list.")
+    }
+    #endif
+
+    private func items(of id: GroupID) -> Group? { groups[id]?.items }
+
+    /// The rows follow their items as soon as SwiftUI is done with its update: with the first thing it tells of
+    /// a row, or in the next turn when it tells nothing.
+    private func followSoon(_ group: GroupID) {
+        changed.insert(group)
+        guard !isFollowing else { return }
+        isFollowing = true
+        Task {
+            isFollowing = false
+            follow()
+        }
+    }
+
+    /// Finds the rows whose items are in another group now, and gives them, and those that came before, their content.
+    ///
+    /// Only after data has changed, or for a row that comes back into view, never on a pointer move. It looks at
+    /// rows on screen, each beside where it was, and through a group only for an item that is gone from its own.
+    func follow() {
+        let changed = changed
+        self.changed = []
+        let rows = links.filter { _, link in
+            guard let group = link.group else { return false }
+            return link.isOld || !changed.isEmpty && (link.isLost || changed.contains(group) || groups[group] == nil)
+        }
+        guard !rows.isEmpty else { return }
+        var hasLeft = false
+        for (id, link) in rows.sorted(by: { ($0.value.row?.frame.minY ?? 0) < ($1.value.row?.frame.minY ?? 0) }) {
+            guard let group = link.group else { continue }
+            // One that is lost was looked for in all groups: from then on only in those that are told of.
+            let isLost = link.isLost && !link.isOld
+            var hasMoved = false
+            if !isLost || changed.contains(group), let items = groups[group], let index = items.items?.index(of: id, near: link.index ?? lastIndex) {
+                link.index = index
+                lastIndex = index
+                // The same group in another view of the list, and the row was kept: that view does not evaluate it.
+                if link.items !== items {
+                    link.enter(group, items)
+                    hasMoved = true
+                }
+            } else if let (next, index) = place(of: id, in: changed.subtracting([group]))
+                // A group out of view may still list an item that has left it, so the others come last.
+                ?? (isLost ? nil : place(of: id, in: Set(groups.keys).subtracting(changed).subtracting([group]))), let items = groups[next] {
+                link.index = index
+                link.enter(next, items)
+                (hasMoved, hasLeft) = (true, true)
+            } else {
+                // Its new group may be told of later in this update. Or it is deleted, and its row soon gone.
+                link.isOld = false
+                link.isLost = true
+                continue
+            }
+            link.isOld = false
+            link.isLost = false
+            guard hasMoved || link.hasMoved, let index = link.index else { continue }
+            let now = link.items?.items
+            link.lock = { now?.canDrag(index) ?? true }
+            guard let content = link.content, let show = link.items?.show else { continue }
+            let isShown = show(content, id, index)
+            #if DEBUG
+            if !isShown { tellOfOtherRow(id) }
+            #else
+            _ = isShown
+            #endif
+        }
+        if hasLeft { findPlace() }
+    }
+
+    private func place(of id: ItemID, in groups: Set<GroupID>) -> (GroupID, Int)? {
+        for group in groups { if let index = items(of: group)?.index(of: id, near: heldIndex ?? 0) { return (group, index) } }
+        return nil
+    }
+
+    /// Whether the held item is still in the group it was taken from, that group in the list, and the item not locked since.
     private func isHeldThere() -> Bool {
-        guard let held, let heldGroup, let index = groups[heldGroup]?.index(of: held, near: heldIndex ?? 0) else { return false }
+        guard let held, let heldGroup, order.contains(heldGroup), let index = items(of: heldGroup)?.index(of: held, near: heldIndex ?? 0) else { return false }
         heldIndex = index
-        return groups[heldGroup]?.canDrag(index) ?? true
+        return items(of: heldGroup)?.canDrag(index) ?? true
     }
 
     /// The app says whether an item can be dragged. Safe to call while views are updated.
@@ -124,12 +278,19 @@ struct HeldPicture {
     /// that it is not left dimmed when it is never shown.
     func isHeld(_ id: ItemID, _ link: Link) -> Bool {
         guard held == id else { return false }
-        if !dimmed.contains(where: { $0 === link }) { dimmed.append(link) }
+        // The one that came last is the last of them: it says where the item was last seen.
+        if dimmed.last !== link { dimmed.removeAll { $0 === link }; dimmed.append(link) }
         return true
     }
 
     func appeared(_ id: ItemID, _ link: Link) {
         links[id] = link
+        if let readyAt = link.readyAt, readyAt != updates { link.isOld = true }
+        link.readyAt = nil
+        // A group that came back with nothing evaluated: known from now on, also when this row is gone again.
+        // Not when its view tells of another group by now: sections by their place that were swapped.
+        if let group = link.group, groups[group] == nil, order.contains(group), link.items?.group == AnyHashable(group) { groups[group] = link.items }
+        follow()
         // It may have been told where it is before it appeared, and only counts from now on.
         defer { if link.row != nil { listChanged() } }
         guard isHeld(id, link) else { return }
@@ -138,12 +299,17 @@ struct HeldPicture {
 
     func placed(_ row: RowFrame<ItemID, GroupID>, _ link: Link) {
         link.row = row
+        // Made ready before it is in view: what is told of the groups until it appears it misses.
+        if link.readyAt == nil, links[row.id] !== link { link.readyAt = updates }
+        if !changed.isEmpty { follow() }
         listChanged()
     }
 
     func disappeared(_ id: ItemID, _ link: Link) {
         // An item that went to another group may have its new row before the old one is gone.
         if links[id] === link { links[id] = nil }
+        // It misses what happens until it comes back.
+        link.isOld = true
         // The link keeps its frame: a row that comes back to the same place is not told of it again.
         // Scrolled away an item is still held. Deleted it is not.
         if held == id { letGoIfDeleted() }
@@ -156,6 +322,23 @@ struct HeldPicture {
         findPlace()
         stage?.edges.isLocked = !isScrollEnabled
         stage?.edges.listChanged()
+    }
+
+    func appeared(_ group: GroupID, _ link: SpaceLink<GroupID>) {
+        spaces[group] = link
+        if !changed.isEmpty { follow() }
+        if link.space != nil { listChanged() }
+    }
+
+    func placed(_ space: SpaceFrame<GroupID>, _ link: SpaceLink<GroupID>) {
+        link.space = space
+        listChanged()
+    }
+
+    func disappeared(_ group: GroupID, _ link: SpaceLink<GroupID>) {
+        if spaces[group] === link { spaces[group] = nil }
+        if !changed.isEmpty { follow() }
+        listChanged()
     }
 
     // MARK: The drag
@@ -186,7 +369,7 @@ struct HeldPicture {
     }
 
     private func findList() {
-        stage?.edges.follow(pointer) { links.values.compactMap(\.row?.visible) }
+        stage?.edges.follow(pointer) { links.values.compactMap(\.row?.visible) + spaces.values.compactMap(\.space?.visible) }
     }
 
     /// The row is dimmed and the line shown a frame after the picture, so that no turn has the work of
@@ -211,14 +394,14 @@ struct HeldPicture {
         press += 1
         guard bounds?.contains(start) ?? true,
               let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }), let row = link.row,
-              link.canBeTaken(at: start)
+              order.contains(row.group), link.canBeTaken(at: start)
         else { return isIgnored = true }
         let seen = row.seen
         if takesPicture, let stage {
             let area = stage.onPixels(seen)
             if let image = stage.picture(of: area) { stage.show(image, at: area) }
         }
-        let group = groups[row.group]
+        let group = items(of: row.group)
         if !takesPicture { heldIndex = group?.index(of: id, near: 0) }
         picture = HeldPicture(
             item: heldIndex.flatMap { group?.item($0) },
@@ -231,13 +414,19 @@ struct HeldPicture {
         stage?.watchForCancel { [weak self] in if self?.press == press { self?.cancel() } }
     }
 
-    private var place: Place? {
-        Place.find(at: stage?.edges.inList(pointer) ?? pointer, in: bounds, rows: links.values.compactMap(\.row))
+    /// `nil` too over a group the app did not name: it takes no item, and the ones beside it don't take it instead.
+    private var target: Target? {
+        let target = Target.find(
+            at: stage?.edges.inList(pointer) ?? pointer, in: bounds, rows: links.values.compactMap(\.row), spaces: spaces.values.compactMap(\.space)
+        )
+        return target.flatMap { order.contains($0.group) ? $0 : nil }
     }
 
     private func findPlace() {
-        let new = place?.line
-        if line != new { line = new }
+        guard held != nil, isSettled else { return }
+        let new = target
+        if line != new?.line { line = new?.line }
+        if area != new?.area { area = new?.area }
     }
 
     /// The button went up. The order, the picture, the line and the row change in one update, with
@@ -248,8 +437,8 @@ struct HeldPicture {
         guard let held else { return }
         pointer = point
         findList()
-        let place = place, landing = place.flatMap { landing(of: held, at: $0) }
-        let isThere = isHeldThere(), near = heldIndex ?? 0, made = place.flatMap { told(held, at: $0) }
+        let target = target, visible = target.flatMap(visible), landing = target.flatMap { landing(of: held, at: $0) }
+        let isThere = isHeldThere(), near = heldIndex ?? 0, made = target.flatMap { told(held, at: $0) }
         if made != nil, isThere { land() }
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
@@ -259,14 +448,29 @@ struct HeldPicture {
             move(made)
         }
         if made != nil, isThere, let landing { beforeDrawing { [weak self] in self?.show(landing, near: near) } }
-        if showsRipple, made != nil, isThere, let row = place.flatMap({ links[$0.row]?.row }) {
-            let area = row.visible ?? bounds
+        if showsRipple, made != nil, isThere {
+            let area = visible ?? bounds
             // A frame later: the new order is not to wait for it. It is over in time all the same.
             let release = CACurrentMediaTime()
             Task {
                 try? await Task.sleep(for: .milliseconds(8))
                 stage?.ripple(at: point, in: area, since: release)
             }
+        }
+    }
+
+    /// The part of the container in which the list with this place can be seen. `nil`: the list does not scroll.
+    private func visible(at target: Target) -> CGRect? {
+        switch target {
+        case .beside(let place): links[place.row]?.row?.visible
+        case .emptyGroup(let group, _): spaces[group]?.space?.visible
+        }
+    }
+
+    private func told(_ held: ItemID, at target: Target) -> Move? {
+        switch target {
+        case .beside(let place): told(held, at: place)
+        case .emptyGroup(let group, _): Move(item: held, group: group, before: nil)
         }
     }
 
@@ -281,9 +485,10 @@ struct HeldPicture {
 
     /// A drop, as it is known right before the release.
     private struct Landing {
-        let item: ItemID, place: Place
+        let item: ItemID
+        let target: Target
         let stand: EdgeScroller.Stand
-        /// The edge of the row at the place. It may be out of sight.
+        /// The edge of the row at the place, or the start of the empty group. It may be out of sight.
         let line: CGFloat
         /// Of the item's row.
         let height: CGFloat
@@ -293,38 +498,49 @@ struct HeldPicture {
         let isFromAbove: Bool
     }
 
-    private func landing(of item: ItemID, at place: Place) -> Landing? {
-        guard let stand = stage?.edges.stand, let row = links[place.row]?.row?.frame,
-              // The last row it had: that one may be gone by now.
-              let own = dimmed.last(where: { $0.row != nil })?.row?.frame
-        else { return nil }
-        let spaces = links.values.lazy.compactMap(\.row).filter { $0.group == place.group && $0.id != place.row }
+    private func landing(of item: ItemID, at target: Target) -> Landing? {
+        // The last row it had: that one may be gone by now.
+        guard let stand = stage?.edges.stand, let own = dimmed.last(where: { $0.row != nil })?.row?.frame else { return nil }
+        let isFromAbove = own.midY < pointer.y
+        guard case .beside(let place) = target else {
+            return spaces[target.group]?.space.map {
+                Landing(item: item, target: target, stand: stand, line: $0.frame.minY, height: own.height, space: 0, isFromAbove: isFromAbove)
+            }
+        }
+        guard let row = links[place.row]?.row?.frame else { return nil }
+        let gaps = links.values.lazy.compactMap(\.row).filter { $0.group == place.group && $0.id != place.row }
             .map { max($0.frame.minY - row.maxY, row.minY - $0.frame.maxY) }.filter { $0 > -0.5 }
         return Landing(
-            item: item, place: place, stand: stand, line: place.isAfter ? row.maxY : row.minY,
-            height: own.height, space: max(0, spaces.min() ?? 0), isFromAbove: own.midY < pointer.y
+            item: item, target: target, stand: stand, line: place.isAfter ? row.maxY : row.minY,
+            height: own.height, space: max(0, gaps.min() ?? 0), isFromAbove: isFromAbove
         )
     }
 
-    /// When an item leaves from above the view, SwiftUI moves the list to keep still what is seen, and the item
-    /// comes in below the line. At the lower edge that is out of sight, and the same at the upper one from below.
-    /// Then the list goes back toward where it stood, before the new order is drawn.
+    /// When an item leaves from above the view, SwiftUI keeps still what is seen, and the item comes in below the
+    /// line. At the lower edge that is out of sight, and the same at the upper one from below. Then the list goes back
+    /// toward where the rows would stand without that, before the new order is drawn.
+    ///
+    /// Its offset does not tell: it stays the same when the item was the last one of its group.
     /// - Parameter near: where the item was in its group, or the row at its place may be near to.
     private func show(_ landing: Landing, near: Int) {
         guard let stage, let content = stage.window?.contentView else { return }
         content.layoutSubtreeIfNeeded()
-        guard stage.edges.hasLeft(landing.stand) else { return }
-        guard let row = links[landing.item]?.row?.frame ?? guessedRow(landing, near: near) else { return }
-        stage.edges.show(row, in: landing.stand, isDown: landing.isFromAbove, line: landing.line)
+        // The app may have put the item somewhere else, or have left it where it was.
+        guard isThere(landing, near: near), let row = links[landing.item]?.row?.frame ?? guessedRow(landing) else { return }
+        stage.edges.show(row, height: landing.height, in: landing.stand, isDown: landing.isFromAbove, line: landing.line)
     }
 
-    /// Where a row is that is not built, but right beside the row at its place. `nil`: the app has put the item
-    /// somewhere else, or has left it where it was.
-    private func guessedRow(_ landing: Landing, near: Int) -> CGRect? {
-        let place = landing.place
-        guard let beside = links[place.row]?.row?.frame, let group = groups[place.group], let index = group.index(of: place.row, near: near) else { return nil }
+    private func isThere(_ landing: Landing, near: Int) -> Bool {
+        guard let group = items(of: landing.target.group) else { return false }
+        guard case .beside(let place) = landing.target else { return group.count > 0 && group.id(0) == landing.item }
+        guard let index = group.index(of: place.row, near: near) else { return false }
         let own = place.isAfter ? index + 1 : index - 1
-        guard own >= 0, own < group.count, group.id(own) == landing.item else { return nil }
+        return own >= 0 && own < group.count && group.id(own) == landing.item
+    }
+
+    /// Where the item's row is when it is not built, but right beside the row at its place.
+    private func guessedRow(_ landing: Landing) -> CGRect? {
+        guard case .beside(let place) = landing.target, let beside = links[place.row]?.row?.frame else { return nil }
         let y = place.isAfter ? beside.maxY + landing.space : beside.minY - landing.space - landing.height
         return CGRect(x: beside.minX, y: y, width: beside.width, height: landing.height)
     }
@@ -332,7 +548,7 @@ struct HeldPicture {
     /// - Returns: `nil` when nothing would change, or when the row of the place is not in its group any more.
     private func told(_ held: ItemID, at place: Place) -> Move? {
         // A row on screen is near the held item, unless the list was scrolled far.
-        guard let group = groups[place.group], let index = group.index(of: place.row, near: heldIndex ?? 0) else { return nil }
+        guard let group = items(of: place.group), let index = group.index(of: place.row, near: heldIndex ?? 0) else { return nil }
         return place.move(of: held, last: index > 0 ? group.id(index - 1) : nil, next: index + 1 < group.count ? group.id(index + 1) : nil)
     }
 
@@ -374,6 +590,7 @@ struct HeldPicture {
         stage?.stopWatching()
         stage?.edges.stop()
         line = nil
+        area = nil
         for link in dimmed where link.isDimmed != false { link.isDimmed = false }
         dimmed = []
     }

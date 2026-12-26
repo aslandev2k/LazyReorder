@@ -8,12 +8,17 @@ final class CheckRun {
     private(set) var lines: [String] = []
     private var failed = 0
     private var open: CheckList?
+    /// For a test: beside every screen and without the keyboard.
+    private let isOffScreen: Bool
+
+    init(isOffScreen: Bool = false) { self.isOffScreen = isOffScreen }
 
     /// - Returns: whether all was right.
     func run(_ name: CheckName) async throws -> Bool {
         do {
             switch name {
             case .edges: try await checkEdges()
+            case .groups: try await checkGroups()
             case .controls: try await checkControls()
             case .cancel: try await checkCancel()
             case .locks: try await checkLocks()
@@ -61,10 +66,12 @@ final class CheckRun {
     /// The same with more in the window than the list.
     func show(_ model: DemoModel, @ViewBuilder content: (DemoModel) -> some View) async throws -> CheckList {
         open?.close()
-        let (window, view) = try RunApp.window(content(model), size: CheckList.size)
+        let (window, view) = try RunApp.window(content(model), size: CheckList.size, isOffScreen: isOffScreen)
         let list = CheckList(model: model, window: window, view: view)
+        // Nothing takes events out of the queue there: the window gets each one right away.
+        if isOffScreen { list.hand.post = { [weak window] in window?.sendEvent($0) } }
         open = list
-        try await RunApp.takeKeyboard(window)
+        if !isOffScreen { try await RunApp.takeKeyboard(window) }
         try await RunApp.wait("the rows are built", limit: 3) { model.built.inList.now > 0 && list.scroller != nil }
         return list
     }

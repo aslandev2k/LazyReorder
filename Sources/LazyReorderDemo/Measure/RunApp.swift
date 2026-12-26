@@ -81,7 +81,8 @@ final class RunApp: NSObject, NSApplicationDelegate {
 
     /// A window above all others that does not take the keyboard. With `holding`, it is placed so that
     /// this point of the screen is at `anchor` of the content, as far as the screen allows.
-    static func window<Content: View>(_ content: Content, size: CGSize, holding point: CGPoint? = nil, at anchor: CGPoint = .zero) throws -> (NSWindow, NSView) {
+    /// - Parameter isOffScreen: for a test, beside every screen.
+    static func window<Content: View>(_ content: Content, size: CGSize, holding point: CGPoint? = nil, at anchor: CGPoint = .zero, isOffScreen: Bool = false) throws -> (NSWindow, NSView) {
         let screens = NSScreen.screens
         guard let screen = point.flatMap({ point in screens.first { $0.frame.contains(point) } }) ?? screens.first else { throw RunFailure("no screen") }
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false, screen: screen)
@@ -91,7 +92,13 @@ final class RunApp: NSObject, NSApplicationDelegate {
         let view = NSHostingView(rootView: content)
         view.sizingOptions = []
         window.contentView = view
-        window.setFrameOrigin(origin(window: window.frame.size, content: size, in: screen.visibleFrame, holding: point, at: anchor))
+        if isOffScreen {
+            // One with a title is put back onto the screen by the system.
+            window.styleMask = [.borderless]
+            window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
+        } else {
+            window.setFrameOrigin(origin(window: window.frame.size, content: size, in: screen.visibleFrame, holding: point, at: anchor))
+        }
         window.orderFrontRegardless()
         return (window, view)
     }
