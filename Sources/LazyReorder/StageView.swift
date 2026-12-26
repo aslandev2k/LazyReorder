@@ -97,7 +97,7 @@ final class StageView: NSView {
 
     // MARK: What cancels a drag
 
-    private let cancelWatch = CancelWatch()
+    let cancelWatch = CancelWatch()
 
     /// Until `stopWatching()`, or until it was called once. The rest of an Esc that cancelled is still kept from the app.
     func watchForCancel(_ onCancel: @escaping () -> Void) {
@@ -105,6 +105,9 @@ final class StageView: NSView {
     }
 
     func stopWatching() { cancelWatch.stop() }
+
+    /// An Esc pressed right before the release counts, too.
+    func lookForCancel() { cancelWatch.look() }
 
     #if DEBUG
     /// For a test: whether it listens for what cancels the drag.

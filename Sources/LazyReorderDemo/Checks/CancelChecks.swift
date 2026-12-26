@@ -315,7 +315,8 @@ final class AppKeys {
     init() { NSApplication.shared.mainMenu = menu }
     func stop() { NSApplication.shared.mainMenu = before }
 
-    /// Given to the app here and now, the way it handles each key from its queue.
+    /// Given to the app here and now, the way it handles each key from its queue. During a drag it handles none of
+    /// those: a key that is really pressed then is found by asking the keyboard, which no check can press.
     static func esc(_ type: NSEvent.EventType, in window: NSWindow, isRepeat: Bool = false) throws {
         guard let event = NSEvent.keyEvent(
             with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,

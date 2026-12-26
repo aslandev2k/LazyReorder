@@ -520,6 +520,7 @@ struct HeldPicture {
     /// - Parameter move: the app's own. Called at most once.
     func drop(at point: CGPoint, move: (Move) -> Void) {
         defer { isIgnored = false }
+        stage?.lookForCancel()
         guard let held else { return }
         pointer = point
         findList()

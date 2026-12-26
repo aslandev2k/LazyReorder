@@ -80,10 +80,10 @@ private final class LiveList {
     static func press(_ key: UInt16, in window: NSWindow, isRepeat: Bool = false) throws {
         NSApplication.shared.sendEvent(try event(key, in: window, isRepeat: isRepeat))
     }
-    static func event(_ key: UInt16, _ type: NSEvent.EventType = .keyDown, in window: NSWindow, isRepeat: Bool = false) throws -> NSEvent {
+    static func event(_ key: UInt16, _ type: NSEvent.EventType = .keyDown, in window: NSWindow, isRepeat: Bool = false, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> NSEvent {
         let text = key == esc ? "\u{1b}" : "a"
         return try #require(NSEvent.keyEvent(
-            with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            with: type, location: .zero, modifierFlags: [], timestamp: time,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: isRepeat, keyCode: key
         ))
     }
@@ -127,6 +127,104 @@ extension ShownListTests {
             #expect(list.isClean && list.model.moves == [LazyReorderMove(item: 5, group: 0, before: 1)])
             try list.press(LiveList.esc)
             #expect(list.keys() == [LiveList.esc], "after the drop the app gets it")
+        }
+
+        /// While the button is down the app drops every key it takes from its queue, so no event tells of this one.
+        @Test func escThatNoEventTellsOfEndsTheDrag() async throws {
+            let list = try await LiveList()
+            defer { list.close() }
+            let watch = try #require(list.state.stage?.cancelWatch)
+            var isDown = false
+            watch.isEscDown = { isDown }
+            watch.hasKeyboard = { [window = list.window] in $0 === window }
+            try await list.hold()
+            try await list.settle()
+            #expect(list.state.held == 5, "not pressed yet")
+            isDown = true
+            try await list.wait("let go") { list.isClean }
+            try await list.mouse(.leftMouseDragged, 150)
+            #expect(list.isClean, "the rest of this drag holds nothing")
+            // Told late, when the button is up. It is the same Esc, and so are its repeats.
+            let before = ProcessInfo.processInfo.systemUptime - 5
+            try await list.mouse(.leftMouseUp, 81)
+            for key in [LiveList.a, LiveList.esc] { NSApplication.shared.sendEvent(try LiveList.event(key, in: list.window, at: before)) }
+            try list.press(LiveList.esc, isRepeat: true)
+            #expect(list.isUnmoved && list.keys() == [LiveList.a], "what was typed before it is the app's")
+            isDown = false
+            try list.release(LiveList.esc)
+            #expect(!list.isListening)
+            try list.press(LiveList.esc)
+            #expect(list.keys() == [LiveList.a, LiveList.esc])
+        }
+
+        @Test func escRightBeforeTheReleaseCancels() async throws {
+            let list = try await LiveList()
+            defer { list.close() }
+            let watch = try #require(list.state.stage?.cancelWatch)
+            var isDown = false
+            watch.isEscDown = { isDown }
+            watch.hasKeyboard = { _ in true }
+            try await list.hold()
+            // No turn of the main thread between the two.
+            isDown = true
+            try await list.mouse(.leftMouseUp, 81)
+            #expect(list.isClean && list.isUnmoved)
+            try list.press(LiveList.esc, isRepeat: true)
+            #expect(list.keys().isEmpty, "the rest of it is not for the app")
+            isDown = false
+            try await list.hold()
+            try await list.mouse(.leftMouseUp, 81)
+            #expect(list.model.moves.count == 1, "the next drag lands")
+        }
+
+        /// That the key came up may be told to nobody, too.
+        @Test func theNextEscReachesTheAppWithNoReleaseOfTheLast() async throws {
+            let list = try await LiveList()
+            defer { list.close() }
+            let watch = try #require(list.state.stage?.cancelWatch)
+            var isDown = false
+            watch.isEscDown = { isDown }
+            watch.hasKeyboard = { _ in true }
+            try await list.hold()
+            isDown = true
+            try await list.wait("let go") { list.isClean }
+            isDown = false
+            try await list.mouse(.leftMouseUp, 81)
+            try list.press(LiveList.esc)
+            #expect(list.keys() == [LiveList.esc] && !list.isListening && list.isUnmoved)
+        }
+
+        @Test func onlyAnEscPressedForThisDragInThisWindowEndsIt() async throws {
+            let list = try await LiveList()
+            defer { list.close() }
+            let watch = try #require(list.state.stage?.cancelWatch)
+            var isDown = true, hasKeyboard = true, looks = 0
+            watch.isEscDown = { looks += 1; return isDown }
+            /// The keyboard is really asked before anything is said of what did not happen.
+            func look() async throws {
+                let before = looks
+                try await list.wait("the keyboard is asked") { looks > before + 2 }
+            }
+            #expect(!watch.hasKeyboard(list.window), "a window beside every screen has none")
+            watch.hasKeyboard = { _ in hasKeyboard }
+            try await list.hold()
+            try await look()
+            #expect(list.state.held == 5, "down since before the drag")
+            hasKeyboard = false
+            isDown = false
+            try await look()
+            isDown = true
+            try await look()
+            #expect(list.state.held == 5, "pressed in another app or window")
+            isDown = false
+            try await look()
+            hasKeyboard = true
+            isDown = true
+            try await list.wait("let go") { list.isClean }
+            try await list.mouse(.leftMouseUp, 81)
+            let before = looks
+            try await list.settle()
+            #expect(looks == before && list.isUnmoved, "asked only while an item is held")
         }
 
         /// A field that is typed in takes Esc itself, if it gets it.
