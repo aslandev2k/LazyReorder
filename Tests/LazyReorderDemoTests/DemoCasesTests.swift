@@ -91,9 +91,10 @@ struct DemoCasesTests {
 
     @Test func aCaseOfADoneIssueIsDraggedByTheLibrary() throws {
         let all = DragWay.allCases
+        #expect(DemoCase.done == [2, 3])
         for demoCase in DemoCase.all {
-            #expect((demoCase.way(possible: all) == .library) == (demoCase.issue == 2), "\(demoCase.id)")
-            #expect(demoCase.ways(possible: all).contains(.library) == (demoCase.issue == 2), "\(demoCase.id)")
+            #expect((demoCase.way(possible: all) == .library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")
+            #expect(demoCase.ways(possible: all).contains(.library) == DemoCase.done.contains(demoCase.issue), "\(demoCase.id)")
         }
         // To compare with, where the system can do it.
         #expect(DemoCase.first.ways(possible: all) == all && DemoCase.first.state(possible: all).contains("compare"))
@@ -122,28 +123,6 @@ struct DemoCasesTests {
         }
     }
 
-    @Test func theListChangesOnlyWhileAnItemIsHeld() async throws {
-        let lists = DemoLists(long: DemoGroup.sample(items: 4, groups: 1), short: [])
-        let model = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
-        model.note(.initial)
-        model.note(.active)
-        #expect(model.lists == lists)
-        try await RunApp.wait("the item is deleted", limit: 2) { model.lists.itemCount == 3 }
-
-        let short = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
-        short.note(.active)
-        short.note(.ended(.cancel))
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(short.lists == lists)
-
-        // Let go when the time is over, before the change could run.
-        let late = DemoModel(lists: lists, change: .delete(1), changeDelay: .zero)
-        late.note(.active)
-        late.note(.ended(.cancel))
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(late.lists == lists)
-    }
-
     @Test func theAppSaysWhatItWasTold() {
         let model = DemoModel(DemoCase.first)
         model.move(0, toGroup: 1, before: nil)
@@ -167,6 +146,32 @@ struct DemoCasesTests {
 }
 
 extension MainThreadTests {
+    /// Waits for things that happen on the main thread. The tests of whole pages keep that busy for seconds, so
+    /// never at the same time as they.
+    @Suite(.serialized) struct ChangeWhileHeldTests {
+        @Test func theListChangesOnlyWhileAnItemIsHeld() async throws {
+            let lists = DemoLists(long: DemoGroup.sample(items: 4, groups: 1), short: [])
+            let model = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
+            model.note(.initial)
+            model.note(.active)
+            #expect(model.lists == lists)
+            try await RunApp.wait("the item is deleted", limit: 2) { model.lists.itemCount == 3 }
+
+            let short = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
+            short.note(.active)
+            short.note(.ended(.cancel))
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(short.lists == lists)
+
+            // Let go when the time is over, before the change could run.
+            let late = DemoModel(lists: lists, change: .delete(1), changeDelay: .zero)
+            late.note(.active)
+            late.note(.ended(.cancel))
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(late.lists == lists)
+        }
+    }
+
     /// The page of each case in a window that is never put on screen.
     @Suite(.serialized) struct CasePageTests {
         /// The words above the lists must not make the page higher than the window.

@@ -11,6 +11,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
     enum Work {
         case probe
         case measure(Options.Measure)
+        case check(CheckName)
         case firstPress(DemoHeights)
 
         /// Seconds after which the run is stopped, whatever it is doing.
@@ -18,6 +19,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
             switch self {
             case .probe: 60
             case .measure(let measure): 15 + 4 * Double(measure.drops + MeasureRun.spareDrops)
+            case .check(let name): name.limit
             // Up to 20 s of it to wait for a click.
             case .firstPress: 45
             }
@@ -62,6 +64,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
                 switch work {
                 case .probe: try await SendProbe().run()
                 case .measure(let measure): try await MeasureRun(measure).run()
+                case .check(let name): if try await !CheckRun().run(name) { code = 1 }
                 case .firstPress(let heights): try await MeasureRun(.init(way: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
                 }
             } catch is CancellationError {

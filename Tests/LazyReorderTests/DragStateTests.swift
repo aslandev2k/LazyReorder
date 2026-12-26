@@ -168,6 +168,19 @@ struct DragStateTests {
         #expect(list.moves.first?.before == 4)
     }
 
+    /// A row that scrolls in under a pointer that stands still says where it is before it has appeared.
+    @Test func aRowThatIsPlacedBeforeItAppearsCounts() {
+        list.takeDown(4)
+        list.drag(10, 125)
+        #expect(list.state.line?.midY == 140)
+        // The pointer is over its lower half: the line is between it and the row at 160.
+        let link = RowLink<Int, String>()
+        list.state.placed(RowFrame(id: 4, group: "a", frame: CGRect(x: 0, y: 122, width: 100, height: 4), visible: list.state.bounds), link)
+        list.state.appeared(4, link)
+        #expect(list.state.line?.midY == 143)
+        list.drop(300, x: -5)
+    }
+
     @Test func theOrderAtTheReleaseCounts() {
         list.drag(50, 170)
         list.order = [1, 2, 3, 4, 9, 5]

@@ -52,6 +52,8 @@ struct HeldPicture {
     @ObservationIgnored weak var stage: StageView?
     /// Whether a drop that moves an item shows the ripple.
     @ObservationIgnored var showsRipple = false
+    /// Whether the app lets the lists of the container scroll.
+    @ObservationIgnored var isScrollEnabled = true { didSet { listChanged() } }
     /// Whether the update of a drop is still to be drawn.
     @ObservationIgnored private(set) var isLanding = false
 
@@ -91,13 +93,15 @@ struct HeldPicture {
 
     func appeared(_ id: ItemID, _ link: Link) {
         links[id] = link
+        // It may have been told where it is before it appeared, and only counts from now on.
+        defer { if link.row != nil { listChanged() } }
         guard isHeld(id, link) else { return }
         if link.isDimmed != true { link.isDimmed = true }
     }
 
     func placed(_ row: RowFrame<ItemID, GroupID>, _ link: Link) {
         link.row = row
-        findPlace()
+        listChanged()
     }
 
     func disappeared(_ id: ItemID, _ link: Link) {
@@ -106,7 +110,15 @@ struct HeldPicture {
         // The link keeps its frame: a row that comes back to the same place is not told of it again.
         // Scrolled away an item is still held. Deleted it is not.
         if held == id { letGoIfDeleted() }
+        listChanged()
+    }
+
+    /// Rows came, went or moved, also under a pointer that stands still.
+    private func listChanged() {
+        guard held != nil, isSettled else { return }
         findPlace()
+        stage?.edges.isLocked = !isScrollEnabled
+        stage?.edges.listChanged()
     }
 
     // MARK: The drag
@@ -127,7 +139,17 @@ struct HeldPicture {
             // Once for each drag: in a group of 10,000 it takes a moment. The drop then finds its neighbors at once.
             _ = isHeldThere()
         }
-        findPlace()
+        followPointer()
+    }
+
+    private func followPointer() {
+        guard held != nil, isSettled else { return }
+        findList()
+        listChanged()
+    }
+
+    private func findList() {
+        stage?.edges.follow(pointer) { links.values.compactMap(\.row?.visible) }
     }
 
     /// The row is dimmed and the line shown a frame after the picture, so that no turn has the work of
@@ -138,7 +160,7 @@ struct HeldPicture {
             try? await Task.sleep(for: .milliseconds(8))
             guard press == self.press, held != nil else { return }
             settle()
-            findPlace()
+            followPointer()
         }
     }
 
@@ -170,11 +192,10 @@ struct HeldPicture {
     }
 
     private var place: Place? {
-        Place.find(at: pointer, in: bounds, rows: links.values.compactMap(\.row))
+        Place.find(at: stage?.edges.inList(pointer) ?? pointer, in: bounds, rows: links.values.compactMap(\.row))
     }
 
     private func findPlace() {
-        guard held != nil, isSettled else { return }
         let new = place?.line
         if line != new { line = new }
     }
@@ -186,8 +207,9 @@ struct HeldPicture {
         defer { isIgnored = false }
         guard let held else { return }
         pointer = point
-        let place = place
-        let isThere = isHeldThere(), made = place.flatMap { told(held, at: $0) }
+        findList()
+        let place = place, landing = place.flatMap { landing(of: held, at: $0) }
+        let isThere = isHeldThere(), near = heldIndex ?? 0, made = place.flatMap { told(held, at: $0) }
         if made != nil, isThere { land() }
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
@@ -196,6 +218,7 @@ struct HeldPicture {
             guard let made, isThere else { return }
             move(made)
         }
+        if made != nil, isThere, let landing { beforeDrawing { [weak self] in self?.show(landing, near: near) } }
         if showsRipple, made != nil, isThere, let row = place.flatMap({ links[$0.row]?.row }) {
             let area = row.visible ?? bounds
             // A frame later: the new order is not to wait for it. It is over in time all the same.
@@ -205,6 +228,65 @@ struct HeldPicture {
                 stage?.ripple(at: point, in: area, since: release)
             }
         }
+    }
+
+    /// Runs once, later in this turn but before anything of it is drawn. In a gesture's own update the rows
+    /// do not say yet where they stand now.
+    private func beforeDrawing(_ act: @escaping () -> Void) {
+        let when = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+        // The first of all: the system draws at the same time, but after others.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, when, false, .min) { _, _ in MainActor.assumeIsolated { act() } }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    /// A drop, as it is known right before the release.
+    private struct Landing {
+        let item: ItemID, place: Place
+        let stand: EdgeScroller.Stand
+        /// The edge of the row at the place. It may be out of sight.
+        let line: CGFloat
+        /// Of the item's row.
+        let height: CGFloat
+        /// Between two rows.
+        let space: CGFloat
+        /// Whether the item's row was above the view when it was last seen, and not below it.
+        let isFromAbove: Bool
+    }
+
+    private func landing(of item: ItemID, at place: Place) -> Landing? {
+        guard let stand = stage?.edges.stand, let row = links[place.row]?.row?.frame,
+              // The last row it had: that one may be gone by now.
+              let own = dimmed.last(where: { $0.row != nil })?.row?.frame
+        else { return nil }
+        let spaces = links.values.lazy.compactMap(\.row).filter { $0.group == place.group && $0.id != place.row }
+            .map { max($0.frame.minY - row.maxY, row.minY - $0.frame.maxY) }.filter { $0 > -0.5 }
+        return Landing(
+            item: item, place: place, stand: stand, line: place.isAfter ? row.maxY : row.minY,
+            height: own.height, space: max(0, spaces.min() ?? 0), isFromAbove: own.midY < pointer.y
+        )
+    }
+
+    /// When an item leaves from above the view, SwiftUI moves the list to keep still what is seen, and the item
+    /// comes in below the line. At the lower edge that is out of sight, and the same at the upper one from below.
+    /// Then the list goes back toward where it stood, before the new order is drawn.
+    /// - Parameter near: where the item was in its group, or the row at its place may be near to.
+    private func show(_ landing: Landing, near: Int) {
+        guard let stage, let content = stage.window?.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        guard stage.edges.hasLeft(landing.stand) else { return }
+        guard let row = links[landing.item]?.row?.frame ?? guessedRow(landing, near: near) else { return }
+        stage.edges.show(row, in: landing.stand, isDown: landing.isFromAbove, line: landing.line)
+    }
+
+    /// Where a row is that is not built, but right beside the row at its place. `nil`: the app has put the item
+    /// somewhere else, or has left it where it was.
+    private func guessedRow(_ landing: Landing, near: Int) -> CGRect? {
+        let place = landing.place
+        guard let beside = links[place.row]?.row?.frame, let group = groups[place.group], let index = group.index(of: place.row, near: near) else { return nil }
+        let own = place.isAfter ? index + 1 : index - 1
+        guard own >= 0, own < group.count, group.id(own) == landing.item else { return nil }
+        let y = place.isAfter ? beside.maxY + landing.space : beside.minY - landing.space - landing.height
+        return CGRect(x: beside.minX, y: y, width: beside.width, height: landing.height)
     }
 
     /// - Returns: `nil` when nothing would change, or when the row of the place is not in its group any more.
@@ -246,6 +328,7 @@ struct HeldPicture {
         isSettled = false
         picture = nil
         stage?.hidePicture()
+        stage?.edges.stop()
         line = nil
         for link in dimmed where link.isDimmed != false { link.isDimmed = false }
         dimmed = []

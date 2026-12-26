@@ -15,6 +15,14 @@ final class StageView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not made from a file") }
 
+    /// Scrolls the list while an item is held near an edge.
+    private(set) lazy var edges = EdgeScroller(self)
+
+    override func viewWillMove(toWindow window: NSWindow?) {
+        super.viewWillMove(toWindow: window)
+        edges.stop()
+    }
+
     // MARK: The picture of an item
 
     /// The same area with its edges on whole pixels, so that a picture of it is as sharp as the row.

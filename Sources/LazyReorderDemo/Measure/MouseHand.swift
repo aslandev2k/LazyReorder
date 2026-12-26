@@ -10,6 +10,7 @@ final class MouseHand {
     private var needsPointer: Bool { model.way == .system }
     /// Where the button is held down. None: it is up.
     private var held: CGPoint?
+    private var wheelWatch: Any?
 
     init(way: MouseWay, view: NSView, model: DemoModel) {
         self.way = way
@@ -64,10 +65,42 @@ final class MouseHand {
     /// Presses at a point and drags to another, about 120 events a second.
     func drag(from start: CGPoint, to end: CGPoint) async throws {
         try send(.press, at: start)
+        try await move(to: end)
+    }
+
+    /// Drags on, with the button held down.
+    func move(to end: CGPoint) async throws {
+        guard let start = held else { throw RunFailure("nothing is held") }
         for point in DropPlan.path(from: start, to: end, step: 4) {
             try await Task.sleep(for: .milliseconds(8))
             try send(.drag, at: point)
         }
+    }
+
+    /// Turns the wheel over a point, by the app's own queue of events.
+    /// - Parameter points: above 0 shows what is further down.
+    func wheel(by points: Int, at point: CGPoint) throws {
+        guard let window = view.window, let screen = NSScreen.screens.first else { throw RunFailure("the window is gone") }
+        guard let system = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-points), wheel2: 0, wheel3: 0)
+        else { throw RunFailure("no wheel event could be made") }
+        // Such an event can't be told its window. So its place on the screen is the one it is to have in the
+        // window, and it is handed to the window when it comes out of the queue. A real one has a window.
+        if wheelWatch == nil {
+            wheelWatch = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak window] event in
+                guard event.window == nil, let window else { return event }
+                window.sendEvent(event)
+                return nil
+            }
+        }
+        let inWindow = view.convert(view.isFlipped ? point : CGPoint(x: point.x, y: view.bounds.height - point.y), to: nil)
+        system.location = CGPoint(x: inWindow.x, y: screen.frame.maxY - inWindow.y)
+        guard let event = NSEvent(cgEvent: system) else { throw RunFailure("no wheel event could be made") }
+        NSApp.postEvent(event, atStart: false)
+    }
+
+    func stopWheel() {
+        if let wheelWatch { NSEvent.removeMonitor(wheelWatch) }
+        wheelWatch = nil
     }
 
     /// Lets go over the window only. A drop of the system lands where the real pointer is: outside

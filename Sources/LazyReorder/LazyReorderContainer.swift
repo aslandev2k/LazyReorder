@@ -5,6 +5,9 @@ extension View {
     ///
     /// Put it on the `ScrollView`. While an item is held no other item moves: a line shows where it
     /// would land.
+    ///
+    /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
+    /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
     /// - Parameters:
     ///   - item: the type of the items.
     ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
@@ -38,6 +41,9 @@ extension View {
     ///
     /// Put it on the `ScrollView`. While an item is held no other item moves: a line shows where it
     /// would land.
+    ///
+    /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
+    /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
     /// - Parameters:
     ///   - item: the type of the items.
     ///   - group: the type that says which group is which, as given to ``LazyReorderForEach``.
@@ -80,6 +86,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
     /// the end of a drag evaluates none.
     @GestureState(initialValue: Pressed(), reset: { pressed, _ in MainActor.assumeIsolated { pressed.end() } }) private var pressed
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Environment(\.isScrollEnabled) private var isScrollEnabled
 
     /// A shaky click is less than this, in points.
     private static var shake: CGFloat { 4 }
@@ -106,6 +113,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
             .onGeometryChange(for: CGSize.self) { $0.size } action: { state.bounds = CGRect(origin: .zero, size: $0) }
             .overlay { ReorderLayer(state: state, picture: picture) }
             .onChange(of: ripple && !isMotionReduced, initial: true) { state.showsRipple = $1 }
+            .onChange(of: isScrollEnabled, initial: true) { state.isScrollEnabled = $1 }
     }
 
     private struct Pressed {

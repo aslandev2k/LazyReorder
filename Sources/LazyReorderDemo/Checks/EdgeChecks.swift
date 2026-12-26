@@ -1,0 +1,190 @@
+import AppKit
+
+/// Scrolling at the edges, and with the wheel, while an item is held.
+extension CheckRun {
+    func checkEdges() async throws {
+        try await checkLongList()
+        try await checkShortList()
+        try await checkWheel()
+    }
+
+    private static let item = 5
+    private static let x: CGFloat = 40
+    private static let low = CGPoint(x: x, y: CheckList.size.height - 4), high = CGPoint(x: x, y: 4), middle = CGPoint(x: x, y: 330)
+    /// How far the item's own row has to be scrolled until it is surely taken down.
+    private static let farAway: CGFloat = 600
+
+    private func rows(_ count: Int) -> DemoLists { DemoLists(long: DemoGroup.sample(items: count, groups: 1, heights: .same), short: []) }
+
+    private func checkLongList() async throws {
+        let list = try await show(rows(10_000), marked: Self.item), hand = list.hand
+        func place() -> CGFloat { list.place ?? -1 }
+        func at() -> String { "at \(place())" }
+
+        try await hand.drag(from: CheckList.row(Self.item), to: Self.low)
+        guard try await check("held at the lower edge the list scrolls down", within: 5, wanted: "past \(Self.farAway)", { place() > Self.farAway }, seen: at)
+        else { return await hand.abort() }
+        try await checkWhileItScrolls(list, at: Self.low, down: true)
+
+        // Back into the list, and out of it: it did scroll right before.
+        for (name, point) in [("back in the list", Self.middle), ("below the window", CGPoint(x: Self.x, y: CheckList.size.height + 30))] {
+            try await hand.move(to: Self.low)
+            let from = place()
+            guard try await check("it scrolls before the pointer goes \(name)", within: 3, wanted: "past \(from + 50)", { place() > from + 50 }, seen: at) else { break }
+            try await hand.move(to: point)
+            let isStill = try await list.isStill()
+            check("with the pointer \(name) it stops", isStill, seen: at(), wanted: "a list that stands still")
+        }
+        try await hand.move(to: Self.middle)
+        try await checkLine("then the line is at the pointer", list, at: Self.middle)
+
+        try await hand.move(to: Self.low)
+        let from = place()
+        try await check("it scrolls again", within: 3, wanted: "past \(from + 50)", { place() > from + 50 }, seen: at)
+        try await dropWhileItScrolls(list, at: Self.low, name: "a drop at the lower edge")
+
+        // Up again with another item, the one under the pointer now. It is marked, so that it is seen when it lands.
+        let there = place(), order = list.model.long[0].items.map(\.id)
+        list.model.calls = []
+        let height = DemoHeights.same.height(of: 0), way = Self.middle.y + there - DemoGroup.headingHeight
+        list.model.markedItem = order[Int(way / height)]
+        try await RunApp.wait("the item under the pointer is marked", limit: 2) { list.read()?.marked.count == 1 }
+        try await hand.drag(from: Self.middle, to: Self.high)
+        try await check("held at the upper edge the list scrolls up", within: 5, wanted: "above \(there - 400)", { place() < there - 400 }, seen: at)
+        try await dropWhileItScrolls(list, at: Self.high, grip: way.truncatingRemainder(dividingBy: height), name: "a drop at the upper edge")
+    }
+
+    /// The pointer stands still, the list does not.
+    private func checkWhileItScrolls(_ list: CheckList, at point: CGPoint, down: Bool) async throws {
+        var looks: [CheckList.Look] = []
+        for _ in 0..<12 {
+            looks.append(try await list.look())
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        let places = looks.map(\.place), isMoving = zip(places, places.dropFirst()).allSatisfy { down ? $0 < $1 : $0 > $1 }
+        check("it goes on under a pointer that stands still", isMoving, seen: "\(places)", wanted: "12 places, each further")
+        let wrong = looks.first { !list.isLineRight($0, pointer: point) }
+        check("the line is always where the item would land", wrong == nil, seen: wrong.map(line) ?? "12 of 12", wanted: wrong.map { line(for: $0, at: point, in: list) } ?? "")
+        // Held in the middle of its height. What is below the window is not seen, and the line may lie over its upper edge.
+        let top = Int(point.y) - 20
+        let astray = looks.first { !CheckList.isPicture($0, at: point) || !$0.dimmed.isEmpty }
+        check("the picture stays at the pointer, with its own row out of sight", astray == nil, seen: astray.map { "\($0.marked)" } ?? "12 of 12", wanted: "from \(top) on")
+        let built = looks.map(\.builtRows).max() ?? 0
+        // 16 fill the window.
+        check("only rows near the visible area are built", (10...40).contains(built), seen: "\(built) of \(list.model.lists.itemCount)", wanted: "10 to 40")
+    }
+
+    /// The line in the first look that shows the picture at the pointer.
+    @discardableResult private func checkLine(_ name: String, _ list: CheckList, at point: CGPoint) async throws -> CheckList.Look {
+        let (look, count) = try await list.look(heldAt: point), isThere = CheckList.isPicture(look, at: point)
+        check(
+            name, isThere && list.isLineRight(look, pointer: point), seen: "\(line(look)), \(picture(look)) in look \(count)",
+            wanted: "\(line(for: look, at: point, in: list)), the picture at \(point.y)"
+        )
+        return look
+    }
+
+    private func checkShortList() async throws {
+        let count = 60, list = try await show(rows(count), marked: Self.item), hand = list.hand
+        func place() -> CGFloat { list.place ?? -1 }
+        func at() -> String { "at \(place()) of \(list.end)" }
+        let height = Int(CheckList.size.height)
+
+        try await hand.drag(from: CheckList.row(Self.item), to: Self.low)
+        guard try await check("the list scrolls to its very end", within: 15, wanted: "the end", { place() > Self.farAway && abs(place() - list.end) < 0.6 }, seen: at)
+        else { return await hand.abort() }
+        try await checkLine("there the line is below the last item", list, at: Self.low)
+
+        try await hand.move(to: Self.high)
+        try await check("and back to its very start", within: 15, wanted: "0", { place() == 0 }, seen: at)
+        let look = try await checkLine("there the line is above the first item", list, at: Self.high)
+        let own = Int(CheckList.row(Self.item).y) - 20
+        check("the item's own row is dimmed when it is back", look.dimmed == [PixelRange(top: own, bottom: own + 39)], seen: "\(look.dimmed)", wanted: "\(own) to \(own + 39)")
+
+        try await hand.move(to: Self.low)
+        try await check("to the end once more", within: 15, wanted: "the end", { place() > Self.farAway && abs(place() - list.end) < 0.6 }, seen: at)
+        _ = try await hand.letGo(at: Self.low)
+        try await landed(list, "the item is the last one now", before: nil, seenAt: height - 40)
+
+        list.model.calls = []
+        try await hand.drag(from: CGPoint(x: Self.x, y: CGFloat(height - 20)), to: Self.high)
+        try await check("the last item is taken to the start", within: 15, wanted: "0", { place() == 0 }, seen: at)
+        _ = try await hand.letGo(at: Self.high)
+        try await landed(list, "it is the first one now", before: 0, seenAt: Int(DemoGroup.headingHeight))
+    }
+
+    private func checkWheel() async throws {
+        let list = try await show(rows(10_000), marked: Self.item), hand = list.hand
+        func place() -> CGFloat { list.place ?? -1 }
+        func at() -> String { "at \(place())" }
+
+        try hand.wheel(by: 100, at: Self.middle)
+        guard try await check("with nothing held the wheel scrolls the list", within: 3, wanted: "further than 0", { place() > 0 }, seen: at) else { return }
+        try hand.wheel(by: -10_000, at: Self.middle)
+        try await RunApp.wait("the list is back at its start", limit: 5) { place() == 0 }
+        let isStill = try await list.isStill()
+        guard isStill else { throw RunFailure("the list does not stand still after the wheel") }
+
+        try await hand.drag(from: CheckList.row(Self.item), to: Self.middle)
+        for step in 1...2 {
+            let from = place()
+            try hand.wheel(by: 400, at: Self.middle)
+            guard try await check("the wheel scrolls while an item is held (\(step))", within: 3, wanted: "past \(from + 100)", { place() > from + 100 }, seen: at)
+            else { return await hand.abort() }
+        }
+        _ = try await list.isStill()
+        let look = try await checkLine("the line follows", list, at: Self.middle)
+        check("the picture is still at the pointer", CheckList.isPicture(look, at: Self.middle), seen: picture(look), wanted: "the picture at \(Self.middle.y)")
+        try await dropWhileItScrolls(list, at: Self.middle, name: "a drop after the wheel")
+    }
+
+    // MARK: Drops
+
+    /// Lets go at the pointer, and checks that the item went to where the line was in the turn of the release,
+    /// and that the list stands still from then on.
+    /// - Parameter grip: how far below its upper edge the row was taken.
+    private func dropWhileItScrolls(_ list: CheckList, at point: CGPoint, grip: CGFloat = 20, name: String) async throws {
+        let order = list.model.long[0].items.map(\.id)
+        // Its own row is out of sight: all that is seen of it is the picture at the pointer.
+        let (held, count) = try await list.look(heldAt: point, grip: grip)
+        check(
+            "\(name): only the picture is seen before", held.dimmed.isEmpty && CheckList.isPicture(held, at: point, grip: grip),
+            seen: "\(picture(held)) in look \(count), dimmed \(held.dimmed)", wanted: "the picture at \(point.y), nothing dimmed"
+        )
+        _ = try await list.hand.letGo(at: point)
+        guard try await check("\(name) is told once", within: 2, wanted: "1", { list.model.calls.count == 1 }, seen: { "\(list.model.calls.count)" }) else { return }
+        // The release came in the turn after the last place, or in the one before that was not drawn yet.
+        let wanted = list.recentPlaces.map { place -> Int? in
+            let rows = CheckList.rowsAbove(point.y, place: place, count: order.count)
+            return rows < order.count ? order[rows] : nil
+        }
+        let before = list.model.calls[0].before
+        check("\(name) goes where the line was", wanted.contains(before), seen: words(before), wanted: wanted.map(words).joined(separator: " or "))
+        try await RunApp.wait("the first frame after the drop is read", limit: 2) { list.landing != nil }
+        let now = list.landing?.marked ?? [], height = Int(DemoHeights.same.height(of: 0)), bottom = Int(CheckList.size.height) - 1
+        // As a whole, unless the line was outside of the list: then up to where the list stood before.
+        let row = now.count == 1 ? now.first : nil
+        let isSeen = row.map { ($0.height >= height - 1 || $0.height >= height / 2 && ($0.top == 0 || $0.bottom == bottom)) && abs(CGFloat($0.top + $0.bottom) / 2 - point.y) <= CGFloat(height) } ?? false
+        check("\(name) shows the item at the pointer in the first frame", isSeen, seen: "\(now)", wanted: "one row of \(height), beside \(point.y)")
+        let isStill = try await list.isStill()
+        check("\(name) ends the scrolling", isStill && list.model.calls.count == 1, seen: "at \(list.place ?? -1)", wanted: "a list that stands still")
+        let look = try await list.look()
+        check("\(name) leaves no line and nothing dimmed", look.line == nil && look.dimmed.isEmpty, seen: "line \(line(look)), dimmed \(look.dimmed)", wanted: "none")
+    }
+
+    private func landed(_ list: CheckList, _ name: String, before: Int?, seenAt top: Int) async throws {
+        try await check("the app is told once", within: 2, wanted: "1", { list.model.calls.count == 1 }, seen: { "\(list.model.calls.count)" })
+        let told = list.model.calls.first?.before, look = try await list.look()
+        let isRight = list.model.calls.count == 1 && told == before && look.marked == [PixelRange(top: top, bottom: top + 39)] && look.line == nil
+        check(name, isRight, seen: "\(words(told)), \(look.marked)", wanted: "\(words(before)), \(top) to \(top + 39)")
+    }
+
+    // MARK: Words
+
+    private func words(_ before: Int?) -> String { before.map { "before Item \($0)" } ?? "at the end" }
+    private func line(_ look: CheckList.Look) -> String { look.line.map { "\($0) with the list at \(look.place)" } ?? "none" }
+    private func picture(_ look: CheckList.Look) -> String { CheckList.picture(in: look).map { "the picture from \($0.top) to \($0.bottom)" } ?? "no picture" }
+    private func line(for look: CheckList.Look, at point: CGPoint, in list: CheckList) -> String {
+        "\(CheckList.line(below: CheckList.rowsAbove(point.y, place: look.place, count: list.model.long[0].items.count), place: look.place))"
+    }
+}

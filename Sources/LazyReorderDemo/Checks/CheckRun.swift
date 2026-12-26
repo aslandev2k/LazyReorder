@@ -1,0 +1,56 @@
+import AppKit
+
+/// Drags by itself and says of each thing whether it is right: one line for each.
+///
+/// The checks of each name are in a file of their own.
+final class CheckRun {
+    private(set) var lines: [String] = []
+    private var failed = 0
+    private var open: CheckList?
+
+    /// - Returns: whether all was right.
+    func run(_ name: CheckName) async throws -> Bool {
+        do {
+            switch name {
+            case .edges: try await checkEdges()
+            }
+        } catch {
+            await open?.hand.abort()
+            throw error
+        }
+        open?.close()
+        print("\(lines.count - failed) of \(lines.count) right")
+        return failed == 0 && !lines.isEmpty
+    }
+
+    /// - Parameters:
+    ///   - seen: what came out, also told when it is right.
+    ///   - wanted: what should have come out.
+    /// - Returns: `isRight`, for a check that others depend on.
+    @discardableResult func check(_ name: String, _ isRight: Bool, seen: String, wanted: String) -> Bool {
+        let line = isRight ? "PASS \(name): \(seen)" : "FAIL \(name): wanted \(wanted), seen \(seen)"
+        lines.append(line)
+        if !isRight { failed += 1 }
+        print(line)
+        return isRight
+    }
+
+    /// As `check`, for something that has to come about.
+    @discardableResult func check(_ name: String, within limit: Double, wanted: String, _ isTrue: () -> Bool, seen: () -> String) async throws -> Bool {
+        do { try await RunApp.wait(name, limit: limit, until: isTrue) } catch is RunFailure {}
+        return check(name, isTrue(), seen: seen(), wanted: "\(wanted) within \(limit) s")
+    }
+
+    /// Closes the last list and shows another one, in front and with the keyboard.
+    func show(_ lists: DemoLists, marked: Int, look: DemoLook = DemoLook(hasSecondList: false, hasRipple: false)) async throws -> CheckList {
+        open?.close()
+        let model = DemoModel(lists: lists, way: .library, markedItem: marked, look: look)
+        model.showsScrollers = false
+        let (window, view) = try RunApp.window(CheckList.content(model), size: CheckList.size)
+        let list = CheckList(model: model, window: window, view: view)
+        open = list
+        try await RunApp.takeKeyboard(window)
+        try await RunApp.wait("the rows are built", limit: 3) { model.built.inList.now > 0 && list.scroller != nil }
+        return list
+    }
+}

@@ -8,6 +8,19 @@ nonisolated enum MouseWay: String, CaseIterable, Codable, Sendable {
     case pointer
 }
 
+/// Checks that a run makes by itself with real mouse events, by the name they are asked for.
+nonisolated enum CheckName: String, CaseIterable, Sendable {
+    /// Scrolling at the edges and with the wheel while an item is held.
+    case edges
+
+    /// Seconds after which the run is stopped.
+    var limit: Double {
+        switch self {
+        case .edges: 90
+        }
+    }
+}
+
 /// What the demo is asked to do on the command line.
 nonisolated enum Options: Equatable, Sendable {
     struct Measure: Equatable, Sendable {
@@ -25,6 +38,7 @@ nonisolated enum Options: Equatable, Sendable {
     case help
     case probe
     case measure(Measure)
+    case check(CheckName)
     /// One drag with the library, the first of this process.
     case firstPress(DemoHeights)
 
@@ -40,6 +54,7 @@ nonisolated enum Options: Equatable, Sendable {
                                         if not given: pointer for system, queue for library
             --heights same|mixed        plain rows (as given), or rows of very different heights
             --file PATH                 writes every frame, turn and move as JSON
+        LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
             --whole-screen              for library only: records the whole screen beside the demo's own windows,
                                         and says where a late change of the picture came from
         LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
@@ -74,6 +89,10 @@ nonisolated enum Options: Equatable, Sendable {
             // The system draws its drag in another app's window: with it the two pictures always differ.
             guard !measure.wholeScreen || measure.way == .library else { throw Wrong(message: "--whole-screen is for library only") }
             return .measure(measure)
+        case "--check":
+            let name = try value(first, &rest, CheckName.init)
+            guard rest.isEmpty else { throw Wrong(message: "--check takes one name") }
+            return .check(name)
         case "--first-press":
             var heights = DemoHeights.same
             while let name = rest.popFirst() {

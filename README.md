@@ -2,8 +2,8 @@
 
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
-**Status: in the making. An item can be dragged to another place on screen; scrolling at the
-edges, Esc, and more are still to come. There is no release.**
+**Status: in the making. An item can be dragged to another place, also further than the screen
+shows; Esc, clicks, empty groups and more are still to come. There is no release.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
@@ -54,6 +54,10 @@ ScrollView {
 - `move` is called once for each drop that changes the order. Change your data right there, not
   later: until then the item is shown in its old place. `move.item`, `move.group` and `move.before`
   say what to do when your data is not an array.
+- Held near the top or bottom edge of a list, an item scrolls it, to its very start and end. There is
+  nothing to write for it. The wheel and the trackpad scroll while an item is held, too.
+  To keep a list from scrolling, put `scrollDisabled` after `lazyReorderContainer`: directly on the
+  `ScrollView` it is not seen by the library, and the list still scrolls at its edges.
 - A picture of the row follows the pointer. Give `picture:` to draw your own.
 - `ripple: false` turns off the ripple on a drop.
 
@@ -79,6 +83,12 @@ The demo can also drag by itself and print how smooth it was, from a release bui
 
 ```sh
 swift run -c release LazyReorderDemo --help
+```
+
+Or drag by itself and say of each thing if it is right, here for scrolling at the edges:
+
+```sh
+swift run LazyReorderDemo --check edges
 ```
 
 ## License
