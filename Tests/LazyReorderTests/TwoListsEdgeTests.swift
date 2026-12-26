@@ -160,7 +160,7 @@ import Testing
                 }
             }
             .modifier(ReorderContainer<Item, Int, EmptyView>(
-                groups: model.parts.map(\.id), ripple: false, move: { model.moves.append($0); $0.apply(to: &model.parts, items: \.items) }, picture: nil, state: state
+                groups: model.parts.map(\.id), pulse: false, move: { model.moves.append($0); $0.apply(to: &model.parts, items: \.items) }, picture: nil, state: state
             ))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -205,6 +205,75 @@ import Testing
             #expect(!drawn.isEmpty && drawn.allSatisfy { $0 == place }, "\(shift): no other place is drawn: \(drawn)")
         }
         #expect(built > 0 && unbuilt > 0, "built \(built), not built \(unbuilt)")
+    }
+
+    /// The pulse is around the row as it is in the other list: narrower, higher, and where the list has scrolled to for it.
+    @Test(arguments: [397, 210, 3] as [CGFloat]) func thePulseIsAroundTheRowInTheOtherList(y: CGFloat) async throws {
+        let model = Model([Part(id: 0, items: [Item(id: 5)] + (100..<160).map { Item(id: $0) }), Part(id: 1, items: (200..<260).map { Item(id: $0) })])
+        let state = DragState<Int, Int>()
+        let board = ShownBoard(model, state, ShownBoard.Rule(), AnyView(WrappingBoard(model: model, state: state)))
+        defer { board.close() }
+        state.showsPulse = true
+        board.scroll(1, to: 813)
+        board.drag(start, right(y))
+        board.drop(right(y))
+        board.turn()
+        try await board.wait { state.stage?.pulses.isEmpty == false }
+        let pulse = try #require(state.stage?.pulses.first), row = try #require(state.links[5]?.row)
+        #expect(row.group == 1 && pulse.row == row.frame && pulse.row.minX == 260 && pulse.row.size == CGSize(width: 140, height: 80))
+        #expect(pulse.row.minY >= -0.6 && pulse.row.maxY <= 400.6 && pulse.area == CGRect(x: 260, y: 0, width: 140, height: 400))
+        #expect(state.stage?.pulses.count == 1)
+    }
+
+    /// The app puts it at the far end of the other list, where no row is built.
+    @Test func noPulseWhenTheRowInTheOtherListIsNotBuilt() async throws {
+        let board = board()
+        defer { board.close() }
+        board.state.showsPulse = true
+        board.drag(start, right(200))
+        board.state.drop(at: right(200)) { move in
+            board.model.moves.append(move)
+            var parts = board.model.parts
+            parts[1].items.append(parts[0].items.removeFirst())
+            board.model.parts = parts
+        }
+        board.turn()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(board.model.moves.count == 1 && board.order[1].last == 5 && board.state.links[5]?.row?.group != 1)
+        #expect(board.state.stage?.pulses.isEmpty == true)
+    }
+
+    /// The same while its old row is still there: SwiftUI may take that down later. It is told to the state alone.
+    @Test(arguments: [false, true]) func noPulseAroundTheOldRowOfAnItemInAnotherList(isBuilt: Bool) async throws {
+        struct Thing: Identifiable { let id: Int }
+        let state = DragState<Int, Int>(), stage = StageView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        state.stage = stage
+        state.showsPulse = true
+        state.note(order: [0, 1])
+        func note(_ lists: [[Int]]) { for (group, ids) in lists.enumerated() { state.note(GroupItems(ids.map(Thing.init)), for: group) } }
+        func row(_ id: Int, _ group: Int, _ y: CGFloat) -> RowLink<Int, Int> {
+            let link = RowLink<Int, Int>(), x: CGFloat = group == 0 ? 0 : 260
+            if let items = state.groups[group] { link.enter(group, items) }
+            state.appeared(id, link)
+            state.placed(RowFrame(id: id, group: group, frame: CGRect(x: x, y: y, width: 140, height: 40), visible: CGRect(x: x, y: 0, width: 140, height: 400)), link)
+            return link
+        }
+        note([[5, 1], [2]])
+        let links = [row(5, 0, 0), row(1, 0, 40), row(2, 1, 0)]
+        for _ in 0..<2 { state.drag(from: CGPoint(x: 20, y: 20), to: right(4), takesPicture: true) }
+        #expect(state.held == 5 && state.line?.minX == 260)
+        var moves = 0
+        state.drop(at: right(4)) { _ in
+            moves += 1
+            note([[1], [5, 2]])
+            state.follow()
+        }
+        let new = isBuilt ? row(5, 1, 0) : nil
+        func turn() { CFRunLoopRunInMode(.defaultMode, 0, false) }
+        turn()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(moves == 1 && links[0].isLost && (new == nil ? state.links[5] === links[0] : state.links[5] === new))
+        #expect(stage.pulses.map(\.row) == (isBuilt ? [CGRect(x: 260, y: 0, width: 140, height: 40)] : []))
     }
 
     /// The app shows it taller or lower in the other list, as if its text wrapped there: the list moves by the least that shows the row

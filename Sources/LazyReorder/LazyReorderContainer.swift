@@ -12,17 +12,17 @@ extension View {
     ///   - item: the type of the items.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
     public func lazyReorderContainer<Item: Identifiable>(
-        for item: Item.Type, isEnabled: Bool = true, ripple: Bool = true,
+        for item: Item.Type, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(groups: [LazyReorderSingleGroup()], isEnabled: isEnabled, ripple: ripple, move: move, picture: nil))
+        modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(groups: [LazyReorderSingleGroup()], isEnabled: isEnabled, pulse: pulse, move: move, picture: nil))
     }
 
     /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, with a picture of your own.
@@ -30,7 +30,7 @@ extension View {
     ///   - item: the type of the items.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
@@ -38,11 +38,11 @@ extension View {
     ///     id is not in your data any more, and `apply` changes nothing.
     ///   - picture: what follows the pointer in place of a picture of the row.
     public func lazyReorderContainer<Item: Identifiable, Picture: View>(
-        for item: Item.Type, isEnabled: Bool = true, ripple: Bool = true,
+        for item: Item.Type, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         @ViewBuilder picture: @escaping (Item) -> Picture
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Picture>(groups: [LazyReorderSingleGroup()], isEnabled: isEnabled, ripple: ripple, move: move, picture: picture))
+        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Picture>(groups: [LazyReorderSingleGroup()], isEnabled: isEnabled, pulse: pulse, move: move, picture: picture))
     }
 
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, a list with groups.
@@ -80,17 +80,17 @@ extension View {
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
-        for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, ripple: Bool = true,
+        for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, GroupID, EmptyView>(groups: Array(groups), isEnabled: isEnabled, ripple: ripple, move: move, picture: nil))
+        modifier(ReorderContainer<Item, GroupID, EmptyView>(groups: Array(groups), isEnabled: isEnabled, pulse: pulse, move: move, picture: nil))
     }
 
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, with a picture of your own.
@@ -100,7 +100,7 @@ extension View {
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place. Nothing in the list is animated in
     ///     that update, so that the item is in its place at once.
@@ -108,19 +108,19 @@ extension View {
     ///     id is not in your data any more, and `apply` changes nothing.
     ///   - picture: what follows the pointer in place of a picture of the row.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>(
-        for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, ripple: Bool = true,
+        for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         @ViewBuilder picture: @escaping (Item) -> Picture
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, GroupID, Picture>(groups: Array(groups), isEnabled: isEnabled, ripple: ripple, move: move, picture: picture))
+        modifier(ReorderContainer<Item, GroupID, Picture>(groups: Array(groups), isEnabled: isEnabled, pulse: pulse, move: move, picture: picture))
     }
 }
 
-/// Holds the drag, and draws the picture, the line and the ripple above the list.
+/// Holds the drag, and draws the picture, the line and the pulse above the list.
 struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>: ViewModifier where Item.ID: Sendable {
     let groups: [GroupID]
     let isEnabled: Bool
-    let ripple: Bool
+    let pulse: Bool
     let move: (LazyReorderMove<Item.ID, GroupID>) -> Void
     let picture: ((Item) -> Picture)?
     @State private var state: DragState<Item.ID, GroupID>
@@ -134,10 +134,10 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
     private static var shake: CGFloat { 4 }
 
     /// - Parameter state: a test looks into it. An app never sees it.
-    init(groups: [GroupID], isEnabled: Bool = true, ripple: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void, picture: ((Item) -> Picture)?, state: DragState<Item.ID, GroupID> = .init()) {
+    init(groups: [GroupID], isEnabled: Bool = true, pulse: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void, picture: ((Item) -> Picture)?, state: DragState<Item.ID, GroupID> = .init()) {
         self.groups = groups
         self.isEnabled = isEnabled
-        self.ripple = ripple
+        self.pulse = pulse
         self.move = move
         self.picture = picture
         _state = State(initialValue: state)
@@ -158,7 +158,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
             .coordinateSpace(.named(ContainerSpace()))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { state.bounds = CGRect(origin: .zero, size: $0) }
             .overlay { ReorderLayer(state: state, picture: picture) }
-            .onChange(of: ripple && !isMotionReduced, initial: true) { state.showsRipple = $1 }
+            .onChange(of: pulse && !isMotionReduced, initial: true) { state.showsPulse = $1 }
             .onChange(of: isEnabled) { if !$1 { state.cancel() } }
             .onChange(of: isScrollEnabled, initial: true) { state.isScrollEnabled = $1 }
     }

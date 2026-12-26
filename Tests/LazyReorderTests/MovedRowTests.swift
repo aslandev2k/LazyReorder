@@ -125,7 +125,7 @@ extension ShownGroupsTests {
                 Group { if let position { list.scrollPosition(id: Bindable(position).item, anchor: .top) } else { list } }
                     .onChange(of: goal?.item) { if let item = $1 { if hasOwnIDs { reader.scrollTo("own \(item)", anchor: .top) } else { reader.scrollTo(item, anchor: .top) } } }
             }
-            .modifier(ReorderContainer<Note, Int, EmptyView>(groups: board.groups.map(\.id), ripple: false, move: board.apply, picture: nil, state: state))
+            .modifier(ReorderContainer<Note, Int, EmptyView>(groups: board.groups.map(\.id), pulse: false, move: board.apply, picture: nil, state: state))
         }
 
         @ViewBuilder private func rows(_ group: Notes) -> some View {

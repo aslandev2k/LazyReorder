@@ -17,7 +17,7 @@ extension CheckRun {
 
     static func model(items: Int = 60) -> DemoModel {
         let lists = DemoLists(long: DemoGroup.sample(items: items, groups: 1, heights: .same), short: [])
-        let model = DemoModel(lists: lists, way: .library, markedItem: marked, look: DemoLook(hasSecondList: false, hasRipple: false))
+        let model = DemoModel(lists: lists, way: .library, markedItem: marked, look: DemoLook(hasSecondList: false, hasPulse: false))
         model.showsScrollers = false
         return model
     }

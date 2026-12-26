@@ -438,7 +438,7 @@ struct LayerPictureTests {
                 }
             }
         }
-        .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0], ripple: false, move: { _ in }, picture: nil, state: state)))
+        .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0], pulse: false, move: { _ in }, picture: nil, state: state)))
         host.sizingOptions = []
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 340, height: 440), styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -538,50 +538,402 @@ struct LayerPictureTests {
         list.drop(.zero)
     }
 
-    // MARK: The ripple
+    // MARK: The pulse
 
-    private func ripples(_ list: ShownList) -> Int { list.state.stage?.ripples ?? -1 }
+    private func pulses(_ list: ShownList) -> Int { list.state.stage?.pulses.count ?? -1 }
 
-    @Test func theRippleStartsAFrameAfterTheDrop() async throws {
-        let list = ShownList(.long(), ripple: true)
+    @Test func thePulseStartsAFrameAfterTheDrop() async throws {
+        let list = ShownList(.long(), pulse: true)
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 80))
         list.drop(CGPoint(x: 40, y: 80))
-        #expect(ripples(list) == 0 && list.model.moves.count == 1, "the new order does not wait for it")
+        #expect(pulses(list) == 0 && list.model.moves.count == 1, "the new order does not wait for it")
         // The next drag can start with the next event.
         list.turn()
         list.drag(CGPoint(x: 40, y: 90), CGPoint(x: 40, y: 95))
         #expect(list.state.held == 5)
         // It waits twice for the main thread, which other tests may keep busy.
-        for _ in 0..<200 where ripples(list) == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(ripples(list) == 1)
+        for _ in 0..<200 where pulses(list) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(pulses(list) == 1)
         list.drop(.zero)
     }
 
-    @Test func theRippleTakesNoClickAndIsOverInTime() throws {
-        #expect(StageView.rippleTime <= 0.68)
+    /// The pulse as it was just started. Looked at before it is drawn: a window that is not shown throws its
+    /// animations away.
+    private func look(at row: CGRect, in area: CGRect? = CGRect(x: 0, y: 20, width: 300, height: 300), since release: CFTimeInterval = CACurrentMediaTime(),
+                      _ check: (_ stage: StageView, _ clip: CALayer, _ band: CALayer, _ pulse: CAAnimationGroup) throws -> Void) throws {
         let list = ShownList(.long())
         defer { list.close() }
         let stage = try #require(list.state.stage)
-        // Looked at before it is drawn: a window that is not shown throws its animations away.
         CATransaction.begin()
         defer { CATransaction.commit() }
-        stage.ripple(at: CGPoint(x: 40, y: 80), in: CGRect(origin: .zero, size: ShownList.size))
-        #expect(stage.hitTest(CGPoint(x: 40, y: 80)) == nil)
-        let water = try #require(stage.layer?.sublayers?.first)
-        #expect(water.masksToBounds && water.frame == CGRect(origin: .zero, size: ShownList.size))
-        #expect(water.sublayers?.count == 3)
-        for ring in water.sublayers ?? [] {
-            let ripple = try #require(ring.animation(forKey: "ripple"))
-            #expect(ripple.beginTime + ripple.duration - water.convertTime(CACurrentMediaTime(), from: nil) < 0.7)
-            #expect(ring.position == CGPoint(x: 40, y: 80))
-            // Nothing is left of it when the animation is gone.
-            #expect(ring.opacity == 0)
+        stage.pulse(around: row, in: area, since: release)
+        let clip = try #require(stage.layer?.sublayers?.first), band = try #require(clip.sublayers?.first)
+        #expect(stage.layer?.sublayers?.count == 1 && clip.sublayers?.count == 1 && band.sublayers == nil, "one band and nothing else")
+        try check(stage, clip, band, try #require(band.animation(forKey: "pulse") as? CAAnimationGroup))
+    }
+
+    /// What a value of the band is at first and at the end.
+    private func ends<Value>(_ key: String, of pulse: CAAnimationGroup, as type: Value.Type = CGFloat.self) throws -> (first: Value, last: Value) {
+        let one = try #require(pulse.animations?.lazy.compactMap { $0 as? CABasicAnimation }.first { $0.keyPath == key }, "\(key)")
+        // Each for as long as the group, and as fast.
+        #expect(one.beginTime == 0 && (one.duration == 0 || one.duration == pulse.duration) && one.timingFunction == nil)
+        return (try #require(one.fromValue as? Value), try #require(one.toValue as? Value))
+    }
+
+    @Test func thePulseTakesNoClickAndLeavesNothing() throws {
+        try look(at: CGRect(x: 10, y: 76, width: 280, height: 40)) { stage, _, band, pulse in
+            #expect(stage.hitTest(CGPoint(x: 40, y: 80)) == nil && stage.hitTest(CGPoint(x: 40, y: 70)) == nil)
+            // Not seen by itself when the animation is gone.
+            #expect(band.opacity == 0 && pulse.isRemovedOnCompletion && pulse.fillMode == .removed)
         }
     }
 
-    /// Something green in the stage stands for a ripple that still runs.
-    @Test func theRippleIsNotInTheNextPicture() throws {
+    /// A band outside of the row's border, 2 points wide and in the end 12, that fades away.
+    @Test(arguments: [CGRect(x: 10, y: 76, width: 280, height: 40), CGRect(x: 0, y: -100, width: 300, height: 900), CGRect(x: 40, y: 80, width: 100, height: 4)])
+    func thePulseGrowsFromTheBorderOfTheRow(row: CGRect) throws {
+        try look(at: row) { stage, clip, band, pulse in
+            /// Where the band's outer edge is in the container with these bounds.
+            @MainActor func place(_ bounds: CGRect) -> CGRect {
+                band.bounds = bounds
+                return stage.convertFromLayer(clip.convert(band.convert(band.bounds, to: clip), to: stage.layer))
+            }
+            let bounds = try ends("bounds", of: pulse, as: CGRect.self), width = try ends("borderWidth", of: pulse), corner = try ends("cornerRadius", of: pulse), opacity = try ends("opacity", of: pulse, as: Double.self)
+            #expect(place(bounds.first) == row.insetBy(dx: -2, dy: -2) && place(bounds.last) == row.insetBy(dx: -12, dy: -12))
+            #expect(width == (2, 12) && opacity == (0.75, 0))
+            // 6 at the row, as far as there is room for it.
+            let own = min(6, row.height / 2)
+            #expect(corner == (own + 2, own + 12))
+            // Its inner edge is the row's border at every moment: all of it grows by the same, and as fast.
+            for part in stride(from: 0.0, through: 1, by: 0.1) {
+                func now(_ ends: (first: CGFloat, last: CGFloat)) -> CGFloat { ends.first + (ends.last - ends.first) * part }
+                let outer = CGRect(x: 0, y: 0, width: now((bounds.first.width, bounds.last.width)), height: now((bounds.first.height, bounds.last.height)))
+                let inner = place(outer).insetBy(dx: now(width), dy: now(width))
+                #expect(abs(inner.minX - row.minX) < 0.001 && abs(inner.minY - row.minY) < 0.001 && abs(inner.maxX - row.maxX) < 0.001 && abs(inner.maxY - row.maxY) < 0.001, "\(part): \(inner)")
+                #expect(abs(now(corner) - now(width) - own) < 0.001)
+            }
+        }
+    }
+
+    /// Drawn: at no moment is anything of it over the row, but for the row's four corners: the band's are round.
+    @Test(arguments: [0.0, 0.3, 0.9]) func onlyTheRoundCornersOfThePulseTouchTheRow(part: CGFloat) throws {
+        let row = CGRect(x: 30, y: 80, width: 240, height: 40)
+        try look(at: row, in: CGRect(x: 0, y: 0, width: 300, height: 300)) { _, clip, band, pulse in
+            let bounds = try ends("bounds", of: pulse, as: CGRect.self), width = try ends("borderWidth", of: pulse), corner = try ends("cornerRadius", of: pulse)
+            band.bounds.size = CGSize(width: bounds.first.width + (bounds.last.width - bounds.first.width) * part, height: bounds.first.height + (bounds.last.height - bounds.first.height) * part)
+            band.borderWidth = width.first + (width.last - width.first) * part
+            band.cornerRadius = corner.first + (corner.last - corner.first) * part
+            band.opacity = 1
+            // The container's points, with 12 more on the left.
+            let drawn = try #require(CGContext(data: nil, width: 324, height: 300, bitsPerComponent: 8, bytesPerRow: 324 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            clip.render(in: drawn)
+            let pixels = try #require(drawn.data).bindMemory(to: UInt8.self, capacity: 324 * 300 * 4)
+            /// From the top or from the bottom, it is as high above the row as below it.
+            func isPainted(_ x: Int, _ y: Int) -> Bool { pixels[(y * 324 + x + 12) * 4 + 3] > 0 }
+            var over = 0, corners = 0, around = 0
+            let isFlipped = !isPainted(150, 79)
+            for y in 0..<300 { for x in 0..<300 where isPainted(x, isFlipped ? 299 - y : y) {
+                if !row.contains(CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5)) { around += 1 }
+                else if min(x - 30, 269 - x) < 6, min(y - 80, 119 - y) < 6 { corners += 1 } else { over += 1 }
+            } }
+            #expect(over == 0 && corners <= 4 * 14 && around >= 2 * 2 * (240 + 40) - 16, "over the row \(over), at its corners \(corners), around it \(around)")
+        }
+    }
+
+    /// Beside a row as wide as the list there is room for it only past the list. Above and below the list cuts it off.
+    @Test func thePulseIsCutOffAtTheTopAndBottomOfTheList() throws {
+        try look(at: CGRect(x: 0, y: 300, width: 300, height: 40)) { stage, clip, _, _ in
+            #expect(clip.masksToBounds && stage.convertFromLayer(clip.frame) == CGRect(x: -12, y: 20, width: 324, height: 300))
+        }
+        // A list that does not scroll: all of the container.
+        try look(at: CGRect(x: 0, y: 300, width: 300, height: 40), in: nil) { _, clip, _, _ in
+            #expect(clip.frame == CGRect(x: -12, y: 0, width: 324, height: 400))
+        }
+    }
+
+    /// It is started some time after the release: seen from the border on, but over in time also when that was late.
+    @Test(arguments: [0.0, 0.03, 0.14, 0.3]) func thePulseBeginsWhenItIsStarted(late: Double) throws {
+        #expect(StageView.pulseTime == 0.55 && StageView.pulseLimit == 0.7)
+        let before = CACurrentMediaTime(), release = before - late
+        try look(at: CGRect(x: 0, y: 76, width: 300, height: 40), since: release) { _, clip, _, pulse in
+            let begin = clip.convertTime(pulse.beginTime, to: nil), after = CACurrentMediaTime()
+            #expect(pulse.duration == 0.55 && pulse.timingFunction == CAMediaTimingFunction(name: .easeOut))
+            #expect(begin + pulse.duration <= release + 0.7 + 0.0001)
+            let latest = release + 0.15
+            #expect(begin >= min(before, latest) - 0.0001 && begin <= min(after, latest) + 0.0001, "\(begin - release) s after the release")
+        }
+    }
+
+    /// As the lists have it, light or dark, at the time of the drop.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func thePulseIsInTheAccentColorOfItsView(name: NSAppearance.Name) throws {
+        let appearance = try #require(NSAppearance(named: name)), list = ShownList(.long())
+        defer { list.close() }
+        let stage = try #require(list.state.stage)
+        var asked: NSAppearance.Name?, wanted: CGColor?
+        let color = NSColor(name: nil) { asked = $0.name; return .controlAccentColor }
+        appearance.performAsCurrentDrawingAppearance { wanted = NSColor.controlAccentColor.cgColor }
+        stage.appearance = appearance
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        #expect(stage.color(color) == wanted && asked == name)
+        stage.pulse(around: CGRect(x: 0, y: 76, width: 300, height: 40), in: nil)
+        #expect(stage.layer?.sublayers?.first?.sublayers?.first?.borderColor == wanted)
+    }
+
+    /// The time counts from the release, whatever the app does in its move.
+    @Test func aSlowMoveDoesNotMakeThePulseEndLater() async throws {
+        let model = Model.long()
+        var moved = 0.0
+        model.onMove = { model, move in
+            moved = CACurrentMediaTime()
+            Thread.sleep(forTimeInterval: 0.05)
+            move.apply(to: &model.parts, items: \.items)
+        }
+        let list = ShownList(model, pulse: true)
+        defer { list.close() }
+        list.drag(five, CGPoint(x: 40, y: 80))
+        let before = CACurrentMediaTime()
+        list.drop(CGPoint(x: 40, y: 80))
+        #expect(CACurrentMediaTime() - moved >= 0.05)
+        let pulse = try #require(try await startedPulse(list))
+        #expect(pulse.release >= before && pulse.release <= moved, "\(pulse.release - before) s after it")
+    }
+
+    /// Lets the main thread draw as after a drop, until the pulse was started.
+    private func startedPulse(_ list: ShownList) async throws -> (row: CGRect, area: CGRect, release: CFTimeInterval)? {
+        list.turn()
+        for _ in 0..<200 where pulses(list) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(pulses(list) == 1)
+        return list.state.stage?.pulses.first
+    }
+
+    /// Held at its left or right end, high or low in the row: the pulse is always around the row in its new place.
+    @Test(arguments: [CGPoint(x: 3, y: 238), CGPoint(x: 150, y: 256), CGPoint(x: 297, y: 274)]) func thePulseIsAroundTheRowWhereverItWasHeld(start: CGPoint) async throws {
+        for (y, top) in [(80.0, 76.0), (110, 116)] {
+            let list = ShownList(.long(), pulse: true)
+            defer { list.close() }
+            list.drag(start, CGPoint(x: start.x, y: y))
+            list.drop(CGPoint(x: start.x, y: y))
+            let pulse = try #require(try await startedPulse(list))
+            #expect(pulse.row == CGRect(x: 0, y: top, width: 300, height: 40) && pulse.area == CGRect(origin: .zero, size: ShownList.size))
+        }
+    }
+
+    /// The app shows the item taller from the drop on.
+    @Test func thePulseIsAroundTheRowAsHighAsItIsNow() async throws {
+        let model = Model.long()
+        model.onMove = { model, move in
+            var parts = model.parts
+            move.apply(to: &parts, items: \.items)
+            for item in parts[0].items.indices where parts[0].items[item].id == 5 { parts[0].items[item].height = 120 }
+            model.parts = parts
+        }
+        let list = ShownList(model, pulse: true)
+        defer { list.close() }
+        list.drag(five, CGPoint(x: 40, y: 80))
+        list.drop(CGPoint(x: 40, y: 80))
+        #expect(try await startedPulse(list)?.row == CGRect(x: 0, y: 76, width: 300, height: 120))
+    }
+
+    /// The list goes back a little for a drop at its lower edge, and the pulse is where the row stands after that.
+    @Test func thePulseOfADropAtAnEdgeIsWhereTheRowIsSeen() async throws {
+        var back = 0
+        for frames in stride(from: 100, through: 150, by: 10) {
+            let list = ShownList(Model([Part(id: 0, items: (0..<60).map { Item(id: $0) })]), pulse: true)
+            defer { list.close() }
+            let low = CGPoint(x: 40, y: 397)
+            func place() -> CGFloat { list.scroller?.contentView.bounds.minY ?? -1 }
+            list.drag(five, low)
+            let edges = try #require(list.state.stage).edges
+            for _ in 0..<frames where edges.isRunning { edges.step(seconds: 1 / 120); list.turn() }
+            #expect(list.state.links[5] == nil && place() > 280)
+            list.drag(five, low)
+            list.drop(low)
+            // As SwiftUI has it, before the list goes back.
+            list.view.layoutSubtreeIfNeeded()
+            let before = place()
+            let pulse = try #require(try await startedPulse(list)), seen = try #require(list.rows(.red))
+            if place() > before + 1 { back += 1 }
+            #expect(pulse.row.height == 40 && pulse.row == list.state.links[5]?.row?.frame)
+            // Of a place that is cut in two by the edge only a part is seen. The pulse is around all of it.
+            #expect(abs(pulse.row.minY - CGFloat(seen.lowerBound)) <= 1 && abs(min(pulse.row.maxY, 400) - CGFloat(seen.upperBound + 1)) <= 1, "\(pulse.row), drawn at \(seen)")
+        }
+        #expect(back > 0, "the list went back for some of them")
+    }
+
+    @Test func noPulseWhenTheAppDeletesTheItem() async throws {
+        let model = Model.long()
+        model.onMove = { model, _ in model.parts[0].items.remove(at: 5) }
+        let list = ShownList(model, pulse: true)
+        defer { list.close() }
+        list.drag(five, CGPoint(x: 40, y: 80))
+        list.drop(CGPoint(x: 40, y: 80))
+        list.turn()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(pulses(list) == 0 && list.model.moves.count == 1 && !list.model.parts[0].items.contains { $0.id == 5 })
+    }
+
+    /// Sooner than the first one is over, or even than it has started.
+    @Test(arguments: [false, true]) func twoDropsShowTwoPulses(isAtOnce: Bool) async throws {
+        let list = ShownList(.long(), pulse: true)
+        defer { list.close() }
+        // 5 before 1, then 8 before 6.
+        list.drag(five, CGPoint(x: 40, y: 80))
+        list.drop(CGPoint(x: 40, y: 80))
+        if isAtOnce { list.turn() } else { _ = try await startedPulse(list) }
+        #expect(pulses(list) == (isAtOnce ? 0 : 1))
+        let from = try #require(list.state.links[8]?.row?.frame), to = try #require(list.state.links[6]?.row?.frame)
+        list.drag(CGPoint(x: 40, y: from.midY), CGPoint(x: 40, y: to.minY + 4))
+        list.drop(CGPoint(x: 40, y: to.minY + 4))
+        list.turn()
+        for _ in 0..<200 where pulses(list) < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        // In any order: both may be due by the time the main thread is free.
+        let rows = (list.state.stage?.pulses.map(\.row) ?? []).sorted { $0.minY < $1.minY }
+        #expect(rows == [CGRect(x: 0, y: 76, width: 300, height: 40), to], "\(rows)")
+        #expect(list.state.links[5]?.row?.frame == rows.first && list.state.links[8]?.row?.frame == rows.last)
+        // The second one takes nothing of the first away.
+        let stage = try #require(list.state.stage)
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        let before = stage.layer?.sublayers?.count ?? 0
+        for row in rows { stage.pulse(around: row, in: nil) }
+        #expect((stage.layer?.sublayers?.count ?? 0) == before + 2)
+    }
+
+    /// A pulse around each of these items that runs until the end of `act`: held back from the window server, which
+    /// throws away the animations of a window that is not shown.
+    private func whilePulsing(_ items: [Int], in list: ShownList, _ act: () throws -> Void) throws {
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        for item in items { list.state.pulse(around: item, since: CACurrentMediaTime()) }
+        #expect(list.state.pulses.count == items.count && layers(list) == items.count)
+        try act()
+    }
+
+    private func layers(_ list: ShownList) -> Int { list.state.stage?.layer?.sublayers?.count ?? 0 }
+
+    /// Where the middle of an item's pulse is in the container, and the part of it that it is cut off at.
+    private func pulse(of item: Int, in list: ShownList) throws -> (middle: CGPoint, clip: CGRect) {
+        let stage = try #require(list.state.stage), clip = try #require(list.state.pulses[item]?.band.clipLayer), band = try #require(clip.sublayers?.first)
+        #expect(band.animation(forKey: "pulse") != nil)
+        return (stage.convertFromLayer(CGRect(origin: clip.convert(band.position, to: stage.layer), size: .zero)).origin, stage.convertFromLayer(clip.frame))
+    }
+
+    private func isAroundItsRow(_ item: Int, in list: ShownList) throws -> Bool {
+        let row = try #require(list.state.links[item]?.row?.frame), pulse = try pulse(of: item, in: list)
+        return abs(pulse.middle.x - row.midX) < 0.01 && abs(pulse.middle.y - row.midY) < 0.01 && pulse.clip == CGRect(x: -12, y: 0, width: 324, height: 400)
+    }
+
+    /// Each goes with its own row, and the list's part of the window stays what cuts them off.
+    @Test func pulsesGoWithTheirRowsWhenTheListScrolls() throws {
+        let list = ShownList(.long())
+        defer { list.close() }
+        try whilePulsing([5, 7], in: list) { () throws -> Void in
+            for y in [15, 30, 4] as [CGFloat] {
+                list.scroll(to: y)
+                for item in [5, 7] {
+                    #expect(list.state.links[item]?.row?.frame.minY == 36 + 40 * CGFloat(item) - y)
+                    #expect(try isAroundItsRow(item, in: list), "\(item) at \(y)")
+                }
+            }
+            #expect(layers(list) == 2)
+            // Out of sight.
+            list.scroll(to: 4000)
+            #expect(list.state.pulses.isEmpty && layers(list) == 0)
+        }
+    }
+
+    /// From below the item to above it, so that it goes down by a row, also when that one was right below it.
+    @Test(arguments: [6, 8]) func thePulseGoesWithItsRowWhenAnotherItemIsDroppedAbove(other: Int) throws {
+        let list = ShownList(.long())
+        defer { list.close() }
+        try whilePulsing([5], in: list) { () throws -> Void in
+            list.drag(CGPoint(x: 40, y: 56 + 40 * CGFloat(other)), CGPoint(x: 40, y: 80))
+            list.drop(CGPoint(x: 40, y: 80))
+            list.settle(2)
+            #expect(list.model.moves == [.init(item: other, group: 0, before: 1)] && list.state.links[5]?.row?.frame.minY == 276)
+            #expect(try isAroundItsRow(5, in: list) && layers(list) == 1)
+        }
+    }
+
+    /// A row above that gets higher moves the item. The item's own height is another matter.
+    @Test func thePulseEndsWhenItsRowGetsAnotherHeight() throws {
+        let list = ShownList(.long())
+        defer { list.close() }
+        try whilePulsing([5], in: list) { () throws -> Void in
+            list.model.parts[0].items[2].height = 70
+            list.settle(2)
+            #expect(try list.state.links[5]?.row?.frame.minY == 266 && isAroundItsRow(5, in: list))
+            list.model.parts[0].items[5].height = 80
+            list.settle(2)
+            #expect(list.state.links[5]?.row?.frame.height == 80 && list.state.pulses.isEmpty && layers(list) == 0)
+        }
+    }
+
+    @Test func thePulseEndsWhenItsItemIsDeletedOrInAnotherGroup() throws {
+        for isDeleted in [true, false] {
+            let list = ShownList(Model([Part(id: 0, items: (0..<6).map { Item(id: $0) }), Part(id: 1, items: [Item(id: 6)])]))
+            defer { list.close() }
+            try whilePulsing([5, 3], in: list) {
+                let item = list.model.parts[0].items.remove(at: 5)
+                if !isDeleted { list.model.parts[1].items.append(item) }
+                list.settle(4)
+                #expect(Set(list.state.pulses.keys) == [3] && layers(list) == 1, "deleted: \(isDeleted)")
+            }
+        }
+    }
+
+    /// Dropped again it is in another place, and only that one is shown.
+    @Test func theItemsNextDropEndsItsPulse() throws {
+        let list = ShownList(.long(), pulse: true)
+        defer { list.close() }
+        try whilePulsing([5], in: list) { () throws -> Void in
+            let first = list.state.pulses[5]?.band
+            list.drag(five, CGPoint(x: 40, y: 80))
+            #expect(first?.clipLayer.superlayer != nil, "not yet: it may stay")
+            list.drop(CGPoint(x: 40, y: 80))
+            #expect(first?.clipLayer.superlayer == nil && list.state.pulses.isEmpty)
+        }
+    }
+
+    /// Nothing is kept of it, whether it ran to its end or its window threw it away.
+    @Test func nothingIsKeptOfAPulseThatIsOver() async throws {
+        let list = ShownList(.long())
+        defer { list.close() }
+        try whilePulsing([5, 7], in: list) {}
+        for _ in 0..<400 where !list.state.pulses.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(list.state.pulses.isEmpty && layers(list) == 0)
+    }
+
+    @Test func thePulseInAnEmptyGroupIsAroundTheRow() async throws {
+        let list = ShownList(Model([Part(id: 0, items: [Item(id: 5), Item(id: 1)]), Part(id: 1, items: []), Part(id: 2, items: [Item(id: 2)])]), pulse: true)
+        defer { list.close() }
+        // The headings are 36 high, the empty space from 152 on 32: the row is not as high as that was.
+        list.drag(CGPoint(x: 40, y: 50), CGPoint(x: 40, y: 170))
+        #expect(list.state.area?.minY == 152 && list.state.area?.height == 32)
+        list.drop(CGPoint(x: 40, y: 170))
+        let pulse = try #require(try await startedPulse(list))
+        #expect(list.model.parts[1].items.map(\.id) == [5] && pulse.row == CGRect(x: 0, y: 112, width: 300, height: 40))
+    }
+
+    /// The app sorts its list by itself, and the item goes far out of sight.
+    @Test func noPulseAroundARowThatIsNotSeen() async throws {
+        let model = Model.long()
+        model.onMove = { model, _ in
+            let item = model.parts[0].items.remove(at: 5)
+            model.parts[0].items.append(item)
+        }
+        let list = ShownList(model, pulse: true)
+        defer { list.close() }
+        list.drag(five, CGPoint(x: 40, y: 80))
+        list.drop(CGPoint(x: 40, y: 80))
+        list.turn()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(pulses(list) == 0 && list.model.moves.count == 1 && list.model.parts[0].items.last?.id == 5)
+    }
+
+    /// Something green in the stage stands for a pulse that still runs.
+    @Test func thePulseIsNotInTheNextPicture() throws {
         let list = ShownList(.long())
         defer { list.close() }
         let stage = try #require(list.state.stage), green = CALayer()
@@ -597,22 +949,24 @@ struct LayerPictureTests {
         list.drop(.zero)
     }
 
-    @Test(arguments: [(false, false), (true, true)]) func noRippleWhenTurnedOffOrWithReduceMotion(isOn: Bool, isMotionReduced: Bool) async throws {
-        let list = ShownList(.long(), ripple: isOn, isMotionReduced: isMotionReduced)
+    @Test(arguments: [(false, false), (true, true)]) func noPulseWhenTurnedOffOrWithReduceMotion(isOn: Bool, isMotionReduced: Bool) async throws {
+        let list = ShownList(.long(), pulse: isOn, isMotionReduced: isMotionReduced)
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 80))
         list.drop(CGPoint(x: 40, y: 80))
+        list.turn()
         try await list.rest()
-        #expect(ripples(list) == 0 && list.model.moves.count == 1)
+        #expect(pulses(list) == 0 && list.model.moves.count == 1)
     }
 
-    @Test func noRippleWithoutAMove() async throws {
-        let list = ShownList(.long(), ripple: true)
+    @Test func noPulseWithoutAMove() async throws {
+        let list = ShownList(.long(), pulse: true)
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 245))
         list.drop(CGPoint(x: 40, y: 245))
+        list.turn()
         try await list.rest()
-        #expect(ripples(list) == 0 && list.model.moves.isEmpty)
+        #expect(pulses(list) == 0 && list.model.moves.isEmpty)
     }
 
     // MARK: Mouse events

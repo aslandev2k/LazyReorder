@@ -20,7 +20,7 @@ extension CheckRun {
     private func show(_ id: String, marked: Int, rows: DemoLook.Rows? = nil) async throws -> CheckList {
         guard let demoCase = DemoCase.all.first(where: { $0.id == id }) else { throw RunFailure("there is no case \(id)") }
         var look = demoCase.look
-        look.hasRipple = false
+        look.hasPulse = false
         look.rows = rows ?? look.rows
         let list = try await show(demoCase.lists, marked: marked, look: look)
         try await RunApp.wait("item \(marked) is seen", limit: 3) { list.read()?.marked == [Self.row(marked)] }

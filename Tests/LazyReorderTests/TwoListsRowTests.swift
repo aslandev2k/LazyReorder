@@ -66,7 +66,7 @@ extension ShownBoardTests {
                     HStack(spacing: 20) { ScrollView { LazyVStack(spacing: 0) { a } }.frame(width: 240); ScrollView { LazyVStack(spacing: 0) { b } } }
                 }
             }
-            .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0, 1], ripple: false, move: { _ in }, picture: nil, state: state))
+            .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0, 1], pulse: false, move: { _ in }, picture: nil, state: state))
         }
 
         private static func row(_ item: Item, _ notes: Notes) -> NoteRow {
@@ -335,7 +335,7 @@ extension ShownBoardTests {
                     }
                 }
             }
-            .modifier(ReorderContainer<Item, Int, EmptyView>(groups: model.parts.map(\.id), ripple: false, move: { _ in }, picture: nil, state: state))
+            .modifier(ReorderContainer<Item, Int, EmptyView>(groups: model.parts.map(\.id), pulse: false, move: { _ in }, picture: nil, state: state))
         }
 
         private func rows(_ part: Part) -> some View {

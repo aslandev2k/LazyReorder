@@ -16,13 +16,14 @@ final class MeasureRun {
     /// Points between where the item is let go and its place there: enough to see it go to its place,
     /// and far from the edges of the gap.
     private let offset: CGFloat = 6
-    /// Where the library's drag is pressed, from the left: the ripple then leaves the right half of the list free.
-    private let nearEdge: CGFloat = 40
-    /// How far the library's ripple gets, and some points more.
-    private let rippleReach: CGFloat = 170
+    /// Where a drag is pressed, from the left.
+    private var pressX: CGFloat { isLibrary ? 40 : size.width / 4 }
 
     private var isLibrary: Bool { options.way == .library }
-    private var pressX: CGFloat { isLibrary ? nearEdge : size.width / 4 }
+
+    /// The drops are done once for each of these: whether they show the pulse. The library's are done once more
+    /// without it, to see whether anything but the pulse still moves, see `Metric.isTold`.
+    nonisolated static func series(of way: DragWay) -> [Bool] { way == .library ? [true, false] : [false] }
 
     init(_ options: Options.Measure) { self.options = options }
 
@@ -37,7 +38,7 @@ final class MeasureRun {
 
     func recorder(for model: DemoModel) -> Recorder {
         Recorder(
-            model: model, ripple: isLibrary ? Int(nearEdge + rippleReach) : 0, hasBeat: true,
+            model: model, hasBeat: true,
             part: .needed(for: options.way), hasWholeEye: options.wholeScreen
         )
     }
@@ -97,22 +98,34 @@ final class MeasureRun {
 
         var records: [DropRecord] = []
         var late: [LateChanges] = []
-        while DropSummary.needsAnother(after: records, wanted: options.drops, spare: Self.spareDrops) {
-            let record = try await drop(records.count + 1, model: model, recorder: recorder, hand: hand)
-            print(record.line)
-            records.append(record)
-            if let changes = try await recorder.lateChanges() {
-                changes.lines.forEach { print("    \($0)") }
-                late.append(changes)
+        var quick: Int?
+        for hasPulse in Self.series(of: options.way) {
+            if isLibrary {
+                print("drops \(hasPulse ? "with the pulse" : "with the pulse turned off"):")
+                model.look.hasPulse = hasPulse
+                // The lists are evaluated for it: that must be over before the next press.
+                try await recorder.stillness(0.35)
             }
+            var series: [DropRecord] = []
+            while DropSummary.needsAnother(after: series, wanted: options.drops, spare: Self.spareDrops) {
+                let record = try await drop(records.count + 1, model: model, recorder: recorder, hand: hand)
+                print(record.line)
+                series.append(record)
+                records.append(record)
+                if let changes = try await recorder.lateChanges() {
+                    changes.lines.forEach { print("    \($0)") }
+                    late.append(changes)
+                }
+            }
+            if hasPulse { quick = try await quickDrags(model: model, recorder: recorder, hand: hand) }
         }
-        let quick = isLibrary ? try await quickDrags(model: model, recorder: recorder, hand: hand) : nil
         if isLibrary, half < options.drops, options.drops > 1 { plain += try await plainMoves(half + 1...options.drops, model: model, recorder: recorder).work }
         await recorder.stop()
 
         let summary = DropSummary(records, conditions: RunConditions(
             way: options.way.rawValue, items: model.lists.itemCount, heights: options.heights.rawValue, mouse: options.mouse.rawValue,
-            isRelease: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond, hasBeat: hasBeat,
+            isRelease: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond,
+            isMotionReduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, hasBeat: hasBeat,
             hasWholeScreen: options.wholeScreen
         ), plainMoves: plain)
         print("\n\(summary.text)")
@@ -133,7 +146,7 @@ final class MeasureRun {
         let plainMoves: [Double]
         /// The most work in one turn when the library was put back before the first drop, in milliseconds.
         let backWork: Double?
-        /// One for each drop, in their order. Empty when the whole screen was not recorded.
+        /// One for each drop without a pulse, in their order. Empty when the whole screen was not recorded.
         let lateChanges: [LateChanges]
         let drops: [DropRecord]
     }
@@ -184,7 +197,7 @@ final class MeasureRun {
 
     private static let quickTries = 5
 
-    /// Drops, presses again while the ripple still runs, and drops once more.
+    /// Drops, presses again while the pulse still runs, and drops once more.
     /// - Returns: how often both landed.
     private func quickDrags(model: DemoModel, recorder: Recorder, hand: MouseHand) async throws -> Int {
         var landed = 0

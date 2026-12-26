@@ -41,7 +41,7 @@ private struct ColumnsView: View {
             }
         }
         .modifier(ReorderContainer<Item, Int, EmptyView>(
-            groups: columns.parts.map(\.id), isEnabled: columns.isEnabled, ripple: false,
+            groups: columns.parts.map(\.id), isEnabled: columns.isEnabled, pulse: false,
             move: { columns.moves.append($0); $0.apply(to: &columns.parts, items: \.items) }, picture: nil, state: state
         ))
         .frame(maxWidth: .infinity, alignment: .leading)

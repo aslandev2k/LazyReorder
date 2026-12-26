@@ -55,7 +55,7 @@ struct DemoCasesTests {
     @Test func everyCaseOfTheIssueIsThere() {
         let byIssue = Dictionary(grouping: DemoCase.all, by: \.issue).mapValues { $0.map(\.id) }
         #expect(byIssue == [
-            2: ["long-and-short", "ten-thousand", "heights", "single", "own-picture", "no-ripple", "height-changes", "item-deleted", "new-neighbor"],
+            2: ["long-and-short", "ten-thousand", "heights", "single", "own-picture", "no-pulse", "height-changes", "item-deleted", "new-neighbor"],
             3: ["edges"], 4: ["escape", "outside", "own-place"], 5: ["controls"],
             6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
             8: ["locked", "handle", "dragging-off"],
@@ -98,9 +98,9 @@ struct DemoCasesTests {
         }
         // To compare with, where the system can do it.
         #expect(DemoCase.first.ways(possible: all) == all && DemoCase.first.state(possible: all).contains("compare"))
-        let own = try demoCase("own-picture"), quiet = try demoCase("no-ripple")
+        let own = try demoCase("own-picture"), quiet = try demoCase("no-pulse")
         #expect(own.ways(possible: all) == [.none, .library] && own.state(possible: all) == "Dragged by the library.")
-        #expect(own.look.hasOwnPicture && own.look.hasRipple && !quiet.look.hasRipple && !quiet.look.hasOwnPicture)
+        #expect(own.look.hasOwnPicture && own.look.hasPulse && !quiet.look.hasPulse && !quiet.look.hasOwnPicture)
         #expect(try demoCase("dragging-off").state(possible: all).contains("turned off"))
         // Before macOS 27 too.
         #expect(DemoCase.first.way(possible: [.none, .library]) == .library)

@@ -26,7 +26,7 @@ import SwiftUI
     /// How many updates there had been when it was made ready, if it is not in view yet.
     @ObservationIgnored fileprivate var readyAt: Int?
     /// Its item was in no group that was looked through. It may be in one that is told of later.
-    @ObservationIgnored fileprivate var isLost = false
+    @ObservationIgnored fileprivate(set) var isLost = false
 
     func enter(_ group: GroupID, _ items: GroupLink<ItemID>) {
         self.items = items
@@ -112,8 +112,10 @@ struct HeldPicture {
     @ObservationIgnored weak var stage: StageView? {
         didSet { stage?.edges.sizeChanged = { [weak self] in self?.lookSoon(isResized: true) } }
     }
-    /// Whether a drop that moves an item shows the ripple.
-    @ObservationIgnored var showsRipple = false
+    /// Whether a drop that moves an item shows the pulse.
+    @ObservationIgnored var showsPulse = false
+    /// The pulses that run now, each with its item's row and where that stood when it was last told. Empty nearly always.
+    @ObservationIgnored private(set) var pulses: [ItemID: (band: StageView.Pulse, link: Link, row: RowFrame<ItemID, GroupID>)] = [:]
     /// Whether the app lets the lists of the container scroll.
     @ObservationIgnored var isScrollEnabled = true { didSet { listChanged() } }
     /// Whether the update of a drop is still to be drawn.
@@ -260,6 +262,7 @@ struct HeldPicture {
             #endif
         }
         if hasLeft { findPlace() }
+        for id in pulses.keys { followPulse(of: id) }
     }
 
     /// Whether a group is seen in another part of the container than a row: SwiftUI takes no row from list to list.
@@ -338,12 +341,14 @@ struct HeldPicture {
         // Made ready before it is in view: what is told of the groups until it appears it misses.
         if link.readyAt == nil, links[row.id] !== link { link.readyAt = updates }
         if !changed.isEmpty { follow() }
+        if !pulses.isEmpty { followPulse(of: row.id) }
         listChanged()
     }
 
     func disappeared(_ id: ItemID, _ link: Link) {
         // An item that went to another group may have its new row before the old one is gone.
         if links[id] === link { links[id] = nil }
+        if !pulses.isEmpty { followPulse(of: id) }
         // It misses what happens until it comes back, also when its list moves in the window.
         link.isOld = true
         link.hasOldPlace = true
@@ -519,14 +524,20 @@ struct HeldPicture {
     /// nothing animated.
     /// - Parameter move: the app's own. Called at most once.
     func drop(at point: CGPoint, move: (Move) -> Void) {
+        // Before all else, also the app's move, which may be slow: the pulse is over in time all the same.
+        let release = CACurrentMediaTime()
         defer { isIgnored = false }
         stage?.lookForCancel()
         guard let held else { return }
         pointer = point
         findList()
-        let target = target, visible = target.flatMap(visible), landing = target.flatMap { landing(of: held, at: $0) }
+        let target = target, landing = target.flatMap { landing(of: held, at: $0) }
         let isThere = isHeldThere(), near = heldIndex ?? 0, made = target.flatMap { told(held, at: $0) }
-        if made != nil, isThere { land() }
+        if made != nil, isThere {
+            land()
+            // It leaves the place that one shows.
+            endPulse(of: held)
+        }
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
         withTransaction(still) {
@@ -534,24 +545,49 @@ struct HeldPicture {
             guard let made, isThere else { return }
             move(made)
         }
-        if made != nil, isThere, let landing { beforeDrawing { [weak self] in self?.show(landing, near: near) } }
-        if showsRipple, made != nil, isThere {
-            let area = visible ?? bounds
-            // A frame later: the new order is not to wait for it. It is over in time all the same.
-            let release = CACurrentMediaTime()
-            Task {
-                try? await Task.sleep(for: .milliseconds(8))
-                stage?.ripple(at: point, in: area, since: release)
-            }
+        guard made != nil, isThere else { return }
+        let hasPulse = showsPulse
+        beforeDrawing { [weak self] in
+            if let landing { self?.show(landing, near: near) }
+            // Not before the list was scrolled: that moves the row.
+            if hasPulse { self?.pulseSoon(around: held, since: release) }
         }
     }
 
-    /// The part of the container in which the list with this place can be seen. `nil`: the list does not scroll.
-    private func visible(at target: Target) -> CGRect? {
-        switch target {
-        case .beside(let place): links[place.row]?.row?.visible
-        case .emptyGroup(let group, _): spaces[group]?.space?.visible
+    /// A frame later: the new order is not to wait for it. It is over in time all the same.
+    private func pulseSoon(around item: ItemID, since release: CFTimeInterval) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(8))
+            pulse(around: item, since: release)
         }
+    }
+
+    func pulse(around item: ItemID, since release: CFTimeInterval) {
+        // One that is lost is the old row of an item whose new one is out of sight.
+        guard let link = links[item], !link.isLost, let row = link.row, !row.seen.isEmpty else { return }
+        endPulse(of: item)
+        let band = stage?.pulse(around: row.frame, in: row.visible ?? bounds, since: release) { [weak self] band in
+            // By then there may be another one of the same item.
+            if self?.pulses[item]?.band === band { self?.pulses[item] = nil }
+        }
+        if let band { pulses[item] = (band, link, row) }
+    }
+
+    /// A pulse goes with its row: the list may scroll, or another item come in above. It is taken away when the row is
+    /// gone, has another size, or is in another group.
+    private func followPulse(of item: ItemID) {
+        guard let (band, link, last) = pulses[item] else { return }
+        guard links[item] === link, !link.isLost, let row = link.row, row.group == last.group,
+              abs(row.frame.width - last.frame.width) < 0.5, abs(row.frame.height - last.frame.height) < 0.5
+        else { return endPulse(of: item) }
+        guard row != last, let area = row.visible ?? bounds ?? stage?.bounds else { return }
+        band.follow(row.frame, in: area)
+        // With the size it started with, so that many small changes add up.
+        pulses[item]?.row = RowFrame(id: item, group: row.group, frame: CGRect(origin: row.frame.origin, size: last.frame.size), visible: row.visible)
+    }
+
+    private func endPulse(of item: ItemID) {
+        pulses.removeValue(forKey: item)?.band.end()
     }
 
     private func told(_ held: ItemID, at target: Target) -> Move? {

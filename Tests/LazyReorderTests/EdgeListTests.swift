@@ -614,7 +614,7 @@ extension ShownListTests {
         }
 
         private func container(_ state: DragState<Int, Int>) -> ReorderContainer<Item, Int, EmptyView> {
-            ReorderContainer(groups: [0, 1], ripple: false, move: { _ in }, picture: nil, state: state)
+            ReorderContainer(groups: [0, 1], pulse: false, move: { _ in }, picture: nil, state: state)
         }
 
         /// Holds the item under one point at another one for half a second.
@@ -732,7 +732,7 @@ extension ShownListTests {
             let state = DragState<Int, Int>()
             var moves: [LazyReorderMove<Int, Int>] = []
             let list = ScrollView { rows(0..<60) }.contentMargins(margins, 20)
-            let (window, view) = shown(list.modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0], ripple: false, move: { moves.append($0) }, picture: nil, state: state)))
+            let (window, view) = shown(list.modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0], pulse: false, move: { moves.append($0) }, picture: nil, state: state)))
             defer { window.contentView = nil }
             let stage = try #require(state.stage), height = stage.bounds.height, x: CGFloat = margins == .all ? 6 : 100
             let start = CGPoint(x: 100, y: 200)

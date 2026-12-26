@@ -109,7 +109,7 @@ private final class ClickList {
         if canDrag {
             let list = ScrollView { LazyVStack(spacing: 0) { LazyReorderForEach(rows, in: 0, row: row) } }
             let host = NSHostingView(rootView: list.modifier(
-                ReorderContainer<Item, Int, EmptyView>(groups: [0], ripple: false, move: { _ in clicked.moves += 1 }, picture: nil, state: state)
+                ReorderContainer<Item, Int, EmptyView>(groups: [0], pulse: false, move: { _ in clicked.moves += 1 }, picture: nil, state: state)
             ))
             host.sizingOptions = []
             self.host = host
@@ -556,9 +556,9 @@ extension ShownListTests {
                 return nil
             }
             #expect(try menu(90) == ["Menu of 2"] && menu(210) == ["Menu of 5"])
-            // After a drag too, with the ripple still there.
+            // After a drag too, with the pulse still there.
             try await list.drag(Self.onRow, held: 2)
-            list.state.stage?.ripple(at: CGPoint(x: Self.onRow, y: 90), in: nil)
+            list.state.stage?.pulse(around: CGRect(x: 0, y: 70, width: 300, height: 40), in: nil)
             #expect(try menu(90) == ["Menu of 2"])
         }
     }

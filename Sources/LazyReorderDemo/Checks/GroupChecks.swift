@@ -17,7 +17,7 @@ extension CheckRun {
     private func show(_ id: String, marked: Int) async throws -> CheckList {
         guard let demoCase = DemoCase.all.first(where: { $0.id == id }) else { throw RunFailure("there is no case \(id)") }
         var look = demoCase.look
-        look.hasRipple = false
+        look.hasPulse = false
         return try await show(demoCase.lists, marked: marked, look: look)
     }
 
@@ -58,7 +58,7 @@ extension CheckRun {
         func rows(_ ids: Range<Int>, group: Int) -> DemoGroup {
             DemoGroup(id: group, name: "Group \(group + 1)", items: ids.map { DemoItem(id: $0, height: DemoHeights.same.height(of: $0), hue: DemoItem.hue(of: $0)) })
         }
-        let look = DemoLook(hasSecondList: false, hasRipple: false, hasEmptyText: true)
+        let look = DemoLook(hasSecondList: false, hasPulse: false, hasEmptyText: true)
         let name = "a group that is emptied", list = try await show(DemoLists(long: [rows(0..<1, group: 0), rows(1..<5, group: 1)], short: []), marked: 0, look: look)
         guard let row = list.row(of: 0) else { throw RunFailure("the list is another one") }
         check("\(name): with an item in it there is no text", list.hasText(in: PixelRange(top: row.bottom + 1, bottom: row.bottom + 3)) == false, seen: "none", wanted: "none")
@@ -75,7 +75,7 @@ extension CheckRun {
         func rows(_ ids: Range<Int>, group: Int) -> DemoGroup {
             DemoGroup(id: group, name: "Group \(group + 1)", items: ids.map { DemoItem(id: $0, height: DemoHeights.same.height(of: $0), hue: DemoItem.hue(of: $0)) })
         }
-        let look = DemoLook(rows: .controls, hasSecondList: false, hasRipple: false), item = 1, text = "kept"
+        let look = DemoLook(rows: .controls, hasSecondList: false, hasPulse: false), item = 1, text = "kept"
         let list = try await show(DemoLists(long: [rows(0..<3, group: 0), rows(3..<6, group: 1), rows(6..<6, group: 2), rows(6..<9, group: 3)], short: []), marked: item, look: look)
         guard let field = list.field(of: item) else { throw RunFailure("the row has no text field") }
         guard list.window.makeFirstResponder(field), let editor = list.window.firstResponder as? NSTextView else { throw RunFailure("the text field does not take the focus") }

@@ -57,7 +57,7 @@ struct TestList<Picture: View>: View {
     let model: Model
     let state: DragState<Int, Int>
     var spacing: CGFloat = 0
-    var ripple = false
+    var pulse = false
     var picture: ((Item) -> Picture)?
 
     var body: some View {
@@ -70,7 +70,7 @@ struct TestList<Picture: View>: View {
             }
         }
         .scrollIndicators(.never)
-        .modifier(ReorderContainer<Item, Int, Picture>(groups: model.parts.map(\.id), ripple: ripple, move: { model.moves.append($0); model.onMove(model, $0) }, picture: picture, state: state))
+        .modifier(ReorderContainer<Item, Int, Picture>(groups: model.parts.map(\.id), pulse: pulse, move: { model.moves.append($0); model.onMove(model, $0) }, picture: picture, state: state))
         .tint(Color(red: 0, green: 1, blue: 0))
     }
 }
@@ -84,11 +84,11 @@ final class ShownList {
     let window: NSWindow
     let view: NSView
 
-    init<Picture: View>(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, ripple: Bool = false, isMotionReduced: Bool = false, picture: ((Item) -> Picture)?) {
+    init<Picture: View>(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false, picture: ((Item) -> Picture)?) {
         self.model = model
         window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: TestList(model: model, state: state, spacing: spacing, ripple: ripple, picture: picture)
+        let host = NSHostingView(rootView: TestList(model: model, state: state, spacing: spacing, pulse: pulse, picture: picture)
             .environment(\.layoutDirection, direction)
             // Only the system can set the public one.
             .environment(\._accessibilityReduceMotion, isMotionReduced))
@@ -98,8 +98,8 @@ final class ShownList {
         settle(20)
     }
 
-    convenience init(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, ripple: Bool = false, isMotionReduced: Bool = false) {
-        self.init(model, spacing: spacing, direction: direction, ripple: ripple, isMotionReduced: isMotionReduced, picture: Optional<(Item) -> EmptyView>.none)
+    convenience init(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false) {
+        self.init(model, spacing: spacing, direction: direction, pulse: pulse, isMotionReduced: isMotionReduced, picture: Optional<(Item) -> EmptyView>.none)
     }
 
     func close() {

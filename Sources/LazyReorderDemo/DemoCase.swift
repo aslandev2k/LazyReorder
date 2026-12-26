@@ -18,7 +18,7 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var isDraggingOff = false
     /// What follows the pointer is drawn by the app.
     var hasOwnPicture = false
-    var hasRipple = true
+    var hasPulse = true
     /// An empty group says so in a view of the app's own.
     var hasEmptyText = false
 }
@@ -94,7 +94,7 @@ extension DemoCase {
             DemoCase(
                 id: "long-and-short", title: "Long and short",
                 toTry: "Drag items in both lists, one right after the other. Turn on Record to see what each drop did.",
-                toExpect: "The item is in its new place at once, nothing slides, and the app is told once. A ripple spreads from the pointer for 0.7 s.",
+                toExpect: "The item is in its new place at once, nothing slides, and the app is told once. A band pulses once around the item and is gone after 0.7 s.",
                 standards: ["3.1", "3.2", "3.3", "3.4", "3.6", "4.4"], issue: 2, canRecord: true, lists: .sample(), look: DemoLook()
             ),
             DemoCase(
@@ -124,11 +124,11 @@ extension DemoCase {
                 look: DemoLook(hasSecondList: false, hasOwnPicture: true)
             ),
             DemoCase(
-                id: "no-ripple", title: "No ripple",
+                id: "no-pulse", title: "No pulse",
                 toTry: "Drop an item. Then turn on Reduce Motion in System Settings and do the same in another case.",
-                toExpect: "The item is in its place at once, with no ripple. Clicks work as always.",
+                toExpect: "The item is in its place at once, with no pulse. Clicks work as always.",
                 standards: ["3.6", "4.7"], issue: 2, worksWithSystem: false, lists: .one(rows(0..<20)),
-                look: DemoLook(hasSecondList: false, hasRipple: false)
+                look: DemoLook(hasSecondList: false, hasPulse: false)
             ),
         ]),
         DemoCaseSection(title: "Changes While Held", cases: [

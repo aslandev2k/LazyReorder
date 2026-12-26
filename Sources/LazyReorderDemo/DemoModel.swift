@@ -38,6 +38,7 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     var way: DragWay
     /// The item that is painted so that the recorder finds it in a picture of the screen.
     var markedItem: Int?
+    var mark = MarkedPixels.Mark.fuchsia
     var showsScrollers = true
     var look: DemoLook
     /// Every call of the move since the start, for the window to show.

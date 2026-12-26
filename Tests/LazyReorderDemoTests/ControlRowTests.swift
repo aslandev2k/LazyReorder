@@ -9,7 +9,7 @@ extension MainThreadTests {
         @Test func aRowTellsOfClicksAndHover() async throws {
             let model = DemoModel(
                 lists: DemoLists(long: DemoGroup.sample(items: 30, groups: 1, heights: .same), short: []), way: .library, markedItem: 2,
-                look: DemoLook(rows: .controls, hasSecondList: false, hasRipple: false)
+                look: DemoLook(rows: .controls, hasSecondList: false, hasPulse: false)
             )
             model.showsScrollers = false
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: CheckList.size), styleMask: [.borderless], backing: .buffered, defer: false)

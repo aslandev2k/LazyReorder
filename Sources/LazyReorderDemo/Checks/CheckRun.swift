@@ -71,7 +71,7 @@ final class CheckRun {
     }
 
     /// Closes the last list and shows another one, in front and with the keyboard.
-    func show(_ lists: DemoLists, marked: Int, look: DemoLook = DemoLook(hasSecondList: false, hasRipple: false), size: CGSize = CheckList.size) async throws -> CheckList {
+    func show(_ lists: DemoLists, marked: Int, look: DemoLook = DemoLook(hasSecondList: false, hasPulse: false), size: CGSize = CheckList.size) async throws -> CheckList {
         let model = DemoModel(lists: lists, way: .library, markedItem: marked, look: look)
         model.showsScrollers = false
         return try await show(model, size: size, content: CheckList.content)

@@ -55,7 +55,7 @@ struct DemoApp: App {
     private func begin() {
         guard let view, let window = view.window else { return turn(false) }
         records = []
-        text = "Drag the pink item, or any other"
+        text = "Drag the marked item, or any other"
         recorder.watch.onTick = { [weak self] in self?.look() }
         // The recorded part of the screen is fixed: elsewhere it would show something else.
         // The sidebar changes the lists too, with no change of the window.
@@ -91,7 +91,8 @@ struct DemoApp: App {
         if count > 0 {
             print(DropSummary(records, conditions: RunConditions(
                 way: model.way.rawValue, items: model.lists.itemCount, heights: DemoHeights.mixed.rawValue, mouse: RunConditions.byHand,
-                isRelease: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond
+                isRelease: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond,
+                isMotionReduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             )).text)
         }
         Task { await recorder.stop() }

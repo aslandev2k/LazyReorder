@@ -63,7 +63,8 @@ nonisolated enum Options: Equatable, Sendable {
         LazyReorderDemo                 opens the window, to drag by hand
         LazyReorderDemo --probe         finds out whether mouse events sent to the app alone drive a drag
         LazyReorderDemo --measure WAY   drags by itself and prints how smooth it was; WAY: system, library
-            --drops N                   how many drops, 20 if not given
+            --drops N                   how many drops, 20 if not given; for library as many
+                                        again with the pulse turned off
             --mouse pointer|queue|process
                                         pointer moves the real pointer, the others leave it;
                                         if not given: pointer for system, queue for library
@@ -72,6 +73,7 @@ nonisolated enum Options: Equatable, Sendable {
         LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
             --whole-screen              for library only: records the whole screen beside the demo's own windows,
                                         and says where a late change of the picture came from
+                                        after a drop without the pulse
         LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
                                         line that starts with "first-press"; start it 20 times for 20 of them
             --heights same|mixed        as above

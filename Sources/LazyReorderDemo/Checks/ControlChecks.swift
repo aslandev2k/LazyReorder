@@ -17,7 +17,7 @@ extension CheckRun {
 
     private func showControls() async throws -> CheckList {
         let lists = DemoLists(long: DemoGroup.sample(items: 30, groups: 1, heights: .same), short: [])
-        let list = try await show(lists, marked: Self.item, look: DemoLook(rows: .controls, hasSecondList: false, hasRipple: false))
+        let list = try await show(lists, marked: Self.item, look: DemoLook(rows: .controls, hasSecondList: false, hasPulse: false))
         // Right of the button: only the background of a row is there.
         list.column = CheckList.size.width - 5
         try await RunApp.wait("the marked row is drawn", limit: 3) { list.read()?.marked.count == 1 }

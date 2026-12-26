@@ -64,7 +64,7 @@ private struct DemoGroupRows: View {
     }
 
     private func row(_ item: DemoItem) -> DemoRow {
-        DemoRow(item: item, look: model.look.rows, isMarked: item.id == model.markedItem, built: model.built)
+        DemoRow(item: item, look: model.look.rows, mark: item.id == model.markedItem ? model.mark : nil, built: model.built)
     }
 
     @ViewBuilder private var otherRows: some View {
@@ -84,7 +84,8 @@ private struct DemoGroupRows: View {
 struct DemoRow: View {
     let item: DemoItem
     let look: DemoLook.Rows
-    let isMarked: Bool
+    /// None: the item is not the one that is looked for.
+    let mark: MarkedPixels.Mark?
     let built: BuiltItems
     @State private var token = BuiltItems.Token()
 
@@ -92,7 +93,7 @@ struct DemoRow: View {
         let _ = token.evaluated(in: built)
         DemoRowContent(item: item, look: look)
             .frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height, alignment: .leading)
-            .background(isMarked ? MarkedPixels.color : Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))
+            .background(mark?.color ?? Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))
             .onAppear { token.appeared() }
             .onDisappear { token.disappeared() }
     }
@@ -180,17 +181,17 @@ private struct LibraryReorder: ViewModifier {
     func body(content: Content) -> some View {
         if model.way == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, pulse: model.look.hasPulse, move: move) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.changesWhileHeld {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, pulse: model.look.hasPulse, move: move)
                     .modifier(HoldWatch(model: model))
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, pulse: model.look.hasPulse, move: move)
             }
         } else {
             content

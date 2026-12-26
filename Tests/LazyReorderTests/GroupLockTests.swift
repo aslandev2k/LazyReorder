@@ -72,7 +72,7 @@ private struct LockBoardList: View {
         .scrollIndicators(.never)
         .onAppear { board.lockInView = { isLocked = $0 } }
         .modifier(ReorderContainer<Item, Int, EmptyView>(
-            groups: board.parts.map(\.id), isEnabled: board.isEnabled, ripple: false,
+            groups: board.parts.map(\.id), isEnabled: board.isEnabled, pulse: false,
             move: { board.moves.append($0); $0.apply(to: &board.parts, items: \.items) }, picture: nil, state: state
         ))
     }

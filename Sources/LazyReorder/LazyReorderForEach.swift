@@ -3,7 +3,7 @@ import SwiftUI
 /// The rows of a lazy list that can be dragged to another place.
 ///
 /// Use it in place of `ForEach`, inside a `LazyVStack` in a `ScrollView`, and put
-/// `lazyReorderContainer(for:isEnabled:ripple:move:)` around the scroll view:
+/// `lazyReorderContainer(for:isEnabled:pulse:move:)` around the scroll view:
 ///
 /// ```swift
 /// ScrollView {
@@ -17,7 +17,7 @@ import SwiftUI
 /// Only rows in or near the visible area are built, as with `ForEach`.
 ///
 /// In a list with groups, and in several lists side by side, each group has its own `LazyReorderForEach`,
-/// see `lazyReorderContainer(for:in:isEnabled:ripple:move:)`.
+/// see `lazyReorderContainer(for:in:isEnabled:pulse:move:)`.
 public struct LazyReorderForEach<Data: RandomAccessCollection, GroupID: Hashable & Sendable, Row: View, Empty: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let data: Data

@@ -25,11 +25,11 @@ private struct FullUse: View {
             list.lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
                 move.apply(to: &groups, items: \.items)
             }
-            list.lazyReorderContainer(for: Item.self, in: groups.map(\.id), ripple: false) { move in
+            list.lazyReorderContainer(for: Item.self, in: groups.map(\.id), pulse: false) { move in
                 move.apply(to: &groups, items: \.items)
             } picture: { item in Text("Item \(item.id)") }
             ScrollView { LazyVStack { LazyReorderForEach(groups[0].items) { Text("Item \($0.id)") } } }
-                .lazyReorderContainer(for: Item.self, ripple: false) { move in
+                .lazyReorderContainer(for: Item.self, pulse: false) { move in
                     if move.before == nil { move.apply(to: &groups[0].items) }
                 } picture: { item in Text("Item \(item.id)") }
         }

@@ -18,7 +18,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
         var limit: Double {
             switch self {
             case .probe: 60
-            case .measure(let measure): 15 + 4 * Double(measure.drops + MeasureRun.spareDrops)
+            case .measure(let measure): 15 + 4 * Double(MeasureRun.series(of: measure.way).count * (measure.drops + MeasureRun.spareDrops))
             case .check(let name): name.limit
             // Up to 20 s of it to wait for a click.
             case .firstPress: 45
@@ -152,9 +152,10 @@ final class RunApp: NSObject, NSApplicationDelegate {
     /// - Returns: whether the user had to click the window.
     @discardableResult static func takeKeyboard(_ window: NSWindow) async throws -> Bool {
         func isTaken() -> Bool { NSApp.isActive && window.isKeyWindow }
-        NSApp.activate()
+        // The user was told that a run starts. `activate()` alone is refused while another app is in use.
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        // The system may refuse while another app is in use. A click by the user always does it.
+        // If that is refused too, a click by the user always does it.
         for _ in 0..<100 where !isTaken() { try await Task.sleep(for: .milliseconds(10)) }
         guard !isTaken() else { return false }
         print("click the window to start")

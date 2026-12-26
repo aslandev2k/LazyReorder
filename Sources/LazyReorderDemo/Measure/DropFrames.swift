@@ -36,10 +36,8 @@ nonisolated struct DropFrames: Equatable, Sendable {
     let notes: [FrameNote]
     /// Milliseconds until the item no longer changed its place, also when that took longer than 0.5 s.
     let itemStill: Double
-    /// Milliseconds until nothing in the picture but a ripple changed any more, also when that took longer.
+    /// Milliseconds until nothing in the picture changed any more, a pulse too, also when that took longer.
     let allStill: Double
-    /// The same with the ripple.
-    let rippleOver: Double
     /// Whether the last picture shows the item where the app has it. None when that is not known.
     let isInPlace: Bool?
 
@@ -78,8 +76,7 @@ nonisolated struct DropFrames: Equatable, Sendable {
             return max(0, (shown[last + 1].at - release) * 1000)
         }
         itemStill = still { Self.same($0.content.marked, final?.marked ?? []) }
-        allStill = still { $0.content.beside == final?.beside }
-        rippleOver = still { $0.content.fingerprint == final?.fingerprint }
+        allStill = still { $0.content.fingerprint == final?.fingerprint }
         isInPlace = place.map { Self.same(final?.marked ?? [], [$0]) }
     }
 

@@ -52,25 +52,12 @@ struct MarkedPixelsTests {
         #expect(box(one) == nil && box(two) == CGRect(x: 5, y: 3, width: 16, height: 4))
     }
 
-    /// The part under a ripple may change, the part beside it tells whether an item moves.
-    @Test func theColumnsBesideARippleAreToldApart() {
-        func read(_ x: Int, ripple: Int) -> PictureContent {
-            var pixels = [UInt8](repeating: 90, count: 32 * 4 * 4)
-            pixels[2 * 32 * 4 + x * 4] = 200
-            return pixels.withUnsafeBytes { MarkedPixels.read($0, width: 32, height: 4, bytesPerRow: 32 * 4, ripple: ripple) }
-        }
-        #expect(read(3, ripple: 16).beside == read(15, ripple: 16).beside && read(3, ripple: 16).fingerprint != read(15, ripple: 16).fingerprint)
-        #expect(read(3, ripple: 16).beside != read(16, ripple: 16).beside && read(16, ripple: 16).beside != read(31, ripple: 16).beside)
-        #expect(read(3, ripple: 0).beside == read(3, ripple: 0).fingerprint)
-        #expect(read(3, ripple: 99).beside == read(20, ripple: 99).beside)
-    }
-
-    @Test(arguments: 0..<24) func noOtherRowLooksMarked(hue: Int) {
+    @Test(arguments: 0..<24, MarkedPixels.Mark.allCases) func noOtherRowLooksMarked(hue: Int, mark: MarkedPixels.Mark) {
         // The rows' color over black and over white, as DemoRow mixes it.
         let color = Self.rgb(hue: Double(hue) / 24, saturation: 0.5, brightness: 0.5)
         for ground in [0.0, 1.0] {
             let mixed = color.map { UInt8((($0 * 0.35 + ground * 0.65) * 255).rounded()) }
-            #expect(!MarkedPixels.isMarked(red: mixed[0], green: mixed[1], blue: mixed[2]))
+            #expect(!MarkedPixels.isMarked(red: mixed[0], green: mixed[1], blue: mixed[2], as: mark))
         }
     }
 
@@ -79,6 +66,79 @@ struct MarkedPixelsTests {
             let k = (n + hue * 6).truncatingRemainder(dividingBy: 6)
             return brightness * (1 - saturation * max(0, min(k, 4 - k, 1)))
         }
+    }
+}
+
+/// The band of a pulse touches the item that is looked for, in whatever color the user has chosen.
+/// Not on the main thread: thousands of pictures would keep it from other tests.
+nonisolated struct MarkAndPulseTests {
+    /// Blue, purple as the system has it and as it had it, pink, red, orange, gray, the mark's own color, and green.
+    private static let accents: [[Double]] = [
+        [0, 136, 255], [203, 48, 224], [219, 52, 242], [165, 80, 167], [255, 45, 85], [247, 79, 158], [255, 56, 60], [247, 130, 27], [142, 142, 147], [255, 0, 255], [0, 255, 0],
+    ]
+    private static let pixels = (width: 48, height: 64, top: 22, bottom: 41)
+
+    /// The item on rows like the demo's, with the band around it at one time of the pulse.
+    private func picture(_ mark: MarkedPixels.Mark, _ accent: [Double], at time: Double?, isDark: Bool) -> PictureContent {
+        let (width, height, top, bottom) = Self.pixels
+        // How far a pulse is that eases out: the system's own curve, by the time and by the part.
+        let part = time.map { time -> Double in
+            var low = 0.0, high = 1.0
+            for _ in 0..<40 {
+                let s = (low + high) / 2, x = 3 * (1 - s) * s * s * 0.58 + s * s * s
+                if x < time / 0.55 { low = s } else { high = s }
+            }
+            return 3 * (1 - low) * low * low + low * low * low
+        }
+        let band = part.map { Int((2 + 10 * $0).rounded(.up)) } ?? 0, alpha = 0.75 * (1 - (part ?? 1)), own = mark.rgb
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height { for x in 0..<width {
+            var color = isDark ? [30.0, 40, 65] : [200.0, 180, 212]
+            if (top...bottom).contains(y) { color = [own.red, own.green, own.blue].map { $0 * 255 } }
+            else if (top - band...bottom + band).contains(y) { color = zip(color, accent).map { $0 * (1 - alpha) + $1 * alpha } }
+            let at = (y * width + x) * 4
+            for (offset, value) in zip([2, 1, 0], color) { bytes[at + offset] = UInt8(value.rounded()) }
+        } }
+        return bytes.withUnsafeBytes { MarkedPixels.read($0, width: width, height: height, bytesPerRow: width * 4, mark: mark) }
+    }
+
+    private func mark(for accent: [Double]) -> MarkedPixels.Mark { .apart(from: .init(red: accent[0] / 255, green: accent[1] / 255, blue: accent[2] / 255)) }
+
+    @Test(arguments: accents, [false, true]) func theBandIsNeverTakenForTheItem(accent: [Double], isDark: Bool) {
+        let item = [PixelRange(top: Self.pixels.top, bottom: Self.pixels.bottom)], mark = mark(for: accent)
+        for time in [nil, 0, 0.05, 0.15, 0.3, 0.5] as [Double?] {
+            #expect(picture(mark, accent, at: time, isDark: isDark).marked == item, "\(accent) at \(time ?? -1)")
+        }
+        // The line of a held item is all in that color, and seen over the item's picture.
+        #expect(!MarkedPixels.isMarked(red: UInt8(accent[0]), green: UInt8(accent[1]), blue: UInt8(accent[2]), as: mark))
+    }
+
+    /// With the usual mark it would be: this is what the other one is for.
+    @Test func aPurpleBandWouldBeTakenForTheItem() {
+        #expect(picture(.fuchsia, [203, 48, 224], at: 0.05, isDark: false).marked != [PixelRange(top: Self.pixels.top, bottom: Self.pixels.bottom)])
+        #expect(mark(for: [203, 48, 224]) == .green && mark(for: [0, 136, 255]) == .fuchsia && mark(for: [0, 255, 0]) == .fuchsia && mark(for: [142, 142, 147]) == .fuchsia)
+    }
+
+    /// 120 frames a second, the item in its place 17 ms after the release, the pulse from 25 ms on. Its end is too faint to be seen.
+    @Test(arguments: accents, [false, true]) func thePulseIsSeenThoughItIsSmallAndItsEndIsFaint(accent: [Double], isDark: Bool) throws {
+        let mark = mark(for: accent), place = PixelRange(top: Self.pixels.top, bottom: Self.pixels.bottom)
+        func record(hasPulse: Bool) -> DropRecord {
+            let still = picture(mark, accent, at: nil, isDark: isDark), times = (0...90).map { 10 + Double($0) / 120 }
+            let frames = [ScreenFrame(at: 9.9, content: PictureContent(marked: [PixelRange(top: 44, bottom: 63)], fingerprint: 1))] + times.dropFirst(2).map { time in
+                let since = time - 10.025
+                return ScreenFrame(at: time, content: hasPulse && (0..<0.55).contains(since) ? picture(mark, accent, at: since, isDark: isDark) : still)
+            }
+            return DropRecord(number: 1, wanted: 2, landed: 2, raw: .init(
+                pressed: 9, release: 10, framePeriod: 1.0 / 120, frames: frames, looks: times, until: 10.76, old: [PixelRange(top: 44, bottom: 63)], place: place, turns: [],
+                ticks: times.map { Tick(frame: $0, served: $0) }, calls: [MoveCall(item: 5, group: 0, before: 7, changed: true, at: 10.01, work: 0)],
+                builtRows: 0, keptRows: 0, evaluations: [], hasPulse: true, order: []
+            ))
+        }
+        let with = record(hasPulse: true), without = record(hasPulse: false)
+        #expect(with.flaw == nil && with.outcome == .landed && with.values[.twiceFrames] == 0 && with.values[.missingFrames] == 0)
+        let over = try #require(with.values[.pulseOver])
+        #expect(over > 400 && over < 600, "\(over)")
+        #expect(without.flaw == DropRecord.noPulse && without.values[.pulseOver] == nil)
     }
 }
 
@@ -114,14 +174,6 @@ struct DropFramesTests {
         // The item is there, the others still make room.
         let othersMove = shown([frame(-0.1, [80...119], 5), frame(0.05, [80...119], 6), frame(0.1, [80...119], 7)])
         #expect(othersMove.itemStill == 0 && abs(othersMove.allStill - 100) < 0.001)
-    }
-
-    @Test func aRippleIsNotAnItemThatMoves() {
-        func rippling(_ at: Double, _ look: UInt64, beside: UInt64) -> ScreenFrame {
-            ScreenFrame(at: at, content: PictureContent(marked: [place], fingerprint: look, beside: beside))
-        }
-        let shown = shown([rippling(-0.1, 1, beside: 1), rippling(0.01, 2, beside: 2), rippling(0.3, 3, beside: 2), rippling(0.65, 4, beside: 2)])
-        #expect(abs(shown.allStill - 10) < 0.001 && abs(shown.rippleOver - 650) < 0.001)
     }
 
     /// A wait longer than the 0.5 s that are looked at frame by frame must not look like no wait.
@@ -215,21 +267,23 @@ struct DropRecordTests {
 
     /// - Parameters:
     ///   - hole: whether some frames were not seen.
+    ///   - over: when a pulse is gone. None: no pulse is seen, though there should be one.
     ///   - heldFor: how long the screen goes on showing the item as held, in its old place and at the pointer.
     private func record(wanted: Int? = 2, landed: Int = 2, calls: Int = 1, work: Double = 0.003, still: Double = 0.1,
                         old: Bool = true, top: Int = 80, order: [Int] = [1, 2, 5], hole: Bool = false, flaw: String? = nil,
-                        ripple: Bool = false, isRippleKnown: Bool = true, heldFor: Double? = nil) -> DropRecord {
+                        pulse: Bool = false, over: Double? = 0.62, heldFor: Double? = nil, flashesOld: Bool = false) -> DropRecord {
         let period = 1.0 / 120, times = (-3...80).map { 10 + Double($0) * period }
         let held = heldFor.map { end in times.filter { $0 < 10 + end }.map { frame($0, [200...239, 97...136], 1) } }
         let call = MoveCall(item: 5, group: 0, before: 7, changed: true, at: 10.01, work: 0.0005)
         return DropRecord(number: 1, wanted: wanted, landed: landed, raw: .init(
             pressed: 9, release: 10, framePeriod: period,
-            frames: (held ?? [frame(9.5, [97...136], 1)]) + [frame(10 + (heldFor ?? still), [top...(top + 39)], 2)],
+            frames: (held ?? [frame(9.5, [97...136], 1)]) + (flashesOld ? [frame(10.01, [200...239], 3)] : []) + [frame(10 + (heldFor ?? still), [top...(top + 39)], 2)]
+                + (pulse ? over.map { [frame(10 + $0, [top...(top + 39)], 4)] } ?? [] : []),
             looks: hole ? times.filter { $0 < 10.2 || $0 > 10.3 } : times, until: times.last! + 0.001,
             old: old ? [PixelRange(top: 200, bottom: 239)] : [], place: PixelRange(top: 80, bottom: 119),
             turns: [Turn(start: 8, end: 8.5, work: 1), Turn(start: 9.2, end: 9.206, work: 0.002), Turn(start: 10.01, end: 10.021, work: work), Turn(start: 10.7, end: 10.8, work: 1)],
             ticks: times.map { Tick(frame: $0, served: $0 + 0.0001) }, calls: Array(repeating: call, count: calls), builtRows: 17, keptRows: 90,
-            evaluations: [9.5, 10.01, 10.02], hasRipple: ripple, isRippleKnown: isRippleKnown, order: order, expectedOrder: [1, 2, 5], flaw: flaw
+            evaluations: [9.5, 10.01, 10.02], hasPulse: pulse, order: order, expectedOrder: [1, 2, 5], flaw: flaw
         ))
     }
 
@@ -243,16 +297,89 @@ struct DropRecordTests {
         #expect(try value(.builtRows) == 17 && value(.evaluatedRows) == 2 && value(.unseenFrames) == 0)
         #expect(record().turns.count == 2)
         #expect(record(old: false).values[.itemStill] == nil)
-        #expect(Set(values.keys) == Set(Metric.allCases).subtracting([.rippleOver, .plainWork, .libraryWork]))
-        #expect(record(ripple: true).values[.rippleOver].map { abs($0 - 100) < 0.001 } == true && record(ripple: true).values[.allStill] != nil)
-        // By hand it is not known where the ripple is, so nothing is said of the rest.
-        #expect(record(ripple: true, isRippleKnown: false).values[.allStill] == nil)
+        #expect(Set(values.keys) == Set(Metric.allCases).subtracting([.pulseOver, .plainWork, .libraryWork]))
+        // The picture changes for as long as it runs, so nothing is said of the rest.
+        let pulsing = record(pulse: true).values
+        #expect(pulsing[.pulseOver].map { abs($0 - 620) < 0.001 } == true && pulsing[.allStill] == nil && pulsing[.itemStill].map { abs($0 - 100) < 0.001 } == true)
+    }
+
+    /// A fault: the picture stands still at once, and that is no fast pulse.
+    @Test func aPulseNobodySawProvesNothing() {
+        for still in [0.01, 0.1, 0.65] {
+            let none = record(still: still, pulse: true, over: nil)
+            #expect(none.values[.pulseOver] == nil && none.values[.allStill] == nil && none.flaw == "no pulse was seen", "\(still)")
+        }
+        // Something else that changed soon after the item is no pulse either.
+        #expect(record(still: 0.01, pulse: true, over: 0.11).flaw == "no pulse was seen")
+        #expect(record(still: 0.01, pulse: true).flaw == nil && record(still: 0.01).flaw == nil)
+        // With no move there is none to see: that is a miss of its own. What was wrong before stays so.
+        #expect(record(calls: 0, pulse: true, over: nil).flaw == nil && record(flaw: "moved by hand", pulse: true, over: nil).flaw == "moved by hand")
+
+        let none = Array(repeating: record(still: 0.01, pulse: true, over: nil), count: 20), quiet = Array(repeating: record(), count: 20)
+        for metric in Metric.allCases where metric != .allStill {
+            #expect(verdict(metric, none) != .met && verdict(metric, none + quiet) != .met, "\(metric)")
+        }
+        // The others don't stand in for them, and the summary says why nothing is met.
+        let summary = DropSummary(none + quiet, conditions: release, plainMoves: plain)
+        #expect(summary.leftOut == 0 && summary.withoutPulse == 20 && summary.rows.first { $0.metric == .libraryWork }.map { $0.drops == 20 && $0.verdict == .notProven } == true)
+        #expect(summary.text.contains("No pulse was seen after 20 drops") && summary.text.contains("prove nothing") && verdict(.allStill, none + quiet) == .met)
+        #expect(none[0].line.contains("proves nothing: no pulse was seen") && !none[0].line.contains("left out"))
+    }
+
+    /// One that holds the main thread for long shows its pulse too late or not at all: that hides none of its mistakes.
+    @Test func aDropWithNoPulseSeenStillBreaksEveryLimit() throws {
+        let good = Array(repeating: record(pulse: true), count: 20)
+        #expect(verdict(.libraryWork, good) == .met && verdict(.oldPlaceFrames, good) == .met && verdict(.pulseOver, good) == .met)
+        let slow = record(work: 0.5, still: 0.6, pulse: true, over: 0.7)
+        #expect(slow.flaw == "no pulse was seen" && verdict(.libraryWork, good + [slow]) == .missed)
+        let row = try #require(DropSummary(good + [slow], conditions: release, plainMoves: plain).rows.first { $0.metric == .libraryWork })
+        #expect(row.drops == 21 && abs(row.worst - 499) < 0.001)
+        #expect(verdict(.oldPlaceFrames, good + [record(pulse: true, over: nil, flashesOld: true)]) == .missed)
+        // Something still changes when the pulse must be over, whatever it is.
+        #expect(verdict(.pulseOver, good + [record(still: 0.65, pulse: true, over: 0.72)]) == .missed)
+        // One that landed somewhere else is seen in the count, too.
+        let astray = DropSummary(good + [record(landed: 4, pulse: true, over: nil)], conditions: release)
+        #expect(astray.onTarget == 20 && astray.drops == 21)
+        // And a few calm ones don't make the middle value look better.
+        let heavy = Array(repeating: record(work: 0.0052, pulse: true), count: 20), calm = Array(repeating: record(work: 0.001, pulse: true, over: nil), count: 25)
+        #expect(verdict(.libraryWork, heavy + calm) == .missed)
+    }
+
+    /// With Reduce Motion a drop is like one with the pulse turned off: its numbers are shown, and not judged.
+    @Test func withReduceMotionNoPulseIsWaitedFor() {
+        let on = DemoLook(), off = DemoLook(hasPulse: false)
+        #expect(Recorder.hasPulse(way: .library, look: on, isMotionReduced: false))
+        #expect(!Recorder.hasPulse(way: .library, look: on, isMotionReduced: true) && !Recorder.hasPulse(way: .library, look: off, isMotionReduced: false))
+        #expect(!Recorder.hasPulse(way: .system, look: on, isMotionReduced: false))
+        var reduced = release
+        reduced.isMotionReduced = true
+        reduced.mouse = RunConditions.byHand
+        let rows = DropSummary([record()], conditions: reduced).rows
+        #expect(rows.contains { $0.metric == .allStill } && rows.contains { $0.metric == .dropWork } && rows.allSatisfy { $0.verdict == nil })
+    }
+
+    @Test func withReduceMotionNothingIsJudged() {
+        let good = Array(repeating: record(pulse: true), count: 20)
+        #expect(verdict(.libraryWork, good) == .met && verdict(.libraryWork, good) { $0.isMotionReduced = true } == nil)
+        var reduced = release
+        reduced.isMotionReduced = true
+        #expect(reduced.problems.count == 1 && reduced.problems[0].contains("Reduce Motion") && release.problems.isEmpty)
+    }
+
+    /// The frames of all drops count, but only those with the pulse prove that none is wrong.
+    @Test(arguments: [Metric.oldPlaceFrames, .missingFrames, .twiceFrames]) func dropsWithoutThePulseDoNotProveTheFrames(metric: Metric) {
+        func drops(_ count: Int, pulse: Bool, hole: Bool = false) -> [DropRecord] { Array(repeating: record(hole: hole, pulse: pulse), count: count) }
+        #expect(verdict(metric, drops(10, pulse: true) + drops(10, pulse: false)) == .notProven)
+        #expect(verdict(metric, drops(17, pulse: true) + drops(3, pulse: true, hole: true) + drops(20, pulse: false)) == .notProven)
+        #expect(verdict(metric, drops(20, pulse: true) + drops(3, pulse: true, hole: true) + drops(1, pulse: false, hole: true)) == .met)
+        // A run that has none with a pulse, as the system's.
+        #expect(verdict(metric, drops(20, pulse: false)) == .met && verdict(metric, drops(19, pulse: false)) == .notProven)
     }
 
     @Test func fileNamesEveryNumber() throws {
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record())) as? [String: Any]
         let values = try #require(object?["values"] as? [String: Double])
-        #expect(Set(values.keys) == Set(Metric.allCases.map(\.rawValue)).subtracting(["rippleOver", "plainWork", "libraryWork"]))
+        #expect(Set(values.keys) == Set(Metric.allCases.map(\.rawValue)).subtracting(["pulseOver", "plainWork", "libraryWork"]))
         #expect((object?["frames"] as? [Any])?.count == 1 && (object?["calls"] as? [Any])?.count == 1)
         #expect(object?["order"] as? [Int] == [1, 2, 5])
     }
@@ -294,6 +421,35 @@ struct DropRecordTests {
         #expect(verdict(.libraryWork, twenty) { $0.framesPerSecond = 60 } == nil)
         #expect(verdict(.libraryWork, twenty) { $0.items = 10 } == nil)
         #expect(verdict(.libraryWork, twenty) { $0.mouse = RunConditions.byHand } == nil)
+    }
+
+    /// Twenty drops with the pulse say how long it takes, twenty without it whether all else stands still.
+    @Test func whatMovesBesideAPulseIsToldByTheDropsWithoutIt() throws {
+        let pulsing = Array(repeating: record(work: 0.004, pulse: true, over: 0.65), count: 20), quiet = Array(repeating: record(), count: 20)
+        let summary = DropSummary(pulsing + quiet, conditions: release, plainMoves: plain)
+        func row(_ metric: Metric) throws -> DropSummary.Row { try #require(summary.rows.first { $0.metric == metric }) }
+        #expect(try row(.allStill).drops == 20 && abs(row(.allStill).worst - 100) < 0.001 && row(.allStill).verdict == .met)
+        #expect(try row(.pulseOver).drops == 20 && abs(row(.pulseOver).worst - 650) < 0.001 && row(.pulseOver).verdict == .met)
+        // The work is that of a drop as people have it: without the pulse it would be less.
+        #expect(try row(.dropWork).drops == 20 && abs(row(.dropWork).middle - 4) < 0.001)
+        #expect(try row(.missingFrames).drops == 40 && row(.missingFrames).verdict == .met)
+        #expect(summary.pulsingDrops == 20 && summary.text.contains("from the 20 drops with the pulse turned off") && summary.text.contains("from the 20 with the pulse."))
+        #expect(!DropSummary(quiet, conditions: release).text.contains("with the pulse"))
+        // One kind never proves what the other one has to.
+        #expect(verdict(.allStill, pulsing) == nil && verdict(.pulseOver, quiet) == nil)
+        #expect(verdict(.allStill, pulsing + quiet.dropLast()) == .notProven && verdict(.pulseOver, pulsing.dropLast() + quiet) == .notProven)
+        #expect(verdict(.libraryWork, pulsing.dropLast() + quiet) == .notProven)
+        // A miss of either is seen.
+        #expect(verdict(.allStill, pulsing + quiet + [record(still: 0.13)]) == .missed)
+        #expect(verdict(.pulseOver, pulsing + quiet + [record(pulse: true, over: 0.71)]) == .missed)
+        for hasPulse in [false, true] {
+            let old = record(still: 0.05, pulse: hasPulse, flashesOld: true)
+            #expect(old.values[.oldPlaceFrames] == 1 && verdict(.oldPlaceFrames, pulsing + quiet + [old]) == .missed)
+        }
+    }
+
+    @Test func onlyTheLibrarysDropsAreDoneOnceMoreWithoutAPulse() {
+        #expect(MeasureRun.series(of: .library) == [true, false] && MeasureRun.series(of: .system) == [false])
     }
 
     /// The turn of a drop is the system's change of the order and the library's work. Only the second has a limit.
@@ -403,7 +559,7 @@ struct DropRecordTests {
     @Test func limitsAreThoseOfTheStandards() {
         let limits = Metric.allCases.compactMap { metric in metric.limit.map { "\(metric.rawValue) \($0.middle) \($0.worst)" } }
         #expect(limits == [
-            "heldWork 4.0 8.0", "libraryWork 4.0 8.0", "lateFrames 0.0 1.0", "allStill 120.0 120.0", "rippleOver 700.0 700.0",
+            "heldWork 4.0 8.0", "libraryWork 4.0 8.0", "lateFrames 0.0 1.0", "allStill 120.0 120.0", "pulseOver 700.0 700.0",
             "oldPlaceFrames 0.0 0.0", "missingFrames 0.0 0.0", "twiceFrames 0.0 0.0",
         ])
     }

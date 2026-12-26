@@ -246,7 +246,7 @@ final class ShownBoard {
                 }
             }
             .modifier(ReorderContainer<Item, Int, EmptyView>(
-                groups: model.parts.map(\.id), ripple: false, move: { model.moves.append($0); $0.apply(to: &model.parts, items: \.items) }, picture: nil, state: state
+                groups: model.parts.map(\.id), pulse: false, move: { model.moves.append($0); $0.apply(to: &model.parts, items: \.items) }, picture: nil, state: state
             ))
             .frame(maxWidth: .infinity, alignment: .leading)
             .tint(Color(red: 0, green: 1, blue: 0))
@@ -538,7 +538,7 @@ final class ShownBoard {
                         }
                     }
                 }
-                .modifier(ReorderContainer<Item, Int, EmptyView>(groups: model.parts.map(\.id), ripple: false, move: { _ in }, picture: nil, state: state))
+                .modifier(ReorderContainer<Item, Int, EmptyView>(groups: model.parts.map(\.id), pulse: false, move: { _ in }, picture: nil, state: state))
             }
         }
         // 5 at 0 to 40, the empty group at 40 to 72.
@@ -591,7 +591,7 @@ final class ShownBoard {
                         }
                     }
                 }
-                .modifier(ReorderContainer<Item, Int, Color>(groups: [0, 1], ripple: false, move: { _ in }, picture: { _ in Color(red: 1, green: 0, blue: 0) }, state: state))
+                .modifier(ReorderContainer<Item, Int, Color>(groups: [0, 1], pulse: false, move: { _ in }, picture: { _ in Color(red: 1, green: 0, blue: 0) }, state: state))
             }
         }
         let model = Model([Part(id: 0, items: [Item(id: 6), Item(id: 1), Item(id: 5)]), Part(id: 1, items: [Item(id: 11)])])
@@ -627,7 +627,7 @@ final class ShownBoard {
                     .frame(width: 240)
                     ScrollView { LazyVStack(spacing: 0) { LazyReorderForEach(model.parts[1].items, in: 1, canDrop: { $0.id == 5 }) { TestRow(item: $0, model: model) } } }
                 }
-                .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0, 1], ripple: false, move: { _ in }, picture: nil, state: state))
+                .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0, 1], pulse: false, move: { _ in }, picture: nil, state: state))
             }
         }
         // 5 at 80 to 120.
@@ -662,7 +662,7 @@ final class ShownBoard {
             let content: AnyView
             let state: DragState<Int, Int>
             var body: some View {
-                content.modifier(ReorderContainer<Item, Int, EmptyView>(groups: named.ids, ripple: false, move: { _ in }, picture: nil, state: state))
+                content.modifier(ReorderContainer<Item, Int, EmptyView>(groups: named.ids, pulse: false, move: { _ in }, picture: nil, state: state))
             }
         }
         for refuses in [true, false] {

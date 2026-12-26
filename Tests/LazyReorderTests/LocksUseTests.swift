@@ -24,7 +24,7 @@ private struct LocksUse: View {
                     LazyReorderForEach($items, canDrag: { !$0.wrappedValue.hasField }) { $item in Text("Item \(item.id)") }
                 }
             }
-            .lazyReorderContainer(for: Item.self, isEnabled: !isReadOnly, ripple: false) { move in move.apply(to: &items) } picture: { Text("Item \($0.id)") }
+            .lazyReorderContainer(for: Item.self, isEnabled: !isReadOnly, pulse: false) { move in move.apply(to: &items) } picture: { Text("Item \($0.id)") }
             ScrollView {
                 LazyVStack {
                     ForEach(groups) { group in

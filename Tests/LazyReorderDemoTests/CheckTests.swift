@@ -56,7 +56,7 @@ extension MainThreadTests {
     /// The reading of a window, in one beside every screen. There a list does not scroll by itself, so each place is set.
     @Suite(.serialized) struct CheckListTests {
         @Test func readsTheLineThePictureAndTheRow() async throws {
-            let model = DemoModel(lists: DemoLists(long: DemoGroup.sample(items: 60, groups: 1, heights: .same), short: []), way: .library, markedItem: 5, look: DemoLook(hasSecondList: false, hasRipple: false))
+            let model = DemoModel(lists: DemoLists(long: DemoGroup.sample(items: 60, groups: 1, heights: .same), short: []), way: .library, markedItem: 5, look: DemoLook(hasSecondList: false, hasPulse: false))
             model.showsScrollers = false
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: CheckList.size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -127,7 +127,7 @@ extension MainThreadTests {
 
         /// The run puts each movement in the queue of the app, where it waits. Here it waits in a task.
         @Test func aLookWaitsUntilTheMovementIsHandled() async throws {
-            let model = DemoModel(lists: DemoLists(long: DemoGroup.sample(items: 60, groups: 1, heights: .same), short: []), way: .library, markedItem: 5, look: DemoLook(hasSecondList: false, hasRipple: false))
+            let model = DemoModel(lists: DemoLists(long: DemoGroup.sample(items: 60, groups: 1, heights: .same), short: []), way: .library, markedItem: 5, look: DemoLook(hasSecondList: false, hasPulse: false))
             model.showsScrollers = false
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: CheckList.size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

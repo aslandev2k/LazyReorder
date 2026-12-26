@@ -105,13 +105,6 @@ struct LateChangesTests {
         #expect(found[0].line.contains("from 500 to 657.7 ms"))
     }
 
-    /// The ripple changes the picture until 0.6 s after the release, and is meant to.
-    @Test func aRippleIsNoLateChange() {
-        func rippling(_ at: Double, _ look: UInt64) -> ScreenFrame { ScreenFrame(at: at, content: PictureContent(marked: [], fingerprint: look, beside: 1)) }
-        let frames = [rippling(9.9, 1), rippling(10.3, 2), rippling(10.6, 3)]
-        #expect(LateChanges(own: seen(frames), whole: seen(frames), release: 10, ended: 11, period: period, above: []).changes.isEmpty)
-    }
-
     @Test func aWholeScreenThatShowsNothingProvesNothing() {
         let blind = late(own: [22], whole: [])
         #expect(!blind.sawDrop && blind.changes.isEmpty && blind.lines == ["the whole screen did not show this drop"])

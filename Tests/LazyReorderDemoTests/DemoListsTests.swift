@@ -106,6 +106,8 @@ extension MainThreadTests {
         /// A run presses where the plan says the marked row is, and looks for its color there.
         @Test(arguments: DemoHeights.allCases, DragWay.possible) func theMarkedRowIsSeenWhereThePlanSays(heights: DemoHeights, way: DragWay) async throws {
             let model = DemoModel(lists: .sample(heights: heights), way: way, markedItem: 5)
+            // Either color is painted and found.
+            model.mark = way == .library ? .green : .fuchsia
             model.showsScrollers = false
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 760, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
@@ -123,7 +125,7 @@ extension MainThreadTests {
                 view.cacheDisplay(in: view.bounds, to: picture)
                 // Red and blue are swapped here, which the mark's color does not mind.
                 let data = try #require(picture.bitmapData)
-                return MarkedPixels.read(UnsafeRawBufferPointer(start: data, count: 760 * 4 * 640), width: 760, height: 640, bytesPerRow: 760 * 4).marked
+                return MarkedPixels.read(UnsafeRawBufferPointer(start: data, count: 760 * 4 * 640), width: 760, height: 640, bytesPerRow: 760 * 4, mark: model.mark).marked
             }
             func planned() throws -> ClosedRange<CGFloat> {
                 let items = model.long[0].items, index = try #require(items.firstIndex { $0.id == 5 })

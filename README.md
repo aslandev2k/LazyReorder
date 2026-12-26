@@ -117,7 +117,7 @@ In every list:
   24 by 24 points, and no `Button`: a drag that starts on one is the button's own.
 - `isEnabled: false` on `lazyReorderContainer` turns dragging off. Clicks and menus still work.
 - A picture of the row follows the pointer. Give `picture:` to draw your own.
-- `ripple: false` turns off the ripple on a drop.
+- On a drop a band in the accent color pulses once around the item. `pulse: false` turns it off.
 
 ## Requirements
 

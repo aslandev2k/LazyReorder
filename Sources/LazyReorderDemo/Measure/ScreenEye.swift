@@ -34,8 +34,6 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
     }
 
     private let queue = DispatchQueue(label: "screen-eye", qos: .userInteractive)
-    /// The columns from the left a ripple can reach, see `PictureContent.beside`.
-    private let ripple: Int
     private let seen = OSAllocatedUnfairLock(initialState: Seen())
     private let stream = OSAllocatedUnfairLock<SCStream?>(uncheckedState: nil)
 
@@ -43,10 +41,12 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
     private let beat: Int
 
     let part: ScreenPart
+    /// The color of the item that is looked for.
+    private let mark: MarkedPixels.Mark
 
-    init(ripple: Int = 0, beat: Int = 0, part: ScreenPart = .everything) {
+    init(beat: Int = 0, part: ScreenPart = .everything, mark: MarkedPixels.Mark = .fuchsia) {
         self.part = part
-        self.ripple = ripple
+        self.mark = mark
         self.beat = beat
     }
 
@@ -131,7 +131,7 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
         let height = CVPixelBufferGetHeight(picture), bytesPerRow = CVPixelBufferGetBytesPerRow(picture)
         let content = MarkedPixels.read(
             UnsafeRawBufferPointer(start: start, count: height * bytesPerRow),
-            width: CVPixelBufferGetWidth(picture) - beat, height: height, bytesPerRow: bytesPerRow, ripple: ripple
+            width: CVPixelBufferGetWidth(picture) - beat, height: height, bytesPerRow: bytesPerRow, mark: mark
         )
         if let last = seen.withLock({ $0.compared }) {
             let now = Array(UnsafeRawBufferPointer(start: start, count: height * bytesPerRow))

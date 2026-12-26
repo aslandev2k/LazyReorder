@@ -34,7 +34,7 @@ nonisolated struct LateChange: Codable, Equatable, Sendable {
 /// whole screen are recorded at the same time, and what only the whole screen shows is not the demo's.
 ///
 /// While the demo's own windows change, a change of another app at the same time is not told apart.
-/// The columns under a ripple are left out, as in `Metric.allStill`.
+/// Only for a drop with no pulse, as `Metric.allStill`: the pulse changes the picture for longer than the limit.
 nonisolated struct LateChanges: Codable, Equatable, Sendable {
     /// What one recorder has seen, oldest first, from before the release on.
     struct Seen: Sendable {
@@ -99,10 +99,9 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
         return head + none + (partly == 0 ? "" : ". The whole screen was not fully seen after \(partly) of the drops")
     }
 
-    /// When the picture became another one, but for the columns under a ripple: from the last look that did
-    /// not show it yet to the frame that does.
+    /// When the picture became another one: from the last look that did not show it yet to the frame that does.
     private static func changes(_ seen: Seen) -> [ClosedRange<Double>] {
-        zip(seen.frames, seen.frames.dropFirst()).filter { $0.content.beside != $1.content.beside }.map { last, next in
+        zip(seen.frames, seen.frames.dropFirst()).filter { $0.content.fingerprint != $1.content.fingerprint }.map { last, next in
             // A picture that is the same may be noted as a look only. Without it a change after a long rest would be as long as the rest.
             let look = seen.looks.last { $0 < next.at } ?? last.at
             return min(max(last.at, look), next.at)...next.at

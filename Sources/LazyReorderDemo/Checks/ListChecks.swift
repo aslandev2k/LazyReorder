@@ -15,7 +15,7 @@ extension CheckRun {
     private func show(_ id: String, marked: Int, takesItems: Bool? = nil) async throws -> BothLists {
         guard let demoCase = DemoCase.all.first(where: { $0.id == id }) else { throw RunFailure("there is no case \(id)") }
         var look = demoCase.look, lists = demoCase.lists
-        look.hasRipple = false
+        look.hasPulse = false
         if let takesItems { for index in lists.short.indices { lists.short[index].takesItems = takesItems } }
         let both = BothLists(try await show(lists, marked: marked, look: look, size: BothLists.size))
         guard both.frames.count == 2 else { throw RunFailure("there are \(both.frames.count) lists, not 2") }

@@ -131,7 +131,7 @@ extension ShownListTests {
                 LazyVStack(spacing: 0) { ForEach(model.parts) { part in LazyReorderForEach(part.items, in: part.id) { TestRow(item: $0, model: model) } } }
             }
             .contentMargins(.all, 20)
-            .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0, 1, 2], ripple: false, move: { _ in }, picture: nil, state: state)))
+            .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0, 1, 2], pulse: false, move: { _ in }, picture: nil, state: state)))
             host.sizingOptions = []
             window.contentView = host
             defer { window.contentView = nil }

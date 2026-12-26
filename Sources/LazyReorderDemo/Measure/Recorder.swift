@@ -17,8 +17,6 @@ final class Recorder {
     /// Looks at the whole screen meanwhile, only to tell where a late change comes from. No number is made of it.
     let wholeEye: ScreenEye?
     private let above = AboveWatch()
-    /// The columns from the left a ripple can reach. 0: there is none, or it is not known where.
-    private let ripple: Int
     let watch = MainThreadWatch()
     private(set) var framesPerSecond = 0
     private var pressed = 0.0
@@ -29,12 +27,12 @@ final class Recorder {
     ///   - hasBeat: whether a `Beat` is in the picture.
     ///   - part: whose windows the numbers are made of.
     ///   - hasWholeEye: whether the whole screen is recorded too, see `lateChanges`.
-    init(model: DemoModel, ripple: Int = 0, hasBeat: Bool = false, part: ScreenPart = .everything, hasWholeEye: Bool = false) {
+    init(model: DemoModel, hasBeat: Bool = false, part: ScreenPart = .everything, hasWholeEye: Bool = false) {
         self.model = model
-        self.ripple = ripple
+        model.mark = .apartFromAccent
         let beat = hasBeat ? Beat.width : 0
-        eye = ScreenEye(ripple: ripple, beat: beat, part: part)
-        wholeEye = hasWholeEye ? ScreenEye(ripple: ripple, beat: beat, part: .everything) : nil
+        eye = ScreenEye(beat: beat, part: part, mark: model.mark)
+        wholeEye = hasWholeEye ? ScreenEye(beat: beat, part: .everything, mark: model.mark) : nil
     }
 
     /// Starts to look at the part of the screen the view covers.
@@ -86,6 +84,15 @@ final class Recorder {
     /// - Parameter time: when the button went up. Not when it was noticed: the drop's own work may lie in between.
     func letGo(at time: Double = CACurrentMediaTime()) { release = time }
 
+    /// Whether a drop is to show a pulse now.
+    private var hasPulse: Bool {
+        Self.hasPulse(way: model.way, look: model.look, isMotionReduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    nonisolated static func hasPulse(way: DragWay, look: DemoLook, isMotionReduced: Bool) -> Bool {
+        way == .library && look.hasPulse && !isMotionReduced
+    }
+
     /// Whether the marked item has left its place since it was pressed.
     var hasMovedMark: Bool { !old.isEmpty && eye.last?.content.marked != old }
 
@@ -132,9 +139,9 @@ final class Recorder {
     }
 
     /// What changed in the picture of the last drop too late, and where it came from. Call it after `finish`.
-    /// None: the whole screen is not recorded.
+    /// None: the whole screen is not recorded, or the drop has a pulse.
     func lateChanges() async throws -> LateChanges? {
-        guard let wholeEye else { return nil }
+        guard let wholeEye, !hasPulse else { return nil }
         // The last pictures come a little after they were shown. If they never come, those frames count as not seen.
         let ended = CACurrentMediaTime()
         while CACurrentMediaTime() < ended + 0.25, (wholeEye.looks.last ?? 0) < ended { try await Task.sleep(for: .milliseconds(5)) }
@@ -165,7 +172,7 @@ final class Recorder {
             frames: eye.frames, looks: eye.looks, until: CACurrentMediaTime(),
             old: item == model.markedItem ? old : [], place: self.place(isRun: aim != nil),
             turns: watch.turns, ticks: watch.ticks, calls: model.calls,
-            builtRows: model.built.inList.highest, keptRows: model.built.kept.highest, evaluations: model.built.evaluations, hasRipple: model.way == .library, isRippleKnown: ripple > 0,
+            builtRows: model.built.inList.highest, keptRows: model.built.kept.highest, evaluations: model.built.evaluations, hasPulse: hasPulse,
             order: rows.prefix(Self.orderLength).map(\.id), expectedOrder: aim?.order, flaw: flaw
         ))
     }

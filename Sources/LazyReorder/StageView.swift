@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Covers the container and takes no clicks. It takes the picture of an item, moves it with the pointer,
-/// tells when the drag is cancelled, and shows the ripple.
+/// tells when the drag is cancelled, and shows the pulse.
 final class StageView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -34,7 +34,7 @@ final class StageView: NSView {
     /// The same area with its edges on whole pixels, so that a picture of it is as sharp as the row.
     func onPixels(_ area: CGRect) -> CGRect { backingAlignedRect(area, options: .alignAllEdgesNearest) }
 
-    /// What the window shows in a part of the container, without the ripple that may still run there.
+    /// What the window shows in a part of the container, without the pulse that may still run there.
     func picture(of area: CGRect) -> CGImage? {
         guard let window, let content = window.contentView, area.width >= 1, area.height >= 1 else { return nil }
         if let root = content.layer {
@@ -73,7 +73,7 @@ final class StageView: NSView {
         held.contents = image
         held.contentsGravity = .resize
         held.frame = place
-        // Above the ripple of the last drop.
+        // Above the pulse of the last drop.
         held.zPosition = 1
         if held.superlayer == nil { layer?.addSublayer(held) }
     }
@@ -116,75 +116,106 @@ final class StageView: NSView {
     var isListening: Bool { cancelWatch.isListening }
     #endif
 
-    // MARK: The ripple
+    // MARK: The pulse
 
     #if DEBUG
-    /// For a test: how many were started. A window that is not shown throws its animations away.
-    private(set) var ripples = 0
+    /// For a test: the row, the area and the release of each one that was started. A window that is not shown
+    /// throws its animations away.
+    private(set) var pulses: [(row: CGRect, area: CGRect, release: CFTimeInterval)] = []
     #endif
 
-    /// How far a ring gets, in points from the pointer.
-    static let rippleRadius: CGFloat = 160
-    private static let ringTime = 0.46
-    private static let ringDelay = 0.08
-    private static let ringCount = 3
-    /// From the release to the end of the last ring.
-    static let rippleTime = ringTime + ringDelay * Double(ringCount - 1)
+    /// How wide the band is at first and at the end, in points from the border of the row.
+    static let pulseWidth: (first: CGFloat, last: CGFloat) = (2, 12)
+    /// Of the band's inner edge, which is the border of the row.
+    static let pulseCorner: CGFloat = 6
+    static let pulseTime = 0.55
+    /// From the release to the end of the pulse, at most.
+    static let pulseLimit = 0.7
 
-    /// Rings that spread from a point, drawn by the window server: the main thread only starts them.
-    /// - Parameters:
-    ///   - area: where the list can be seen. The rings are cut off at its edge.
-    ///   - start: when the button went up, in seconds of the media clock.
-    func ripple(at point: CGPoint, in area: CGRect?, since start: CFTimeInterval = CACurrentMediaTime()) {
-        guard let layer else { return }
-        #if DEBUG
-        ripples += 1
-        #endif
-        let area = area ?? bounds
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let water = CALayer()
-        water.frame = area
-        water.masksToBounds = true
-        layer.addSublayer(water)
-        // Runs when the last ring is over.
-        CATransaction.setCompletionBlock { MainActor.assumeIsolated { water.removeFromSuperlayer() } }
-        let now = water.convertTime(start, from: nil)
-        for number in 0..<Self.ringCount {
-            let ring = Self.ring()
-            ring.position = CGPoint(x: point.x - area.minX, y: point.y - area.minY)
-            let grow = CABasicAnimation(keyPath: "transform.scale")
-            grow.fromValue = 0.04
-            grow.toValue = 1
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.8 / Double(number + 1)
-            fade.toValue = 0
-            let both = CAAnimationGroup()
-            both.animations = [grow, fade]
-            both.duration = Self.ringTime
-            both.beginTime = now + Self.ringDelay * Double(number)
-            both.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            ring.add(both, forKey: "ripple")
-            water.addSublayer(ring)
+    /// The band around one row, from its start until it is over or taken away.
+    final class Pulse {
+        fileprivate let clip: CALayer = StillLayer()
+        fileprivate let band: CALayer = StillLayer()
+
+        /// Puts it where the row stands now. No transaction of its own, as for the held picture: it moves in the same
+        /// frame as the row.
+        func follow(_ row: CGRect, in area: CGRect) {
+            // A row is often as wide as the list: at its sides there is room only past the list.
+            let seen = area.insetBy(dx: -pulseWidth.last, dy: 0)
+            if clip.frame != seen { clip.frame = seen }
+            band.position = CGPoint(x: row.midX - seen.minX, y: row.midY - seen.minY)
         }
-        CATransaction.commit()
+
+        func end() { clip.removeFromSuperlayer() }
+
+        #if DEBUG
+        /// For a test: what cuts it off, with the band in it.
+        var clipLayer: CALayer { clip }
+        #endif
     }
 
-    /// A light crest with a dark edge, so that it is seen on light and on dark rows. Not seen by itself:
-    /// only its animation shows it.
-    private static func ring() -> CALayer {
-        let ring = CALayer()
-        ring.opacity = 0
-        for (inset, width, color) in [(0.0, 5.0, CGColor(gray: 0, alpha: 0.22)), (2.0, 2.5, CGColor(gray: 1, alpha: 0.9))] {
-            let radius = rippleRadius - 3 - inset
-            let line = CAShapeLayer()
-            line.path = CGPath(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2), transform: nil)
-            line.fillColor = nil
-            line.strokeColor = color
-            line.lineWidth = width
-            ring.addSublayer(line)
+    /// A band around a row that grows outward and fades away. The window server draws it: the main thread only starts it.
+    /// - Parameters:
+    ///   - row: where it stands, also the part of it that is not seen. Only the band's round corners touch those of the row.
+    ///   - area: where the list can be seen. The pulse is cut off at its upper and lower edge.
+    ///   - start: when the button went up, in seconds of the media clock.
+    ///   - over: called when nothing of it is left.
+    @discardableResult
+    func pulse(around row: CGRect, in area: CGRect?, since start: CFTimeInterval = CACurrentMediaTime(), over: @escaping (Pulse) -> Void = { _ in }) -> Pulse? {
+        guard let layer else { return nil }
+        let area = area ?? bounds
+        #if DEBUG
+        pulses.append((row, area, start))
+        #endif
+        let width = Self.pulseWidth, shown = Pulse(), clip = shown.clip, band = shown.band
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shown.follow(row, in: area)
+        clip.masksToBounds = true
+        layer.addSublayer(clip)
+        CATransaction.setCompletionBlock {
+            MainActor.assumeIsolated {
+                shown.end()
+                over(shown)
+            }
         }
-        return ring
+
+        // The border of a plain layer lies inside of its bounds. Both grow by the same, so its inner edge stays at the
+        // row, and that is no work for the main thread, as a path would be.
+        band.borderColor = color(.controlAccentColor)
+        // Not seen by itself: only its animation shows it.
+        band.opacity = 0
+        func box(_ width: CGFloat) -> CGRect { CGRect(x: 0, y: 0, width: row.width + 2 * width, height: row.height + 2 * width) }
+        let corner = min(Self.pulseCorner, row.width / 2, row.height / 2)
+        let pulse = CAAnimationGroup()
+        pulse.animations = [
+            Self.change("bounds", from: box(width.first), to: box(width.last)),
+            Self.change("borderWidth", from: width.first, to: width.last),
+            Self.change("cornerRadius", from: corner + width.first, to: corner + width.last),
+            Self.change("opacity", from: 0.75, to: 0),
+        ]
+        pulse.duration = Self.pulseTime
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        // From now, so that it is seen at the border. Late, it is under way already: over in time all the same.
+        pulse.beginTime = clip.convertTime(min(CACurrentMediaTime(), start + Self.pulseLimit - Self.pulseTime), from: nil)
+        band.add(pulse, forKey: "pulse")
+        clip.addSublayer(band)
+        CATransaction.commit()
+        return shown
+    }
+
+    private static func change(_ key: String, from first: Any, to last: Any) -> CABasicAnimation {
+        let change = CABasicAnimation(keyPath: key)
+        change.fromValue = first
+        change.toValue = last
+        return change
+    }
+
+    /// As it looks in this view now, light or dark. A layer does not follow the appearance by itself.
+    func color(_ color: NSColor) -> CGColor {
+        var seen = color.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { seen = color.cgColor }
+        return seen
     }
 }
 

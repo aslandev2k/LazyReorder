@@ -533,7 +533,7 @@ struct GroupStateTests {
                 }
             }
             .modifier(ReorderContainer<Item, Int, EmptyView>(
-                groups: model.parts.map(\.id), ripple: false, move: { model.moves.append($0); $0.apply(to: &model.parts, items: \.items) }, picture: nil, state: state
+                groups: model.parts.map(\.id), pulse: false, move: { model.moves.append($0); $0.apply(to: &model.parts, items: \.items) }, picture: nil, state: state
             ))
         }
     }
@@ -637,7 +637,7 @@ struct GroupStateTests {
                 }
             }
             .modifier(ReorderContainer<Item, Int, EmptyView>(
-                groups: model.parts.map(\.id), ripple: false, move: { model.moves.append($0) }, picture: nil, state: state
+                groups: model.parts.map(\.id), pulse: false, move: { model.moves.append($0) }, picture: nil, state: state
             ))
         }
     }

@@ -29,12 +29,13 @@ A limit is never raised to make a check pass.
 - **The first frame after the release shows the new order.** No frame shows the item back in its
   old place, missing, or twice.
 - Nothing slides: in that same frame the picture is gone and every item stands in its place.
-- The next drag can start at once, also while the ripple of the last drop still runs.
+- The next drag can start at once, also while the pulse of the last drop still runs.
 - The app is told once for each drop, never while the item is held.
 - Scroll place, selection and keyboard focus stay as they are.
-- A ripple spreads from the pointer over the dropped item and those beside it, like a drop that
-  falls into water. It is only drawn on top: no item moves for it, clicks and drags go through it,
-  and it is over 0.7 s after the release.
+- A pulse shows where the item was dropped: one band in the accent color around the item, at its new
+  place, that grows outward from its border and fades away. It lies around the item: only its round
+  corners touch the corners of the item. It is only drawn on top: no item moves for it, clicks and
+  drags go through it, and it is over 0.7 s after the release.
 
 ## 4. Smooth
 
@@ -45,14 +46,14 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
 | Main thread's own work in one turn, while an item is held | 4 ms | 8 ms |
 | The library's part of the same, in the 0.5 s after the release | 4 ms | 8 ms |
 | Frames late by one or more, from the release to 0.5 s after it | 0 | 1 |
-| Time until everything but the ripple stands still | 0.12 s | 0.12 s |
+| Time until everything but the pulse stands still | 0.12 s | 0.12 s |
 
 - These are measured with plain rows. While an item is held the whole turn counts. After the release
   the library's part counts: the most work in one turn, less SwiftUI's own part, which is the middle
   value of the same moves made without the library in the same run, the lower one of two in the
   middle. The whole turn is always shown beside it. The app's own work in the move is measured apart.
 - Only items whose place or content changed are evaluated again.
-- With Reduce Motion there is no ripple.
+- With Reduce Motion there is no pulse.
 
 ## 5. Groups
 
