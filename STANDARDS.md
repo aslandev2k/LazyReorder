@@ -12,21 +12,29 @@ A limit is never raised to make a check pass.
 
 ## 2. Drag
 
-- An item follows the pointer from its first movement. The others make room where it would land.
+- A picture of the item follows the pointer from its first movement, held at the point where it was
+  taken. It looks exactly like the item at the press; the app can give another picture instead.
 - Held near the top or bottom edge, the list scrolls by itself, to its very start and end.
 - A click still works, a slightly shaky one too. A right click still opens the item's menu.
-- Esc, a drop outside, and the window or app losing the keyboard cancel the drag: the item goes
-  back in one movement, and the app is not told of any move.
+- Esc, a drop outside, and the window or app losing the keyboard cancel the drag: the
+  picture and the line are gone at once, no item moves, and the app is not told of any move.
 - A drop on the item's own place is not a move either.
+- While an item is held no other item moves. Its own row stays where it is, dimmed to 40 %, and a
+  line shows where it would land. The line is drawn above the picture, which never hides it.
+- The place depends on the pointer alone: over the upper half of a row it is before that row, over
+  the lower half after it. The size of the item and of its picture changes nothing.
 
 ## 3. Drop
 
 - **The first frame after the release shows the new order.** No frame shows the item back in its
   old place, missing, or twice.
-- One movement: the item goes from the pointer to its place and stops.
-- The next drag can start at once, also while the last item still settles.
+- Nothing slides: in that same frame the picture is gone and every item stands in its place.
+- The next drag can start at once, also while the ripple of the last drop still runs.
 - The app is told once for each drop, never while the item is held.
 - Scroll place, selection and keyboard focus stay as they are.
+- A ripple spreads from the pointer over the dropped item and those beside it, like a drop that
+  falls into water. It is only drawn on top: no item moves for it, clicks and drags go through it,
+  and it is over 0.7 s after the release.
 
 ## 4. Smooth
 
@@ -37,15 +45,16 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
 | Main thread's own work in one turn, while an item is held | 4 ms | 8 ms |
 | The same, in the 0.5 s after the release | 4 ms | 8 ms |
 | Frames late by one or more, from the release to 0.5 s after it | 0 | 1 |
-| Time until everything stands still | 0.12 s | 0.12 s |
+| Time until everything but the ripple stands still | 0.12 s | 0.12 s |
 
 - These count the library's work with plain rows. The app's own work in the move is measured apart.
 - Only items whose place or content changed are evaluated again.
-- With Reduce Motion an item is in place at once, with no slide.
+- With Reduce Motion there is no ripple.
 
 ## 5. Groups
 
-- An item can be dropped into another group of the same list, also an empty one.
+- An item can be dropped into another group of the same list, also an empty one. An empty group has
+  no line: its background changes while the item is over it.
 - An item can be dropped into another list in the same window, also an empty one. While it
   crosses, it is drawn above both lists and is never cut off at an edge.
 - Headings stay where they are. On either side of a heading it is clear which group gets the item.
@@ -53,7 +62,7 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
 ## 6. Items of any height
 
 - Items of very different heights in one list, from one line to taller than the visible area.
-- The gap has the height of the dragged item.
+- The line is right between two items, whatever their heights and the height of the dragged one.
 - A height that changes on screen, also during a drag, moves the others with no jump.
 - The heights of items never built are not needed.
 
@@ -65,7 +74,7 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
 
 ## How it is proven
 
-- Rules that can be decided from plain values (which gap, which offset, how far to scroll) are
+- Rules that can be decided from plain values (which place, where the line is, how far to scroll) are
   separate from the views and have unit tests.
 - What is seen is checked in the demo app with real drags: every frame from the release to 0.5 s
   after it, and the item's place in each.
