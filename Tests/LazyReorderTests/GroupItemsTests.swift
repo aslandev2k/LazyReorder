@@ -1,0 +1,46 @@
+import SwiftUI
+import Testing
+@testable import LazyReorder
+
+struct GroupItemsTests {
+    private final class Reads { var count = 0 }
+    /// Counts how often an id is asked for.
+    private struct Thing: Identifiable {
+        let number: Int
+        let reads: Reads
+        var id: Int { reads.count += 1; return number }
+    }
+
+    private func items(_ count: Int, _ reads: Reads = Reads()) -> GroupItems<Int> { GroupItems((0..<count).map { Thing(number: $0, reads: reads) }) }
+
+    @Test func findsEveryItemFromEveryPlace() {
+        let five = items(5)
+        for hint in -3...8 { for wanted in 0..<5 { #expect(five.index(of: wanted, near: hint) == wanted) } }
+        #expect(five.index(of: 9, near: 2) == nil && items(0).index(of: 0, near: 0) == nil)
+        #expect(items(1).index(of: 0, near: 0) == 0)
+    }
+
+    /// The length of the group makes no difference beside the hint.
+    @Test func aLongGroupIsNotReadThrough() {
+        let reads = Reads(), long = items(10_000, reads)
+        #expect(long.index(of: 9_000, near: 9_000) == 9_000 && reads.count == 1)
+        reads.count = 0
+        #expect(long.index(of: 9_020, near: 9_000) == 9_020 && reads.count <= 41)
+    }
+
+    /// `LazyReorderForEach($items)`: the items themselves, as they were, also when they are gone from the app's data.
+    @Test func aBindingIsReadOnce() {
+        var things = (0..<5).map { Thing(number: $0, reads: Reads()) }
+        let group = GroupItems<Int>.of(Binding(get: { things }, set: { things = $0 }))
+        things = []
+        #expect(group.count == 5 && group.index(of: 4, near: 0) == 4 && (group.item(4) as? Thing)?.number == 4)
+    }
+
+    /// Also a part of an array, whose places do not start at 0.
+    @Test func countsFromTheStartOfAnyCollection() {
+        let part = (0..<20).map { Thing(number: $0, reads: Reads()) }[5..<10]
+        let group = GroupItems(part)
+        #expect(group.count == 5 && group.id(0) == 5 && group.index(of: 9, near: 0) == 4)
+        #expect((group.item(1) as? Thing)?.number == 6)
+    }
+}

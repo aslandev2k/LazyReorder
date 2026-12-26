@@ -13,14 +13,23 @@ final class Recorder {
     static let orderLength = 30
 
     let model: DemoModel
-    let eye = ScreenEye()
+    let eye: ScreenEye
+    /// The columns from the left a ripple can reach. 0: there is none, or it is not known where.
+    private let ripple: Int
     let watch = MainThreadWatch()
     private(set) var framesPerSecond = 0
     private var pressed = 0.0
     private var release = 0.0
     private var old: [PixelRange] = []
 
-    init(model: DemoModel) { self.model = model }
+    /// - Parameters:
+    ///   - hasBeat: whether a `Beat` is in the picture.
+    ///   - isOwnOnly: whether only this app's windows are recorded. The system draws its drag in another app's.
+    init(model: DemoModel, ripple: Int = 0, hasBeat: Bool = false, isOwnOnly: Bool = false) {
+        self.model = model
+        self.ripple = ripple
+        eye = ScreenEye(ripple: ripple, beat: hasBeat ? Beat.width : 0, isOwnOnly: isOwnOnly)
+    }
 
     /// Starts to look at the part of the screen the view covers.
     func start(_ view: NSView) async throws {
@@ -113,7 +122,7 @@ final class Recorder {
             frames: eye.frames, looks: eye.looks, until: CACurrentMediaTime(),
             old: item == model.markedItem ? old : [], place: self.place(isRun: aim != nil),
             turns: watch.turns, ticks: watch.ticks, calls: model.calls,
-            builtRows: model.built.inList.highest, keptRows: model.built.kept.highest, evaluations: model.built.evaluations,
+            builtRows: model.built.inList.highest, keptRows: model.built.kept.highest, evaluations: model.built.evaluations, hasRipple: model.way == .library, isRippleKnown: ripple > 0,
             order: rows.prefix(Self.orderLength).map(\.id), expectedOrder: aim?.order, flaw: flaw
         ))
     }

@@ -1,6 +1,6 @@
 /// The numbers of one drop. Those with a limit are lines of STANDARDS.md.
 nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, Sendable {
-    case heldWork, dropWork, lateFrames, longestStop, allStill, itemStill, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames
+    case heldWork, dropWork, lateFrames, longestStop, allStill, rippleOver, itemStill, heldFrames, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames
     case moveAt, moveWork, evaluatedRows, builtRows, keptRows
 
     var title: String {
@@ -9,8 +9,10 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
         case .dropWork: "Most work in one turn, 0.5 s after (ms)"
         case .lateFrames: "Late frames, 0.5 s after"
         case .longestStop: "Longest stop of the main thread, 0.5 s after (ms)"
-        case .allStill: "Until everything stands still (ms)"
+        case .allStill: "Until everything but a ripple stands still (ms)"
+        case .rippleOver: "Until the ripple is over (ms)"
         case .itemStill: "Until the item stands still (ms)"
+        case .heldFrames: "Frames before the first one with the new order"
         case .oldPlaceFrames: "Frames with the item in its old place"
         case .missingFrames: "Frames without the item"
         case .twiceFrames: "Frames with the item twice"
@@ -29,8 +31,9 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
         case .heldWork, .dropWork: (4, 8)
         case .lateFrames: (0, 1)
         case .allStill: (120, 120)
+        case .rippleOver: (700, 700)
         case .oldPlaceFrames, .missingFrames, .twiceFrames: (0, 0)
-        case .longestStop, .itemStill, .unseenFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
+        case .longestStop, .itemStill, .heldFrames, .unseenFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
         }
     }
 
@@ -111,6 +114,10 @@ nonisolated struct DropRecord: Codable, Sendable {
         var keptRows: Int
         /// When a row was evaluated.
         var evaluations: [Double]
+        /// Whether the way to drag shows a ripple.
+        var hasRipple = false
+        /// Whether the part of the picture beside the ripple is known. By hand it is not.
+        var isRippleKnown = true
         /// The first items of the group after the drop, and those there should be, if known.
         var order: [Int]
         var expectedOrder: [Int]?
@@ -138,6 +145,8 @@ nonisolated struct DropRecord: Codable, Sendable {
     let turns: [TurnNote]
     /// Milliseconds from the release to each tick of the display.
     let ticks: [Double]
+    /// Milliseconds from the release to each time the screen was looked at.
+    let looks: [Double]
     /// The stretches in which the main thread was late for a frame.
     let stops: [TurnNote]
     let values: [Metric: Double]
@@ -164,6 +173,7 @@ nonisolated struct DropRecord: Codable, Sendable {
             TurnNote(ms: ($0.start - release) * 1000, length: ($0.end - $0.start) * 1000, work: $0.work * 1000)
         }
         ticks = raw.ticks.map(\.frame).filter { $0 >= release && $0 <= end }.map { ($0 - release) * 1000 }
+        looks = raw.looks.filter { $0 >= release - 0.1 && $0 <= end }.map { ($0 - release) * 1000 }
         stops = late.map { TurnNote(ms: ($0.lowerBound - release) * 1000, length: ($0.upperBound - $0.lowerBound) * 1000, work: Turn.mostWork(in: raw.turns, from: $0.lowerBound, to: $0.upperBound) * 1000) }
 
         var values: [Metric: Double] = [
@@ -177,14 +187,19 @@ nonisolated struct DropRecord: Codable, Sendable {
             .builtRows: Double(raw.builtRows),
             .keptRows: Double(raw.keptRows),
         ]
+        if raw.hasRipple {
+            values[.rippleOver] = shown.rippleOver
+            if !raw.isRippleKnown { values[.allStill] = nil }
+        }
         if !raw.old.isEmpty {
             values[.itemStill] = shown.itemStill
+            values[.heldFrames] = Double(shown.count(.held))
             values[.oldPlaceFrames] = Double(shown.count(.old))
             values[.missingFrames] = Double(shown.count(.missing))
             values[.twiceFrames] = Double(shown.count(.twice))
         }
         // It never got there: the time is at least as long as it was waited for, not none.
-        if outcome == .notShown {
+        if outcome == .notShown, values[.allStill] != nil {
             values[.allStill] = max(shown.allStill, (raw.until - release) * 1000)
             values[.itemStill] = max(shown.itemStill, (raw.until - release) * 1000)
         }
@@ -194,6 +209,8 @@ nonisolated struct DropRecord: Codable, Sendable {
         }
         self.values = values
     }
+
+    var sawEveryFrame: Bool { values[.unseenFrames] == 0 }
 
     /// One line for one drop.
     var line: String {
@@ -221,6 +238,8 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     var mouse: String
     var isRelease: Bool
     var framesPerSecond: Int
+    /// Whether a strip that changes at every frame kept the display at its full rate, see `Beat`.
+    var hasBeat = false
 
     static let neededDrops = 20
     static let byHand = "by hand"
@@ -242,7 +261,7 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     }
 
     var text: String {
-        "\(way), \(items) items, heights \(heights), mouse \(mouse), \(isRelease ? "release" : "debug") build, \(framesPerSecond) frames a second"
+        "\(way), \(items) items, heights \(heights), mouse \(mouse), \(isRelease ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasBeat ? ", kept there by a strip at the edge" : "")"
     }
 }
 
@@ -284,7 +303,8 @@ nonisolated struct DropSummary: Codable, Sendable {
             guard let middle = Self.middle(values), let worst = values.max() else { return nil }
             var verdict: Verdict?
             if let limit = metric.limit, conditions.problems.isEmpty {
-                let sawAll = !metric.needsEveryFrame || counted.allSatisfy { $0.values[.unseenFrames] == 0 }
+                // What breaks the limit counts in every drop. To prove that nothing does, enough of them must be fully seen.
+                let sawAll = !metric.needsEveryFrame || counted.count { $0.sawEveryFrame && $0.outcome == .landed } >= RunConditions.neededDrops
                 if middle > limit.middle || worst > limit.worst { verdict = .missed }
                 else { verdict = landed >= RunConditions.neededDrops && sawAll ? .met : .notProven }
             }

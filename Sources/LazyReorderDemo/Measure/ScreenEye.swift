@@ -14,17 +14,36 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
         /// When the picture last became another one.
         var changedAt = 0.0
         var problem: String?
+        /// Whether a picture that is the same as the last one shows that a frame was not seen.
+        var isBeating = false
+        /// The last picture, kept only to find out what changes.
+        var compared: [UInt8]?
+        var changes: CGRect?
     }
 
     private let queue = DispatchQueue(label: "screen-eye", qos: .userInteractive)
+    /// The columns from the left a ripple can reach, see `PictureContent.beside`.
+    private let ripple: Int
     private let seen = OSAllocatedUnfairLock(initialState: Seen())
     private let stream = OSAllocatedUnfairLock<SCStream?>(uncheckedState: nil)
+
+    /// The columns at the right edge that are left out, see `Beat`.
+    private let beat: Int
+
+    /// Whether only windows of this app are seen, so that nothing of another app over them counts as theirs.
+    private let isOwnOnly: Bool
+
+    init(ripple: Int = 0, beat: Int = 0, isOwnOnly: Bool = false) {
+        self.isOwnOnly = isOwnOnly
+        self.ripple = ripple
+        self.beat = beat
+    }
 
     static var isAllowed: Bool { CGPreflightScreenCaptureAccess() }
 
     /// - Parameter area: points from the top left corner of the display.
     func start(_ area: CGRect, on display: CGDirectDisplayID) async throws {
-        seen.withLock { $0 = Seen() }
+        seen.withLock { $0 = Seen(isBeating: beat > 0) }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let screen = content.displays.first(where: { $0.displayID == display }) else { throw RunFailure("the display is not there to record") }
         let wanted = SCStreamConfiguration()
@@ -36,11 +55,22 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
         wanted.pixelFormat = kCVPixelFormatType_32BGRA
         wanted.colorSpaceName = CGColorSpace.sRGB
         wanted.queueDepth = 8
-        let stream = SCStream(filter: SCContentFilter(display: screen, excludingWindows: []), configuration: wanted, delegate: self)
+        let own = content.applications.filter { $0.processID == getpid() }
+        if isOwnOnly, own.isEmpty { throw RunFailure("the window is not there to record") }
+        let filter = isOwnOnly ? SCContentFilter(display: screen, including: own, exceptingWindows: []) : SCContentFilter(display: screen, excludingWindows: [])
+        let stream = SCStream(filter: filter, configuration: wanted, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
         self.stream.withLockUnchecked { $0 = stream }
     }
+
+    /// Finds out which part of a picture that never stands still changes. Too slow for a measurement.
+    func startComparing() { seen.withLock { $0.compared = []; $0.changes = nil } }
+    /// In points from the top left corner of the area.
+    var changes: CGRect? { seen.withLock { $0.changes } }
+
+    /// The strip no longer changes: from now on a picture that is the same counts as seen.
+    func stopBeat() { seen.withLock { $0.isBeating = false } }
 
     func stop() async {
         let running = stream.withLockUnchecked { stream in defer { stream = nil }; return stream }
@@ -56,6 +86,7 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
         }
     }
 
+    var isBeating: Bool { seen.withLock { $0.isBeating } }
     var looks: [Double] { seen.withLock { $0.looks } }
     var frames: [ScreenFrame] { seen.withLock { $0.frames } }
     var last: ScreenFrame? { seen.withLock { $0.last } }
@@ -67,6 +98,8 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
               let status = (notes[.status] as? Int).flatMap(SCFrameStatus.init(rawValue:))
         else { return }
         if status == .idle {
+            // With a beat every frame is another one: a picture that is the same shows that one was not seen.
+            guard !seen.withLock({ $0.isBeating }) else { return }
             // The host's clock counts the same ticks as the media clock.
             let at = (notes[.displayTime] as? UInt64).map(Clock.seconds) ?? CMSampleBufferGetPresentationTimeStamp(buffer).seconds
             return seen.withLock { $0.looks.append(at) }
@@ -82,8 +115,18 @@ nonisolated final class ScreenEye: NSObject, SCStreamOutput, SCStreamDelegate, S
         let height = CVPixelBufferGetHeight(picture), bytesPerRow = CVPixelBufferGetBytesPerRow(picture)
         let content = MarkedPixels.read(
             UnsafeRawBufferPointer(start: start, count: height * bytesPerRow),
-            width: CVPixelBufferGetWidth(picture), height: height, bytesPerRow: bytesPerRow
+            width: CVPixelBufferGetWidth(picture) - beat, height: height, bytesPerRow: bytesPerRow, ripple: ripple
         )
+        if let last = seen.withLock({ $0.compared }) {
+            let now = Array(UnsafeRawBufferPointer(start: start, count: height * bytesPerRow))
+            let box = last.count == now.count ? last.withUnsafeBytes { one in
+                now.withUnsafeBytes { MarkedPixels.difference(one, $0, width: CVPixelBufferGetWidth(picture), height: height, bytesPerRow: bytesPerRow) }
+            } : nil
+            seen.withLock { seen in
+                seen.compared = now
+                if let box { seen.changes = seen.changes?.union(box) ?? box }
+            }
+        }
         let frame = ScreenFrame(at: Clock.seconds(ticks: ticks), content: content)
         seen.withLock { 
             $0.frames.append(frame)

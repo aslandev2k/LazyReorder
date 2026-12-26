@@ -15,6 +15,13 @@ nonisolated struct DropPlan {
         return top...(top + height)
     }
 
+    /// Where to let go so that a row goes to a place, when no row makes room: a quarter into the row
+    /// that stands there now. That is well inside the half that means this place.
+    func pointer(from: Int, to: Int) -> CGFloat {
+        let row = slot(from: to, to: to), quarter = (row.upperBound - row.lowerBound) / 4
+        return to < from ? row.lowerBound + quarter : row.upperBound - quarter
+    }
+
     /// The places a row can be dropped at with its whole height inside `area`. Its own place and the
     /// two beside it are left out: too short a way to tell a drop from a drop that did nothing.
     func destinations(from: Int, within area: ClosedRange<CGFloat>) -> [Int] {

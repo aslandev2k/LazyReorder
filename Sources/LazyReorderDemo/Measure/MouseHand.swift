@@ -5,6 +5,9 @@ final class MouseHand {
     let way: MouseWay
     let view: NSView
     private let model: DemoModel
+    /// A drop of the system lands where the real pointer is, the library's where the events say: then the
+    /// real pointer may be anywhere, and is never touched.
+    private var needsPointer: Bool { model.way == .system }
     /// Where the button is held down. None: it is up.
     private var held: CGPoint?
 
@@ -75,7 +78,7 @@ final class MouseHand {
         var wasMoved = false
         if way == .pointer {
             wasMoved = pointerInView.map { hypot($0.x - point.x, $0.y - point.y) > 3 } ?? true
-        } else if !isPointerInView {
+        } else if needsPointer, !isPointerInView {
             wasMoved = true
         }
         if wasMoved {
@@ -109,7 +112,7 @@ final class MouseHand {
     }
 
     func checkPointer() throws {
-        guard way != .pointer else { return }
+        guard way != .pointer, needsPointer else { return }
         guard isPointerInView else { throw RunFailure("the real pointer is not over the window, so a drop could land in another app") }
     }
 

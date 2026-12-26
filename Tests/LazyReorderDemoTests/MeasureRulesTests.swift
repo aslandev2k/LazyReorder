@@ -41,6 +41,30 @@ struct MarkedPixelsTests {
         #expect(read(rows: [1], extra: 64) == read(rows: [1]))
     }
 
+    @Test func findsThePartThatChanges() {
+        let one = [UInt8](repeating: 9, count: 32 * 4 * 8)
+        var two = one
+        two[3 * 32 * 4 + 5 * 4] = 1
+        two[6 * 32 * 4 + 20 * 4 + 2] = 1
+        func box(_ other: [UInt8]) -> CGRect? {
+            one.withUnsafeBytes { a in other.withUnsafeBytes { MarkedPixels.difference(a, $0, width: 32, height: 8, bytesPerRow: 32 * 4) } }
+        }
+        #expect(box(one) == nil && box(two) == CGRect(x: 5, y: 3, width: 16, height: 4))
+    }
+
+    /// The part under a ripple may change, the part beside it tells whether an item moves.
+    @Test func theColumnsBesideARippleAreToldApart() {
+        func read(_ x: Int, ripple: Int) -> PictureContent {
+            var pixels = [UInt8](repeating: 90, count: 32 * 4 * 4)
+            pixels[2 * 32 * 4 + x * 4] = 200
+            return pixels.withUnsafeBytes { MarkedPixels.read($0, width: 32, height: 4, bytesPerRow: 32 * 4, ripple: ripple) }
+        }
+        #expect(read(3, ripple: 16).beside == read(15, ripple: 16).beside && read(3, ripple: 16).fingerprint != read(15, ripple: 16).fingerprint)
+        #expect(read(3, ripple: 16).beside != read(16, ripple: 16).beside && read(16, ripple: 16).beside != read(31, ripple: 16).beside)
+        #expect(read(3, ripple: 0).beside == read(3, ripple: 0).fingerprint)
+        #expect(read(3, ripple: 99).beside == read(20, ripple: 99).beside)
+    }
+
     @Test(arguments: 0..<24) func noOtherRowLooksMarked(hue: Int) {
         // The rows' color over black and over white, as DemoRow mixes it.
         let color = Self.rgb(hue: Double(hue) / 24, saturation: 0.5, brightness: 0.5)
@@ -92,6 +116,14 @@ struct DropFramesTests {
         #expect(othersMove.itemStill == 0 && abs(othersMove.allStill - 100) < 0.001)
     }
 
+    @Test func aRippleIsNotAnItemThatMoves() {
+        func rippling(_ at: Double, _ look: UInt64, beside: UInt64) -> ScreenFrame {
+            ScreenFrame(at: at, content: PictureContent(marked: [place], fingerprint: look, beside: beside))
+        }
+        let shown = shown([rippling(-0.1, 1, beside: 1), rippling(0.01, 2, beside: 2), rippling(0.3, 3, beside: 2), rippling(0.65, 4, beside: 2)])
+        #expect(abs(shown.allStill - 10) < 0.001 && abs(shown.rippleOver - 650) < 0.001)
+    }
+
     /// A wait longer than the 0.5 s that are looked at frame by frame must not look like no wait.
     @Test func aDropThatLandsAfterHalfASecondIsNotCalledStill() {
         let shown = shown([frame(-0.1, [97...136], 1), frame(0.1, [97...136], 1), frame(0.6, [80...119], 2)])
@@ -110,6 +142,16 @@ struct DropFramesTests {
     @Test func thePlaceOfAnotherItemIsNotGuessed() {
         let shown = DropFrames(frames: [frame(0.1, [80...119], 1)], release: 0, old: [], place: nil)
         #expect(shown.notes == [FrameNote(ms: 100, place: nil, top: nil)])
+    }
+
+    /// The first frames after a release were made before the app heard of it.
+    @Test func whatIsStillShownAsHeldIsNotTwiceUntilSomethingElseIsSeen() {
+        let held = [200...239, 97...136]
+        let shown = shown([frame(-0.01, held, 1), frame(0.01, held, 1), frame(0.02, held, 2), frame(0.03, [80...119], 3), frame(0.04, held, 1), frame(0.05, [80...119], 3)])
+        #expect(shown.notes.map(\.place) == [.held, .held, .landed, .twice, .landed])
+        // Another picture of it twice is a mistake at once.
+        let moved = self.shown([frame(-0.01, held, 1), frame(0.01, [200...239, 90...129], 2), frame(0.02, held, 1), frame(0.03, [80...119], 3)])
+        #expect(moved.notes.map(\.place) == [.twice, .twice, .landed])
     }
 
     @Test func countsTheFramesNobodyLookedAt() {
@@ -170,7 +212,8 @@ struct DropRecordTests {
     private let release = RunConditions(way: "system", items: 10_010, heights: "same", mouse: "pointer", isRelease: true, framesPerSecond: 120)
 
     private func record(wanted: Int? = 2, landed: Int = 2, calls: Int = 1, work: Double = 0.003, still: Double = 0.1,
-                        old: Bool = true, top: Int = 80, order: [Int] = [1, 2, 5], hole: Bool = false, flaw: String? = nil) -> DropRecord {
+                        old: Bool = true, top: Int = 80, order: [Int] = [1, 2, 5], hole: Bool = false, flaw: String? = nil,
+                        ripple: Bool = false, isRippleKnown: Bool = true) -> DropRecord {
         let period = 1.0 / 120, times = (-3...80).map { 10 + Double($0) * period }
         let call = MoveCall(item: 5, group: 0, before: 7, changed: true, at: 10.01, work: 0.0005)
         return DropRecord(number: 1, wanted: wanted, landed: landed, raw: .init(
@@ -180,7 +223,7 @@ struct DropRecordTests {
             old: old ? [PixelRange(top: 200, bottom: 239)] : [], place: PixelRange(top: 80, bottom: 119),
             turns: [Turn(start: 8, end: 8.5, work: 1), Turn(start: 9.2, end: 9.206, work: 0.002), Turn(start: 10.01, end: 10.021, work: work), Turn(start: 10.7, end: 10.8, work: 1)],
             ticks: times.map { Tick(frame: $0, served: $0 + 0.0001) }, calls: Array(repeating: call, count: calls), builtRows: 17, keptRows: 90,
-            evaluations: [9.5, 10.01, 10.02], order: order, expectedOrder: [1, 2, 5], flaw: flaw
+            evaluations: [9.5, 10.01, 10.02], hasRipple: ripple, isRippleKnown: isRippleKnown, order: order, expectedOrder: [1, 2, 5], flaw: flaw
         ))
     }
 
@@ -194,13 +237,16 @@ struct DropRecordTests {
         #expect(try value(.builtRows) == 17 && value(.evaluatedRows) == 2 && value(.unseenFrames) == 0)
         #expect(record().turns.count == 2)
         #expect(record(old: false).values[.itemStill] == nil)
-        #expect(Set(values.keys) == Set(Metric.allCases))
+        #expect(Set(values.keys) == Set(Metric.allCases).subtracting([.rippleOver]))
+        #expect(record(ripple: true).values[.rippleOver].map { abs($0 - 100) < 0.001 } == true && record(ripple: true).values[.allStill] != nil)
+        // By hand it is not known where the ripple is, so nothing is said of the rest.
+        #expect(record(ripple: true, isRippleKnown: false).values[.allStill] == nil)
     }
 
     @Test func fileNamesEveryNumber() throws {
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record())) as? [String: Any]
         let values = try #require(object?["values"] as? [String: Double])
-        #expect(Set(values.keys) == Set(Metric.allCases.map(\.rawValue)))
+        #expect(Set(values.keys) == Set(Metric.allCases.map(\.rawValue)).subtracting(["rippleOver"]))
         #expect((object?["frames"] as? [Any])?.count == 1 && (object?["calls"] as? [Any])?.count == 1)
         #expect(object?["order"] as? [Int] == [1, 2, 5])
     }
@@ -255,6 +301,8 @@ struct DropRecordTests {
     @Test func framesNobodySawProveNothing() {
         let drops = Array(repeating: record(), count: 19) + [record(hole: true)]
         #expect(verdict(.missingFrames, drops) == .notProven && verdict(.allStill, drops) == .met)
+        // One more that is fully seen makes twenty of them.
+        #expect(verdict(.missingFrames, drops + [record()]) == .met)
     }
 
     @Test func aDropWithoutAMoveDoesNotFlatterTheFrames() {
@@ -268,7 +316,7 @@ struct DropRecordTests {
     @Test func limitsAreThoseOfTheStandards() {
         let limits = Metric.allCases.compactMap { metric in metric.limit.map { "\(metric.rawValue) \($0.middle) \($0.worst)" } }
         #expect(limits == [
-            "heldWork 4.0 8.0", "dropWork 4.0 8.0", "lateFrames 0.0 1.0", "allStill 120.0 120.0",
+            "heldWork 4.0 8.0", "dropWork 4.0 8.0", "lateFrames 0.0 1.0", "allStill 120.0 120.0", "rippleOver 700.0 700.0",
             "oldPlaceFrames 0.0 0.0", "missingFrames 0.0 0.0", "twiceFrames 0.0 0.0",
         ])
     }
@@ -303,6 +351,13 @@ struct DropPlanTests {
             #expect(lists.long[0].items[to].id == 5)
         }
         #expect(ways.count >= 3 && ways.contains { $0 > 0 } && ways.contains { $0 < 0 })
+    }
+
+    /// With no room made, the row that stands there says where to let go.
+    @Test func thePointerIsWellInsideTheRightHalf() {
+        // Rows at 10-40, 40-90, 90-110, 110-210, 210-250.
+        #expect(plan.pointer(from: 0, to: 3) == 185)
+        #expect(plan.pointer(from: 4, to: 1) == 52.5)
     }
 
     @Test func pathEndsAtTheEndInSmallSteps() {
@@ -356,6 +411,8 @@ struct OptionsTests {
         #expect(try Options.parse(["--help"]) == .help)
         #expect(try Options.parse(["--probe"]) == .probe)
         #expect(try Options.parse(["--measure", "system"]) == .measure(.init()))
+        #expect(try Options.parse(["--measure", "library"]) == .measure(.init(way: .library, mouse: .queue)))
+        #expect(try Options.parse(["--measure", "library", "--mouse", "pointer"]) == .measure(.init(way: .library, mouse: .pointer)))
         #expect(try Options.parse(["--measure", "system", "--drops", "4", "--mouse", "queue", "--heights", "mixed", "--file", "a.json"])
             == .measure(.init(way: .system, drops: 4, mouse: .queue, heights: .mixed, file: "a.json")))
     }

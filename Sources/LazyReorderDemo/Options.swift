@@ -13,6 +13,7 @@ nonisolated enum Options: Equatable, Sendable {
     struct Measure: Equatable, Sendable {
         var way = DragWay.system
         var drops = 20
+        /// The library's own drag needs the app's events only. The system's lands at the real pointer.
         var mouse = MouseWay.pointer
         var heights = DemoHeights.same
         var file: String?
@@ -28,10 +29,11 @@ nonisolated enum Options: Equatable, Sendable {
     static let helpText = """
         LazyReorderDemo                 opens the window, to drag by hand
         LazyReorderDemo --probe         finds out whether mouse events sent to the app alone drive a drag
-        LazyReorderDemo --measure WAY   drags by itself and prints how smooth it was; WAY: system
+        LazyReorderDemo --measure WAY   drags by itself and prints how smooth it was; WAY: system, library
             --drops N                   how many drops, 20 if not given
             --mouse pointer|queue|process
-                                        pointer moves the real pointer (as given), the others leave it
+                                        pointer moves the real pointer, the others leave it;
+                                        if not given: pointer for system, queue for library
             --heights same|mixed        plain rows (as given), or rows of very different heights
             --file PATH                 writes every frame, turn and move as JSON
         """
@@ -49,6 +51,7 @@ nonisolated enum Options: Equatable, Sendable {
             var measure = Measure()
             measure.way = try value(first, &rest, DragWay.init)
             guard measure.way != .none else { throw Wrong(message: "--measure needs a way to drag") }
+            if measure.way == .library { measure.mouse = .queue }
             while let name = rest.popFirst() {
                 switch name {
                 case "--drops": measure.drops = try value(name, &rest) { Int($0).flatMap { (1...100).contains($0) ? $0 : nil } }

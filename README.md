@@ -2,7 +2,8 @@
 
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
-**Status: in the making. Dragging does not work yet, and there is no release.**
+**Status: in the making. An item can be dragged to another place on screen; scrolling at the
+edges, Esc, and more are still to come. There is no release.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
@@ -21,6 +22,41 @@ The full list, with numbers, is in [STANDARDS.md](STANDARDS.md).
 
 Not in the first version: horizontal lists, grids, iOS, dragging several items at once.
 
+## How to use it
+
+Put `LazyReorderForEach` in place of `ForEach`, and `lazyReorderContainer` on the scroll view:
+
+```swift
+ScrollView {
+    LazyVStack {
+        LazyReorderForEach(items) { item in Row(item: item) }
+    }
+}
+.lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+```
+
+A list with groups says which one each row is in:
+
+```swift
+ScrollView {
+    LazyVStack {
+        ForEach(groups) { group in
+            Text(group.title)
+            LazyReorderForEach(group.items, in: group.id) { item in Row(item: item) }
+        }
+    }
+}
+.lazyReorderContainer(for: Item.self, in: Group.ID.self) { move in
+    move.apply(to: &groups, items: \.items)
+}
+```
+
+- `move` is called once for each drop that changes the order. Change your data right there, not
+  later: until then the item is shown in its old place. `move.item`, `move.group` and `move.before`
+  say what to do when your data is not an array.
+- A picture of the row follows the pointer. Give `picture:` to draw your own.
+- `ripple: false` turns off the ripple on a drop.
+
 ## Requirements
 
 macOS 26 or later, Swift 6.2.
@@ -32,8 +68,8 @@ swift run LazyReorderDemo
 ```
 
 It shows a list of 10,000 items beside a short one, and how many rows are built. On macOS 27
-the lists can be dragged with SwiftUI's own `reorderable()`, to compare with; the library's own
-drag is still to come. Turn on Record to see what each drop did.
+the lists can also be dragged with SwiftUI's own `reorderable()`, to compare with. Turn on Record
+to see what each drop did.
 
 The demo can also drag by itself and print how smooth it was, from a release build:
 

@@ -107,9 +107,32 @@ final class RunApp: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The apps that have a window over this one.
+    static func above(_ window: NSWindow) -> String {
+        let all = CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
+        let height = NSScreen.screens.first?.frame.maxY ?? 0
+        let own = CGRect(x: window.frame.minX, y: height - window.frame.maxY, width: window.frame.width, height: window.frame.height)
+        let names = all.compactMap { one -> String? in
+            guard let place = (one[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }), place.intersects(own),
+                  (one[kCGWindowAlpha as String] as? Double ?? 1) > 0
+            else { return nil }
+            return "\(one[kCGWindowOwnerName as String] as? String ?? "?") at \(place.offsetBy(dx: -own.minX, dy: -own.minY))"
+        }
+        return names.isEmpty ? "none" : names.joined(separator: ", ")
+    }
+
     static func takeKeyboard(_ window: NSWindow) async throws {
+        func isTaken() -> Bool { NSApp.isActive && window.isKeyWindow }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-        try await wait("the window is active (is the screen locked?)", limit: 3) { NSApp.isActive && window.isKeyWindow }
+        // The system may refuse while another app is in use. A click by the user always does it.
+        for _ in 0..<100 where !isTaken() { try await Task.sleep(for: .milliseconds(10)) }
+        guard !isTaken() else { return }
+        print("click the window to start")
+        window.title = "Click here to start"
+        defer { window.title = "LazyReorder" }
+        try await wait("the window is active (is the screen locked?)", limit: 20, until: isTaken)
+        // The click is over before the first drag.
+        try await Task.sleep(for: .milliseconds(500))
     }
 }

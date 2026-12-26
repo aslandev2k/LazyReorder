@@ -1,0 +1,186 @@
+import SwiftUI
+
+extension View {
+    /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, a list without groups.
+    ///
+    /// Put it on the `ScrollView`. While an item is held no other item moves: a line shows where it
+    /// would land.
+    /// - Parameters:
+    ///   - item: the type of the items.
+    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - move: called once for each drop that changes the order. Change your data right here, not
+    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once.
+    public func lazyReorderContainer<Item: Identifiable>(
+        for item: Item.Type, ripple: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void
+    ) -> some View where Item.ID: Sendable {
+        modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(ripple: ripple, move: move, picture: nil))
+    }
+
+    /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, with a picture of your own.
+    /// - Parameters:
+    ///   - item: the type of the items.
+    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - move: called once for each drop that changes the order. Change your data right here, not
+    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once.
+    ///   - picture: what follows the pointer in place of a picture of the row.
+    public func lazyReorderContainer<Item: Identifiable, Picture: View>(
+        for item: Item.Type, ripple: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
+        @ViewBuilder picture: @escaping (Item) -> Picture
+    ) -> some View where Item.ID: Sendable {
+        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Picture>(ripple: ripple, move: move, picture: picture))
+    }
+
+    /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, a list with groups.
+    ///
+    /// Put it on the `ScrollView`. While an item is held no other item moves: a line shows where it
+    /// would land.
+    /// - Parameters:
+    ///   - item: the type of the items.
+    ///   - group: the type that says which group is which, as given to ``LazyReorderForEach``.
+    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - move: called once for each drop that changes the order. Change your data right here, not
+    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once.
+    public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
+        for item: Item.Type, in group: GroupID.Type, ripple: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void
+    ) -> some View where Item.ID: Sendable {
+        modifier(ReorderContainer<Item, GroupID, EmptyView>(ripple: ripple, move: move, picture: nil))
+    }
+
+    /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, with a picture of your own.
+    /// - Parameters:
+    ///   - item: the type of the items.
+    ///   - group: the type that says which group is which, as given to ``LazyReorderForEach``.
+    ///   - ripple: whether a ripple spreads from the pointer on a drop. Never with Reduce Motion.
+    ///   - move: called once for each drop that changes the order. Change your data right here, not
+    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once.
+    ///   - picture: what follows the pointer in place of a picture of the row.
+    public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>(
+        for item: Item.Type, in group: GroupID.Type, ripple: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        @ViewBuilder picture: @escaping (Item) -> Picture
+    ) -> some View where Item.ID: Sendable {
+        modifier(ReorderContainer<Item, GroupID, Picture>(ripple: ripple, move: move, picture: picture))
+    }
+}
+
+/// Holds the drag, and draws the picture, the line and the ripple above the list.
+struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>: ViewModifier where Item.ID: Sendable {
+    let ripple: Bool
+    let move: (LazyReorderMove<Item.ID, GroupID>) -> Void
+    let picture: ((Item) -> Picture)?
+    @State private var state: DragState<Item.ID, GroupID>
+    /// Lets go of the item however the drag ends, also when no release is ever told. No view reads it, so
+    /// the end of a drag evaluates none.
+    @GestureState(initialValue: Pressed(), reset: { pressed, _ in MainActor.assumeIsolated { pressed.end() } }) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+
+    /// A shaky click is less than this, in points.
+    private static var shake: CGFloat { 4 }
+
+    /// - Parameter state: a test looks into it. An app never sees it.
+    init(ripple: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void, picture: ((Item) -> Picture)?, state: DragState<Item.ID, GroupID> = .init()) {
+        self.ripple = ripple
+        self.move = move
+        self.picture = picture
+        _state = State(initialValue: state)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(state)
+            // An animation of the app's own must not make a dropped item slide.
+            .transaction {
+                guard state.isLanding else { return }
+                $0.animation = nil
+                $0.disablesAnimations = true
+            }
+            .gesture(drag)
+            .coordinateSpace(.named(ContainerSpace()))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { state.bounds = CGRect(origin: .zero, size: $0) }
+            .overlay { ReorderLayer(state: state, picture: picture) }
+            .onChange(of: ripple && !isMotionReduced, initial: true) { state.showsRipple = $1 }
+    }
+
+    private struct Pressed {
+        var state: DragState<Item.ID, GroupID>?
+
+        /// After the release itself, which may be told later.
+        func end() {
+            guard let state else { return }
+            let press = state.press
+            Task { state.ended(press: press) }
+        }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: Self.shake, coordinateSpace: .named(ContainerSpace()))
+            .updating($pressed) { _, pressed, _ in if pressed.state == nil { pressed.state = state } }
+            .onChanged { state.drag(from: $0.startLocation, to: $0.location, takesPicture: picture == nil) }
+            .onEnded { state.drop(at: $0.location, move: move) }
+    }
+}
+
+/// What is drawn above the list. Nothing in it takes a click.
+private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>: View where Item.ID: Sendable {
+    let state: DragState<Item.ID, GroupID>
+    let picture: ((Item) -> Picture)?
+
+    var body: some View {
+        // Overlays: whatever their size, they never change where the others stand.
+        Stage { state.stage = $0 }
+            .overlay(alignment: .topLeading) { if let picture { HeldItem(state: state, picture: picture) } }
+            // Above the picture, which never hides it.
+            .overlay(alignment: .topLeading) { DropLine(state: state) }
+        // Places are counted from the left, also where text runs from right to left.
+        .environment(\.layoutDirection, .leftToRight)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The picture an app draws itself.
+private struct HeldItem<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>: View where Item.ID: Sendable {
+    let state: DragState<Item.ID, GroupID>
+    let picture: (Item) -> Picture
+
+    var body: some View {
+        if let held = state.picture, let item = held.item as? Item {
+            let grip = held.grip, size = held.size
+            Color.clear
+                .frame(width: size.width, height: size.height)
+                .overlay(alignment: .topLeading) {
+                    // Of any size: held at the same part of it as the row was.
+                    picture(item).visualEffect { content, own in
+                        content.offset(
+                            x: grip.x - own.size.width * grip.x / max(size.width, 1),
+                            y: grip.y - own.size.height * grip.y / max(size.height, 1)
+                        )
+                    }
+                }
+                .offset(x: state.pointer.x - grip.x, y: state.pointer.y - grip.y)
+        }
+    }
+}
+
+private struct DropLine<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: View {
+    let state: DragState<ItemID, GroupID>
+
+    var body: some View {
+        // Always there: to show it is less work than to build it.
+        let line = state.line ?? .zero
+        Capsule()
+            .fill(.tint)
+            .frame(width: line.width, height: line.height)
+            .offset(x: line.minX, y: line.minY)
+            .opacity(state.line == nil ? 0 : 1)
+            // It is where the item would land, never on its way there.
+            .transaction { $0.animation = nil }
+    }
+}

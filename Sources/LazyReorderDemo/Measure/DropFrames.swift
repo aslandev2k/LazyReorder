@@ -13,6 +13,9 @@ nonisolated enum ItemPlace: String, Codable, Sendable {
     case old
     case missing
     case twice
+    /// Row and picture just as at the release: nothing has been drawn since, the item is still seen as held.
+    /// Only until the first frame that shows anything else of it. Counted on its own, never left out.
+    case held
     /// Anywhere else: at the pointer, or on its way.
     case between
 }
@@ -33,8 +36,10 @@ nonisolated struct DropFrames: Equatable, Sendable {
     let notes: [FrameNote]
     /// Milliseconds until the item no longer changed its place, also when that took longer than 0.5 s.
     let itemStill: Double
-    /// Milliseconds until nothing in the picture changed any more, also when that took longer.
+    /// Milliseconds until nothing in the picture but a ripple changed any more, also when that took longer.
     let allStill: Double
+    /// The same with the ripple.
+    let rippleOver: Double
     /// Whether the last picture shows the item where the app has it. None when that is not known.
     let isInPlace: Bool?
 
@@ -56,10 +61,14 @@ nonisolated struct DropFrames: Equatable, Sendable {
         let final = shown.last?.content
         let target = place.map { [$0] } ?? final?.marked ?? []
 
+        // Later the same picture is a mistake: it came back.
+        var isHeld = atRelease != nil
         notes = after.filter { $0.at <= release + Self.window }.map { frame in
-            FrameNote(
+            isHeld = isHeld && frame.content.marked == atRelease?.content.marked
+            let seen = Self.place(of: frame.content.marked, target: target, old: old, isTargetKnown: place != nil)
+            return FrameNote(
                 ms: (frame.at - release) * 1000,
-                place: old.isEmpty ? nil : Self.place(of: frame.content.marked, target: target, old: old, isTargetKnown: place != nil),
+                place: old.isEmpty ? nil : isHeld && seen == .twice ? .held : seen,
                 top: old.isEmpty ? nil : frame.content.marked.first?.top
             )
         }
@@ -69,7 +78,8 @@ nonisolated struct DropFrames: Equatable, Sendable {
             return max(0, (shown[last + 1].at - release) * 1000)
         }
         itemStill = still { Self.same($0.content.marked, final?.marked ?? []) }
-        allStill = still { $0.content.fingerprint == final?.fingerprint }
+        allStill = still { $0.content.beside == final?.beside }
+        rippleOver = still { $0.content.fingerprint == final?.fingerprint }
         isInPlace = place.map { Self.same(final?.marked ?? [], [$0]) }
     }
 

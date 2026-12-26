@@ -73,7 +73,7 @@ struct SendProbe {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) else { throw RunFailure("the pointer is on no screen") }
         let layout = Layout(pointer: pointer, screen: screen.visibleFrame)
         let lists = DemoLists(long: DemoGroup.sample(items: 11, groups: 1, heights: .same), short: [])
-        let model = DemoModel(lists: lists, way: DragWay.possible.last ?? .none, markedItem: layout.item)
+        let model = DemoModel(lists: lists, way: DragWay.possible.contains(.system) ? .system : .none, markedItem: layout.item)
         model.showsScrollers = false
         let log = Log()
         let (window, view) = try RunApp.window(

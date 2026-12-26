@@ -1,3 +1,4 @@
+import LazyReorder
 import SwiftUI
 
 /// The long list beside the short one.
@@ -32,6 +33,7 @@ struct DemoListView: View {
             }
         }
         .scrollIndicators(model.showsScrollers ? .automatic : .never)
+        .modifier(LibraryReorder(model: model))
     }
 }
 
@@ -40,10 +42,19 @@ private struct DemoGroupRows: View {
     let group: DemoGroup
 
     var body: some View {
-        let marked = model.markedItem
-        let rows = ForEach(group.items) { item in
-            DemoRow(item: item, isMarked: item.id == marked, built: model.built)
+        if model.way == .library {
+            LazyReorderForEach(group.items, in: group.id, row: row)
+        } else {
+            otherRows
         }
+    }
+
+    private func row(_ item: DemoItem) -> DemoRow {
+        DemoRow(item: item, isMarked: item.id == model.markedItem, built: model.built)
+    }
+
+    @ViewBuilder private var otherRows: some View {
+        let rows = ForEach(group.items, content: row)
         #if compiler(>=6.4)
         if #available(macOS 27.0, *), model.way == .system {
             rows.reorderable(collectionID: group.id)
@@ -70,6 +81,21 @@ struct DemoRow: View {
             .background(isMarked ? MarkedPixels.color : Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))
             .onAppear { built.appeared() }
             .onDisappear { built.disappeared() }
+    }
+}
+
+/// The library's way to reorder, around one list.
+private struct LibraryReorder: ViewModifier {
+    let model: DemoModel
+
+    func body(content: Content) -> some View {
+        if model.way == .library {
+            content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self) { move in
+                model.move(move.item, toGroup: move.group, before: move.before)
+            }
+        } else {
+            content
+        }
     }
 }
 
