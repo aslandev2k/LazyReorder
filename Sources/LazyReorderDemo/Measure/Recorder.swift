@@ -144,7 +144,7 @@ final class Recorder {
         guard let wholeEye, !hasPulse else { return nil }
         // The last pictures come a little after they were shown. If they never come, those frames count as not seen.
         let ended = CACurrentMediaTime()
-        while CACurrentMediaTime() < ended + 0.25, (wholeEye.looks.last ?? 0) < ended { try await Task.sleep(for: .milliseconds(5)) }
+        while CACurrentMediaTime() < ended + 0.25, min(eye.looks.last ?? 0, wholeEye.looks.last ?? 0) < ended { try await Task.sleep(for: .milliseconds(5)) }
         if let problem = wholeEye.problem { throw RunFailure("the whole screen is no longer recorded: \(problem)") }
         return LateChanges(
             own: .init(frames: eye.frames, looks: eye.looks), whole: .init(frames: wholeEye.frames, looks: wholeEye.looks),

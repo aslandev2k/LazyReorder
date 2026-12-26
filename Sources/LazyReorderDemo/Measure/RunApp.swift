@@ -13,6 +13,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
         case measure(Options.Measure)
         case check(CheckName)
         case firstPress(DemoHeights)
+        case scroll(drops: Int)
 
         /// Seconds after which the run is stopped, whatever it is doing.
         var limit: Double {
@@ -22,6 +23,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
             case .check(let name): name.limit
             // Up to 20 s of it to wait for a click.
             case .firstPress: 45
+            case .scroll(let drops): 75 + 8 * Double(drops)
             }
         }
     }
@@ -66,6 +68,11 @@ final class RunApp: NSObject, NSApplicationDelegate {
                 case .measure(let measure): code = DropSummary.exitCode(for: try await MeasureRun(measure).run())
                 case .check(let name): if try await !CheckRun().run(name) { code = 1 }
                 case .firstPress(let heights): try await MeasureRun(.init(way: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
+                case .scroll(let drops):
+                    let run = try ScrollRun(drops: drops)
+                    // Also what is known when it fails or is stopped.
+                    defer { print(run.costs.text(run.conditions)) }
+                    try await run.run()
                 }
             } catch is CancellationError {
                 code = 5

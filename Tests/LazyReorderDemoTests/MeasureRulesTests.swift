@@ -477,8 +477,12 @@ struct DropRecordTests {
     @Test func ofTwoMiddleValuesTheLowerOneIsTakenOff() throws {
         let moves = Array(repeating: 4.0, count: 10) + Array(repeating: 4.4, count: 10)
         let twenty = Array(repeating: record(work: 0.0082), count: 20)
-        let row = try #require(DropSummary(twenty, conditions: release, plainMoves: moves).rows.first { $0.metric == .libraryWork })
-        #expect(abs(row.middle - 4.2) < 0.001 && row.verdict == .missed)
+        let summary = DropSummary(twenty, conditions: release, plainMoves: moves)
+        func row(_ metric: Metric) throws -> DropSummary.Row { try #require(summary.rows.first { $0.metric == metric }) }
+        let whole = try row(.dropWork), own = try row(.plainWork), library = try row(.libraryWork)
+        #expect(abs(library.middle - 4.2) < 0.001 && library.verdict == .missed)
+        // The row shows the value that was taken off: the three add up.
+        #expect(own.middle == 4 && own.worst == 4.4 && abs(own.middle + library.middle - whole.middle) < 0.001)
         #expect(DropSummary.lowerMiddle([4, 1, 3, 2]) == 2 && DropSummary.lowerMiddle([3, 1, 2]) == 2 && DropSummary.lowerMiddle([]) == nil)
     }
 
@@ -665,6 +669,7 @@ struct OptionsTests {
         #expect(try Options.parse(["--measure", "library"]) == .measure(.init(way: .library, mouse: .queue)))
         #expect(try Options.parse(["--measure", "library", "--mouse", "pointer"]) == .measure(.init(way: .library, mouse: .pointer)))
         #expect(try Options.parse(["--measure", "library", "--whole-screen"]) == .measure(.init(way: .library, mouse: .queue, wholeScreen: true)))
+        #expect(try Options.parse(["--scroll"]) == .scroll(drops: 20) && Options.parse(["--scroll", "--drops", "3"]) == .scroll(drops: 3))
         #expect(try Options.parse(["--first-press"]) == .firstPress(.same))
         #expect(try Options.parse(["--first-press", "--heights", "mixed"]) == .firstPress(.mixed))
         #expect(try Options.parse(["--measure", "system", "--drops", "4", "--mouse", "queue", "--heights", "mixed", "--file", "a.json"])
@@ -672,7 +677,7 @@ struct OptionsTests {
     }
 
     @Test(arguments: [["--drag"], ["--measure"], ["--measure", "none"], ["--measure", "system", "--drops", "0"], ["--measure", "system", "--mouse"], ["--probe", "x"],
-                      ["--measure", "system", "--whole-screen"], ["--first-press", "--drops", "2"], ["--first-press", "--heights"]] as [[String]])
+                      ["--measure", "system", "--whole-screen"], ["--first-press", "--drops", "2"], ["--first-press", "--heights"], ["--scroll", "--drops", "0"], ["--scroll", "--heights", "same"]] as [[String]])
     func refusesTheRest(arguments: [String]) {
         #expect(throws: Options.Wrong.self) { try Options.parse(arguments) }
     }

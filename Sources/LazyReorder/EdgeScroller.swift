@@ -29,6 +29,7 @@ final class EdgeScroller: NSObject {
     var sizeChanged: (() -> Void)?
     /// The list the item was taken from. It is looked for once in each drag, with the first point.
     private weak var firstList: NSScrollView?
+    private var isStarted = false
     private var pointer: CGPoint?
     /// Whether the pointer is in the margin of the list, beside the part its rows call visible.
     private var isInMargin = false
@@ -52,15 +53,20 @@ final class EdgeScroller: NSObject {
 
     var isRunning: Bool { link != nil }
 
+    /// An item is taken here. The first point of a drag calls it too, if nobody did.
+    func start(at start: CGPoint, areas: () -> [CGRect]) {
+        guard !isStarted else { return }
+        isStarted = true
+        list = find(at: start, areas: areas())
+        firstList = list
+    }
+
     /// An item is held at this point now. Call `listChanged()` after it.
     /// - Parameters:
     ///   - start: where it was taken.
     ///   - areas: where the lists are seen, as their rows say.
     func follow(_ point: CGPoint, from start: CGPoint, areas: () -> [CGRect]) {
-        if pointer == nil {
-            list = find(at: start, areas: areas())
-            firstList = list
-        }
+        self.start(at: start, areas: areas)
         pointer = point
         if isLost { list = find(at: point, areas: areas()) }
         isInMargin = list.flatMap(visible)?.contains(point) == false
@@ -87,6 +93,14 @@ final class EdgeScroller: NSObject {
     /// tells a view in a list how much of the list is seen, but not how much it holds.
     var contentSize: CGSize? { list?.documentView?.frame.size }
 
+    /// How far a height is below the start of a list, and how high all of that list is. `nil`: there is no list.
+    /// - Parameter isFirst: in the list the item was taken from, not in the one under the pointer.
+    func depth(of y: CGFloat, isFirst: Bool) -> (depth: CGFloat, height: CGFloat)? {
+        guard let stage, let list = isFirst ? firstList : list, let height = list.documentView?.frame.height, height > 0 else { return nil }
+        let clip = list.contentView
+        return (y - stage.convert(clip.bounds, from: clip).minY + clip.bounds.minY, height)
+    }
+
     /// Where the list under the pointer is seen, with its margins.
     var seenList: CGRect? { list.flatMap(seen) }
 
@@ -106,6 +120,7 @@ final class EdgeScroller: NSObject {
         pointer = nil
         list = nil
         firstList = nil
+        isStarted = false
         isInMargin = false
     }
 

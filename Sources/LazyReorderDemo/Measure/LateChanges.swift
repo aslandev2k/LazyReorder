@@ -48,6 +48,8 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
     let sawDrop: Bool
     /// Frames of the whole screen nobody looked at, from the limit until the recording ended. A change may be missing.
     let unseen: Int
+    /// The same of the demo's own windows: a change of theirs may be told as one of another app, or the other way round.
+    let ownUnseen: Int
 
     /// Later than this is late, in seconds after the release.
     static let limit = (Metric.allStill.limit?.worst ?? 0) / 1000
@@ -57,7 +59,7 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
     /// - Parameters:
     ///   - own: the demo's own windows.
     ///   - whole: the whole screen in the same time.
-    ///   - ended: until when the whole screen should have been seen.
+    ///   - ended: until when both should have been seen.
     init(own: Seen, whole: Seen, release: Double, ended: Double, period: Double, above: [AboveNote]) {
         let ownChanges = Self.changes(own), wholeChanges = Self.changes(whole)
         // The two recorders may see the same change some frames apart, and one that missed frames sees it later.
@@ -78,25 +80,35 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
         }
         changes = (late(ownChanges, .ownWindows) + late(elsewhere, .elsewhere)).sorted { $0.from < $1.from }
         sawDrop = wholeChanges.contains { $0.upperBound >= release && $0.upperBound <= release + Self.limit }
-        unseen = DropFrames.unseen(looks: whole.looks, from: release + Self.limit, to: ended, period: period)
+        func missed(_ seen: Seen) -> Int { DropFrames.unseen(looks: seen.looks, from: release + Self.limit, to: ended, period: period) }
+        unseen = missed(whole)
+        ownUnseen = missed(own)
     }
 
-    /// Whether a change that only the whole screen shows would have been noticed whenever it came.
-    var isFullySeen: Bool { sawDrop && unseen == 0 }
+    private var isWholeSeen: Bool { sawDrop && unseen == 0 }
+    /// Whether every late change would have been noticed, and told from one of the other kind, whenever it came.
+    var isFullySeen: Bool { isWholeSeen && ownUnseen == 0 }
 
     var lines: [String] {
-        changes.map(\.line)
-            + (sawDrop ? [] : ["the whole screen did not show this drop"])
-            + (unseen == 0 ? [] : ["the whole screen was not fully seen: \(unseen) frames missed later than \(DropRecord.short(Self.limit * 1000)) ms"])
+        func missed(_ count: Int, of name: String) -> [String] {
+            count == 0 ? [] : ["\(name) not fully seen: \(count) frames missed later than \(DropRecord.short(Self.limit * 1000)) ms"]
+        }
+        return changes.map(\.line) + (sawDrop ? [] : ["the whole screen did not show this drop"])
+            + missed(unseen, of: "the whole screen was") + missed(ownUnseen, of: "the demo's own windows were")
     }
 
-    /// What a whole run says.
+    /// What a whole run says. A change after a drop that was not fully seen proves nothing: it may be of the other kind.
     static func text(_ drops: [LateChanges]) -> String {
-        func count(_ source: LateChange.Source) -> Int { drops.count { $0.changes.contains { $0.source == source } } }
-        let own = count(.ownWindows), elsewhere = count(.elsewhere), partly = drops.count { !$0.isFullySeen }
-        let head = "Late changes, over \(DropRecord.short(limit * 1000)) ms after a release: in the demo's own windows after \(own) of \(drops.count) drops, only on the whole screen after \(elsewhere)"
-        let none = own + elsewhere == 0 ? ". None was seen, so this run does not say where one comes from" : ""
-        return head + none + (partly == 0 ? "" : ". The whole screen was not fully seen after \(partly) of the drops")
+        let seen = drops.filter(\.isFullySeen)
+        func count(_ source: LateChange.Source) -> Int { seen.count { $0.changes.contains { $0.source == source } } }
+        let doubtful = drops.count { !$0.isFullySeen && !$0.changes.isEmpty }
+        let own = count(.ownWindows), elsewhere = count(.elsewhere)
+        let partly = drops.count { !$0.isWholeSeen }, ownPartly = drops.count { $0.ownUnseen > 0 }
+        let head = "Late changes, over \(DropRecord.short(limit * 1000)) ms after a release: in the demo's own windows after \(own) of \(seen.count) drops that were fully seen, only on the whole screen after \(elsewhere)"
+        let none = own + elsewhere == 0 ? ". None was seen there, so this run does not say where one comes from" : ""
+        let more = doubtful == 0 ? "" : ". After \(doubtful) more drops one was seen that proves nothing"
+        return head + none + more + (partly == 0 ? "" : ". The whole screen was not fully seen after \(partly) of the drops")
+            + (ownPartly == 0 ? "" : ". The demo's own windows were not fully seen after \(ownPartly) of the drops")
     }
 
     /// When the picture became another one: from the last look that did not show it yet to the frame that does.

@@ -49,6 +49,9 @@ final class GroupLink<ItemID: Hashable> {
     /// - Returns: `false` when the rows of this group are of another type.
     var show: ((AnyObject, ItemID, Int) -> Bool)?
 
+    /// Where an item of the group was last found: the next one that is looked for is mostly beside it.
+    var found = 0
+
     /// Counts the updates of the group.
     var turn = 0
 

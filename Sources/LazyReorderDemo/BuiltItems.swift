@@ -17,6 +17,8 @@ final class BuiltItems {
 
     /// Rows that are in the list now.
     private(set) var inList = Count()
+    /// How many of these rows show each item, if the rows said it: two for a moment while a list is built anew.
+    private(set) var itemsInList: [Int: Int] = [:]
     /// Rows that were built and still take memory.
     private(set) var kept = Count()
     /// When the content of a row was asked for, in seconds of the media clock. Only noted while recording.
@@ -35,12 +37,13 @@ final class BuiltItems {
         private var counter: BuiltItems?
         /// SwiftUI does not always tell both when a whole list is taken away, so a row is only counted out if it was counted in.
         private var isInList = false
+        private var item: Int?
 
         /// Call it from the row's `body`: a row that is built has been asked for its content.
-        func evaluated(in items: BuiltItems) {
+        func evaluated(in items: BuiltItems, item: Int? = nil) {
             if items.isRecording { items.evaluations.append(CACurrentMediaTime()) }
             guard counter == nil else { return }
-            counter = items
+            (counter, self.item) = (items, item)
             items.kept.add(1)
         }
 
@@ -51,6 +54,9 @@ final class BuiltItems {
             guard let counter, inList != isInList else { return }
             isInList = inList
             counter.inList.add(inList ? 1 : -1)
+            guard let item else { return }
+            let rows = counter.itemsInList[item, default: 0] + (inList ? 1 : -1)
+            counter.itemsInList[item] = rows == 0 ? nil : rows
         }
 
         isolated deinit {

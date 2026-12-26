@@ -360,8 +360,10 @@ nonisolated struct DropSummary: Codable, Sendable {
                 }
             }
             let all = values(counted)
-            // The worse one of the two: drops that prove nothing must not make it look better.
-            guard let middle = [all, values(proving)].compactMap(Self.middle).max(), let worst = all.max() else { return nil }
+            // The worse one of the two: drops that prove nothing must not make it look better. SwiftUI's own part is
+            // the same value that is taken off, so that the three rows add up.
+            let middles = metric == .plainWork ? [plain] : [all, values(proving)].map(Self.middle)
+            guard let middle = middles.compactMap(\.self).max(), let worst = all.max() else { return nil }
             var verdict: Verdict?
             if let limit = metric.limit, conditions.problems.isEmpty {
                 // What breaks the limit counts in every drop. To prove that nothing does, enough of them must be fully seen.

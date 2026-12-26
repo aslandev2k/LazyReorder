@@ -90,7 +90,7 @@ struct DemoRow: View {
     @State private var token = BuiltItems.Token()
 
     var body: some View {
-        let _ = token.evaluated(in: built)
+        let _ = token.evaluated(in: built, item: item.id)
         DemoRowContent(item: item, look: look)
             .frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height, alignment: .leading)
             .background(mark?.color ?? Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))

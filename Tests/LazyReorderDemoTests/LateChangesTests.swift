@@ -88,7 +88,7 @@ struct LateChangesTests {
         // Also the end of the recording: the last looks never came.
         #expect(late(own: [22], whole: [22], wholeHole: 900...1100).unseen > 5)
         #expect(LateChanges.text([calm, hole, calm]).hasSuffix(". The whole screen was not fully seen after 1 of the drops"))
-        #expect(!LateChanges.text([calm, calm]).contains("fully seen"))
+        #expect(!LateChanges.text([calm, calm]).contains("not fully seen"))
     }
 
     @Test func whatComesInTimeIsNotLate() {
@@ -105,6 +105,26 @@ struct LateChangesTests {
         #expect(found[0].line.contains("from 500 to 657.7 ms"))
     }
 
+    /// What the demo's own recorder missed may be told as another app's change, or excuse one.
+    @Test func aHoleInTheOwnRecorderIsSaidToo() {
+        let blamed = late(own: [22], ownHole: 700...850, whole: [22, 799])
+        #expect(blamed.changes.map(\.source) == [.elsewhere] && blamed.unseen == 0 && blamed.ownUnseen > 10 && !blamed.isFullySeen)
+        #expect(blamed.lines.last == "the demo's own windows were not fully seen: \(blamed.ownUnseen) frames missed later than 120 ms")
+        // One long stretch of the demo's own takes in the other app's change.
+        let excused = late(own: [22, 850], ownHole: 600...849, whole: [22, 700, 850])
+        #expect(excused.changes.map(\.source) == [.ownWindows] && !excused.isFullySeen)
+        // With no hole the same change is told, and nothing is said against it.
+        let clear = late(own: [22], whole: [22, 799])
+        #expect(clear.changes.map(\.source) == [.elsewhere] && clear.isFullySeen && clear.lines.count == 1)
+        // The two recorders are named apart, also for the whole run.
+        let text = LateChanges.text([blamed, clear, excused])
+        #expect(text.hasSuffix(". The demo's own windows were not fully seen after 2 of the drops") && !text.contains("whole screen was not"))
+        // Only the one that was fully seen says where its change came from.
+        #expect(text.contains("own windows after 0 of 1 drops that were fully seen, only on the whole screen after 1. After 2 more drops one was seen that proves nothing"))
+        #expect(LateChanges.text([blamed]).contains("does not say where one comes from"))
+        #expect(late(own: [22], ownHole: 40...70, whole: [22]).isFullySeen)
+    }
+
     @Test func aWholeScreenThatShowsNothingProvesNothing() {
         let blind = late(own: [22], whole: [])
         #expect(!blind.sawDrop && blind.changes.isEmpty && blind.lines == ["the whole screen did not show this drop"])
@@ -115,7 +135,7 @@ struct LateChangesTests {
         let calm = late(own: [22], whole: [22]), other = late(own: [22], whole: [22, 799]), own = late(own: [22, 799], whole: [22, 799])
         #expect(LateChanges.text([calm, calm]).contains("does not say where one comes from"))
         let text = LateChanges.text([calm, other, own, other])
-        #expect(text.contains("own windows after 1 of 4 drops, only on the whole screen after 2") && !text.contains("None was seen"))
+        #expect(text.contains("own windows after 1 of 4 drops that were fully seen, only on the whole screen after 2") && !text.contains("None was seen"))
     }
 
     @Test func namesTheAppsWithAWindowOverTheDemo() {

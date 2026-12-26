@@ -272,6 +272,8 @@ import Testing
         func turn() { CFRunLoopRunInMode(.defaultMode, 0, false) }
         turn()
         try await Task.sleep(for: .milliseconds(100))
+        // On a busy Mac it starts later.
+        for _ in 0..<500 where isBuilt && stage.pulses.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         #expect(moves == 1 && links[0].isLost && (new == nil ? state.links[5] === links[0] : state.links[5] === new))
         #expect(stage.pulses.map(\.row) == (isBuilt ? [CGRect(x: 260, y: 0, width: 140, height: 40)] : []))
     }

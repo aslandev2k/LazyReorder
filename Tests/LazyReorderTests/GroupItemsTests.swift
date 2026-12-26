@@ -28,6 +28,24 @@ struct GroupItemsTests {
         #expect(long.index(of: 9_020, near: 9_000) == 9_020 && reads.count <= 41)
     }
 
+    @Test func severalHintsFindTheSameAsOne() {
+        let nine = items(9)
+        for one in -2...11 { for two in -2...11 { for three in [-1, 4, 20] { for wanted in 0..<9 {
+            #expect(nine.index(of: wanted, near: one, two, or: [three]) == wanted, "\(one) \(two) \(three)")
+        } } } }
+    }
+
+    /// Of several hints the best one counts, and what is between two of them is read once.
+    @Test func aWrongHintCostsLittle() {
+        let reads = Reads(), long = items(10_000, reads)
+        #expect(long.index(of: 9_010, near: 3, or: [9_000, 40]) == 9_010 && reads.count <= 63, "\(reads.count)")
+        reads.count = 0
+        #expect(long.index(of: -1, near: 3, or: [9_000, 40, 3]) == nil && reads.count == 10_000, "\(reads.count)")
+        reads.count = 0
+        #expect(long.index(of: 9_005, near: 9_000, reach: 4) == nil && reads.count == 9)
+        #expect(long.index(of: 9_004, near: 9_000, reach: 4) == 9_004)
+    }
+
     /// `LazyReorderForEach($items)`: the items themselves, as they were, also when they are gone from the app's data.
     @Test func aBindingIsReadOnce() {
         var things = (0..<1_000).map { Thing(number: $0, reads: Reads()) }, gets = 0

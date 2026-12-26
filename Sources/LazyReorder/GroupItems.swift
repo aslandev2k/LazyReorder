@@ -29,20 +29,50 @@ struct GroupItems<ItemID: Hashable> {
         item = { items[$0].item }
     }
 
-    /// Looks from one place outwards: next to it an item is found at once, however long the group is.
-    /// - Parameter hint: where it was, or where one beside it is. It may be wrong.
-    func index(of wanted: ItemID, near hint: Int) -> Int? {
+    /// Looks from each hint outwards, by turns: beside one of them an item is found at once, however long the group is.
+    /// No id is read twice, so a wrong hint costs little.
+    /// - Parameters:
+    ///   - hints: where it was, where one beside it is, or a guess. They may be wrong.
+    ///   - reach: how far from each hint to look at most.
+    func index(of wanted: ItemID, near hints: Int..., or guesses: [Int] = [], reach: Int = .max) -> Int? {
+        #if DEBUG
+        let id = { IDReads.count += 1; return id($0) }
+        #endif
         guard count > 0 else { return nil }
-        let start = min(max(hint, 0), count - 1)
-        for step in 0..<count {
-            let above = start - step, below = start + step + 1
-            if above < 0, below >= count { return nil }
-            if above >= 0, id(above) == wanted { return above }
-            if below < count, id(below) == wanted { return below }
+        var starts: [Int] = []
+        for hint in hints + guesses {
+            let start = min(max(hint, 0), count - 1)
+            guard !starts.contains(start) else { continue }
+            if id(start) == wanted { return start }
+            starts.append(start)
+        }
+        // What was read around each of them. Two that meet stop there.
+        var read = starts.sorted().map { $0..<$0 + 1 }, isDone = false, steps = 0
+        while !isDone, steps < reach {
+            isDone = true
+            steps += 1
+            for part in read.indices {
+                let (above, below) = (read[part].lowerBound - 1, read[part].upperBound)
+                if above >= (part > 0 ? read[part - 1].upperBound : 0) {
+                    if id(above) == wanted { return above }
+                    read[part] = above..<read[part].upperBound
+                    isDone = false
+                }
+                if below < (part + 1 < read.count ? read[part + 1].lowerBound : count) {
+                    if id(below) == wanted { return below }
+                    read[part] = read[part].lowerBound..<below + 1
+                    isDone = false
+                }
+            }
         }
         return nil
     }
 }
+
+#if DEBUG
+/// How many ids were read to find items: a test counts them.
+enum IDReads { static var count = 0 }
+#endif
 
 extension GroupItems {
     /// - Parameter data: what this was made of.

@@ -59,6 +59,8 @@ nonisolated enum Options: Equatable, Sendable {
     case check(CheckName)
     /// One drag with the library, the first of this process.
     case firstPress(DemoHeights)
+    /// What scrolling a long list costs, and a drop far away, with so many drops.
+    case scroll(drops: Int)
 
     struct Wrong: Error, Equatable { let message: String }
 
@@ -81,6 +83,10 @@ nonisolated enum Options: Equatable, Sendable {
         LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
                                         line that starts with "first-press"; start it 20 times for 20 of them
             --heights same|mixed        as above
+        LazyReorderDemo --scroll        scrolls 10,000 items with and without the library and with an item held, drops
+                                        items near, after a jump, and once after scrolling through the rows, and
+                                        prints the work of each; no limit is judged
+            --drops N                   how many drops near and after a jump, 20 if not given
         """
 
     /// - Parameter arguments: without the name of the program.
@@ -99,7 +105,7 @@ nonisolated enum Options: Equatable, Sendable {
             if measure.way == .library { measure.mouse = .queue }
             while let name = rest.popFirst() {
                 switch name {
-                case "--drops": measure.drops = try value(name, &rest) { Int($0).flatMap { (1...100).contains($0) ? $0 : nil } }
+                case "--drops": measure.drops = try value(name, &rest, drops)
                 case "--mouse": measure.mouse = try value(name, &rest, MouseWay.init)
                 case "--heights": measure.heights = try value(name, &rest, DemoHeights.init)
                 case "--file": measure.file = try value(name, &rest) { $0 }
@@ -121,9 +127,18 @@ nonisolated enum Options: Equatable, Sendable {
                 heights = try value(name, &rest, DemoHeights.init)
             }
             return .firstPress(heights)
+        case "--scroll":
+            var count = 20
+            while let name = rest.popFirst() {
+                guard name == "--drops" else { throw Wrong(message: "unknown: \(name)") }
+                count = try value(name, &rest, drops)
+            }
+            return .scroll(drops: count)
         default: throw Wrong(message: "unknown: \(first)")
         }
     }
+
+    private static func drops(_ text: String) -> Int? { Int(text).flatMap { (1...100).contains($0) ? $0 : nil } }
 
     private static func value<Value>(_ name: String, _ rest: inout ArraySlice<String>, _ read: (String) -> Value?) throws(Wrong) -> Value {
         guard let text = rest.popFirst() else { throw Wrong(message: "\(name) needs a value") }
