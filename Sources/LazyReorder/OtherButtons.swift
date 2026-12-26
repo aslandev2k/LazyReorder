@@ -12,6 +12,14 @@ final class OtherButtons {
     /// The buttons whose press was kept back, and that are still down.
     private var keptBack: Set<Int> = []
 
+    /// The buttons that are down now, as `NSEvent` tells them: bit 0 is the left one. A test answers in its place,
+    /// as events that are made do not change what the system says.
+    var pressedButtons: () -> Int = { NSEvent.pressedMouseButtons }
+
+    /// Whether a button other than the left one is down. No drag starts then: the app was told of its press, so it is
+    /// told of its release too, and SwiftUI ends a drag for that.
+    var isAnyDown: Bool { pressedButtons() & ~1 != 0 }
+
     isolated deinit { stop() }
 
     /// - Parameter window: the one with the list. While it is hidden, which nobody tells the list, every click is the app's.

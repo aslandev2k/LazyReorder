@@ -13,6 +13,10 @@ struct PressPath {
     /// Of the newest event, which may still be handled.
     private var newest: CGFloat = 0
 
+    /// Whether another button came up during the press. SwiftUI ends a drag for that, also one that it has not told the
+    /// list of yet: the list is told of it later, and the item would be moved with nothing seen held.
+    var otherCameUp = false
+
     init(at start: CGPoint) { self.start = start }
 
     /// Whether an event that is over was further from the press than `reach`.
@@ -32,6 +36,8 @@ struct PressPath {
 /// away or disabled while it is pressed, SwiftUI gives the rest of the press to the list, and does not say that it was a
 /// button's. So only a press that was already more than 12 points away by then is refused: a nearer one is held as in
 /// any drag.
+///
+/// It also sees another button come up during the press: that press is refused at any distance.
 final class PressWatch {
     /// `nil`: the button is up, or its press did not come through the app.
     private(set) var path: PressPath?
@@ -51,7 +57,9 @@ final class PressWatch {
     func start(in window: NSWindow) {
         self.window = window
         guard watch == nil else { return }
-        watch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+        watch = NSEvent.addLocalMonitorForEvents(matching: [
+            .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp,
+        ]) { [weak self] event in
             self?.note(event)
             return event
         }
@@ -79,6 +87,7 @@ final class PressWatch {
             if path?.wasFar == false {
                 RunLoop.main.perform(inModes: [.common]) { [weak self] in MainActor.assumeIsolated { self?.path?.endTurn() } }
             }
+        case .rightMouseUp, .otherMouseUp: path?.otherCameUp = true
         default: path = nil
         }
     }

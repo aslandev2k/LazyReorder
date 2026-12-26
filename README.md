@@ -180,6 +180,7 @@ pulse, one band in the accent color that goes once around the item:
 
 - Clicks, double clicks, buttons, text fields and context menus in a row work as before: a drag starts
   only after 4 points.
+- No drag starts while another mouse button is down. Once it is up, a new press drags.
 - Esc cancels a drag when the window of the list has the keyboard. While no item is held, Esc reaches your app as usual.
   A drag that is cancelled moves nothing, and `move` is not called.
 - There is nothing to write for the scrolling at the edges. The wheel and the trackpad scroll while an item is held, too.
@@ -218,8 +219,6 @@ What is not right yet:
 - When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the
   rest of that press can drag the row. From further away nothing is dragged.
 - A row with a long press whose `maximumDistance` is above 12 points can't be dragged slowly. SwiftUI's own default is fine.
-- When another mouse button was already down before a drag and comes up while the item is held, the drag ends there: the
-  item is dropped where the line is, or nothing moves.
 - When your app moves its window while an item is held and the mouse stands still, the line can be off until the mouse
   moves again. When it resizes the window, or moves the lists inside it, the line is right at once.
 

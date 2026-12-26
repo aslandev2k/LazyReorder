@@ -341,7 +341,7 @@ extension ShownListTests {
             change(list, to: 0, isAnimated: isAnimated)
             try await list.turns(50)
             #expect(list.lineBefore == 3 && list.isLineAtTheMouse)
-            #expect(list.picture == CGPoint(x: point.x - 40, y: point.y - 14), "\(list.picture as Any), \(list.state.pointer), \(list.container)")
+            #expect(isAt(list.picture, CGPoint(x: point.x - 40, y: point.y - 14)), "\(list.picture as Any), \(list.state.pointer), \(list.container)")
             try list.send(.leftMouseUp, point)
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
             #expect(list.model.moves.map(\.before) == [3])
@@ -356,7 +356,7 @@ extension ShownListTests {
             try list.send(.leftMouseDragged, CGPoint(x: 40, y: 230))
             try await list.turns(5)
             #expect(list.lineBefore == 3 && list.isLineAtTheMouse, "the line at \(list.state.line as Any), the mouse at \(list.pointer)")
-            #expect(list.picture == CGPoint(x: 0, y: 216))
+            #expect(isAt(list.picture, CGPoint(x: 0, y: 216)))
         }
 
         /// A container that takes what is left of the window gets lower as it goes down, one in a list of the app's own
@@ -423,7 +423,7 @@ extension ShownListTests {
             try await list.turns(3)
             list.surround.banner = 60
             try await list.turns(10)
-            #expect(list.state.pointer == CGPoint(x: 40, y: 130), "\(list.state.pointer), the mouse at \(list.pointer)")
+            #expect(isAt(list.state.pointer, CGPoint(x: 40, y: 130)), "\(list.state.pointer), the mouse at \(list.pointer)")
             #expect(list.lineBefore == 2 && list.isLineAtTheMouse, "the line at \(list.state.line as Any), the mouse at \(list.pointer)")
             try list.letGo()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
@@ -443,7 +443,7 @@ extension ShownListTests {
             list.grow(by: 60)
             try await list.turns(turns)
             #expect(list.pointer == CGPoint(x: 40, y: 150 + way), "\(list.pointer)")
-            #expect(list.state.pointer == list.pointer, "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
+            #expect(isAt(list.state.pointer, list.pointer), "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
             #expect(list.grip == held, "the picture is held at \(list.grip as Any), not \(held)")
             let wanted = way == 0 ? 3 : 4
             #expect(list.lineBefore == wanted && list.isLineAtTheMouse, "the line before \(list.lineBefore as Any), not \(wanted)")
@@ -476,7 +476,7 @@ extension ShownListTests {
             try list.stay()
             try list.send(.leftMouseDragged, CGPoint(x: list.mouse.x, y: list.mouse.y + 20))
             try await list.turns(10)
-            #expect(list.state.pointer == list.pointer, "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
+            #expect(isAt(list.state.pointer, list.pointer), "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
             #expect(list.isLineAtTheMouse, "the line at \(list.state.line as Any), the mouse at \(list.pointer)")
         }
 
@@ -498,7 +498,7 @@ extension ShownListTests {
             list.grow(by: 60)
             try await list.turns(10)
             #expect(list.pointer == CGPoint(x: 40, y: 210), "\(list.pointer)")
-            #expect(list.state.pointer == list.pointer, "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
+            #expect(isAt(list.state.pointer, list.pointer), "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
             #expect(list.grip == held, "the picture is held at \(list.grip as Any), not \(held)")
             #expect(list.lineBefore == 4, "the line before \(list.lineBefore as Any)")
             try list.letGo()
@@ -515,7 +515,7 @@ extension ShownListTests {
             list.view.setFrameOrigin(CGPoint(x: 0, y: -60))
             try await list.turns(turns)
             #expect(list.pointer == CGPoint(x: 40, y: 90), "\(list.pointer)")
-            #expect(list.state.pointer == list.pointer, "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
+            #expect(isAt(list.state.pointer, list.pointer), "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
             #expect(list.grip == held, "the picture is held at \(list.grip as Any), not \(held)")
             #expect(list.lineBefore == 1, "the line before \(list.lineBefore as Any)")
             try list.letGo()
@@ -570,7 +570,7 @@ extension ShownListTests {
             #expect(heights.count >= 3 && heights.last == 580, "the steps were seen: \(heights)")
             #expect(off.isEmpty, "\(off)")
             try await list.turns(10)
-            #expect(list.state.pointer == list.pointer && list.isLineAtTheMouse, "\(list.state.pointer), the mouse at \(list.pointer)")
+            #expect(isAt(list.state.pointer, list.pointer) && list.isLineAtTheMouse, "\(list.state.pointer), the mouse at \(list.pointer)")
             let line = try #require(list.lineBefore)
             try list.letGo()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
@@ -586,7 +586,7 @@ extension ShownListTests {
             list.view.superview?.setFrameOrigin(CGPoint(x: 0, y: -60))
             try await list.turns(turns)
             #expect(list.pointer == CGPoint(x: 40, y: 90), "\(list.pointer)")
-            #expect(list.state.pointer == list.pointer, "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
+            #expect(isAt(list.state.pointer, list.pointer), "the library has \(list.state.pointer), the mouse is at \(list.pointer)")
             #expect(list.grip == held, "the picture is held at \(list.grip as Any), not \(held)")
             #expect(list.lineBefore == 1, "the line before \(list.lineBefore as Any)")
             try list.letGo()
@@ -655,7 +655,7 @@ extension ShownListTests {
             #expect(stops == 0 && ways.allSatisfy { $0 >= 0 }, "stopped \(stops) times, \(ways)")
             #expect(first > 0 && last > 3 * first, "\(first) in the first 10 steps, \(last) in the last 10")
             try await list.turns(5)
-            #expect(list.state.pointer == list.pointer && list.isLineAtTheMouse, "\(list.state.pointer), the mouse at \(list.pointer)")
+            #expect(isAt(list.state.pointer, list.pointer) && list.isLineAtTheMouse, "\(list.state.pointer), the mouse at \(list.pointer)")
             try list.letGo()
         }
 
@@ -680,9 +680,9 @@ extension ShownListTests {
             try await list.hold(CGPoint(x: 240, y: 90), from: CGPoint(x: 40, y: 220))
             withAnimation(isAnimated ? .linear(duration: 0.3) : nil) { list.surround.side = 100 }
             try await list.turns(50)
-            #expect(list.state.pointer == CGPoint(x: 140, y: 90), "\(list.state.pointer)")
+            #expect(isAt(list.state.pointer, CGPoint(x: 140, y: 90)), "\(list.state.pointer)")
             #expect(list.state.line?.midY == 80 && list.state.line?.minX == 0, "\(list.state.line as Any)")
-            #expect(list.grip == CGPoint(x: 40, y: 20), "\(list.grip as Any)")
+            #expect(isAt(list.grip, CGPoint(x: 40, y: 20)), "\(list.grip as Any)")
             try list.letGo()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
             #expect(list.model.moves.map(\.group) == [0] && list.model.moves.map(\.before) == [2])
@@ -699,7 +699,7 @@ extension ShownListTests {
             list.surround.side = 0
             try await list.turns(5)
             #expect(list.container.origin.x != left)
-            #expect(list.picture == before, "\(list.picture as Any), before \(before)")
+            #expect(isAt(list.picture, before), "\(list.picture as Any), before \(before)")
             #expect((list.state.line != nil) == (0..<300).contains(list.pointer.x), "\(list.pointer)")
         }
 
@@ -707,7 +707,7 @@ extension ShownListTests {
             let list = try await MovedList(.ownPicture)
             defer { list.close() }
             try await list.hold(point, from: five)
-            /// The first row of pixels with its color, right of the text.
+            /// Its last row of pixels, right of the text: the line may lie over the upper ones, and is at most 20 from the mouse.
             func blue() -> Int? {
                 let picture = NSBitmapImageRep(
                     bitmapDataPlanes: nil, pixelsWide: Int(MovedList.size.width), pixelsHigh: Int(MovedList.size.height), bitsPerSample: 8, samplesPerPixel: 4,
@@ -715,18 +715,22 @@ extension ShownListTests {
                 )!
                 picture.size = MovedList.size
                 list.view.cacheDisplay(in: list.view.bounds, to: picture)
-                return (0..<picture.pixelsHigh).first { y in picture.colorAt(x: 250, y: y).map { $0.blueComponent > 0.7 && $0.redComponent < 0.4 && $0.alphaComponent > 0.8 } ?? false }
+                return (0..<picture.pixelsHigh).last { y in picture.colorAt(x: 250, y: y).map { $0.blueComponent > 0.7 && $0.redComponent < 0.4 && $0.alphaComponent > 0.8 } ?? false }
             }
-            #expect(blue() == 136)
+            #expect(blue() == 175)
             change(list, to: 60, isAnimated: true)
             let start = CACurrentMediaTime()
-            var seen: Set<Int> = []
+            var top = list.container.origin.y, looks: [(off: Int, step: CGFloat)] = []
             while CACurrentMediaTime() < start + 0.6 {
                 try await list.turns(1)
-                seen.insert(try #require(blue()))
+                let now = list.container.origin.y
+                looks.append((try #require(blue()) - 175, abs(now - top)))
+                top = now
             }
-            #expect(seen.allSatisfy { abs($0 - 136) <= 2 }, "\(seen)")
-            #expect(list.state.pointer == CGPoint(x: 40, y: 90))
+            // SwiftUI draws it, so it can be behind by the last step of the animation, which is longer on a busy Mac.
+            #expect(looks.allSatisfy { CGFloat(abs($0.off)) <= $0.step + 1 }, "\(looks)")
+            #expect(top == 60 && looks.last?.off == 0, "\(looks)")
+            #expect(isAt(list.state.pointer, CGPoint(x: 40, y: 90)))
         }
 
         /// With nothing held the container's place is noted and that is all.
@@ -756,4 +760,9 @@ extension ShownListTests {
             #expect(list.model.rowsEvaluated == 0 && list.state.rowsChecked == 0, "\(list.model.rowsEvaluated), \(list.state.rowsChecked)")
         }
     }
+}
+
+/// An animation can end with a step of less than 0.001 points. The library leaves that one out, and nobody can see it.
+private func isAt(_ point: CGPoint?, _ wanted: CGPoint) -> Bool {
+    point.map { abs($0.x - wanted.x) < 0.01 && abs($0.y - wanted.y) < 0.01 } ?? false
 }

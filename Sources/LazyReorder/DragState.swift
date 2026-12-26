@@ -560,7 +560,7 @@ struct HeldPicture {
 
     private func take(at start: CGPoint, takesPicture: Bool) {
         press += 1
-        guard bounds?.contains(start) ?? true,
+        guard bounds?.contains(start) ?? true, stage?.otherButtons.isAnyDown != true,
               let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }), let row = link.row,
               order.contains(row.group), link.canBeTaken(at: start)
         else { return isIgnored = true }

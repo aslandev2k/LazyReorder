@@ -479,19 +479,68 @@ extension ShownListTests {
             #expect(try told(Self.rightClick, in: list) == ["right down", "right dragged", "right up"])
         }
 
-        /// The app was told of its press, so it is told of the rest too. SwiftUI ends the drag for that, and the item goes
-        /// where the line was.
-        @Test func aButtonThatWasDownBeforeTheDragIsToldToTheEnd() async throws {
+        /// The app was told of its press, so it is told of the release too, and SwiftUI would end a drag for that and drop
+        /// the item. So no drag starts while the button is down, also when it is pressed between the press and the first
+        /// movement.
+        @Test(arguments: [true, false], [false, true]) func noDragStartsWhileAnotherButtonIsDown(isRight: Bool, isAfterThePress: Bool) async throws {
             let list = ClickList()
             defer { list.close() }
             try await list.ready()
-            #expect(try told([.rightMouseDown], in: list) == ["right down"])
-            try await hold(list)
-            #expect(try told([.rightMouseUp], in: list) == ["right up"])
+            let click = isRight ? Self.rightClick : Self.otherClick, name = isRight ? "right" : "other"
+            // Events that are made do not change what the system says of the buttons, so it is said here.
+            var down = 0, asked = 0
+            try #require(list.state.stage).otherButtons.pressedButtons = { asked += 1; return down }
+            func pressTheOther() throws {
+                down |= isRight ? 2 : 4
+                #expect(try told([click[0]], in: list) == ["\(name) down"])
+            }
+            if !isAfterThePress { try pressTheOther() }
+            down |= 1
+            try await list.mouse(.leftMouseDown, Self.onRow, 90)
+            if isAfterThePress { try pressTheOther() }
+            try await list.mouse(.leftMouseDragged, Self.onRow, 100)
+            // For a button that is pressed after the press, SwiftUI itself may give the list no drag.
+            #expect(list.isFree && (isAfterThePress ? asked <= 1 : asked == 1), "asked \(asked)")
+            for y in [140, 200] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y) }
+            #expect(list.isFree && asked <= 1, "also further on, asked \(asked)")
+            // It comes up while the left one is still down: nothing is held for the rest of this press.
+            down = 1
+            #expect(try told([click[2]], in: list) == ["\(name) up"])
             try await list.settle()
-            for type in [NSEvent.EventType.leftMouseDragged, .leftMouseUp] { try list.send(type, Self.onRow, 270); try await list.settle() }
-            #expect(list.isFree && list.clicked.moves <= 1)
-            #expect(try told(Self.rightClick, in: list).count == 3)
+            for y in [101, 140, 200, 270] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y) }
+            #expect(list.isFree)
+            down = 0
+            try await list.mouse(.leftMouseUp, Self.onRow, 270)
+            #expect(list.isFree && list.clicked.moves == 0)
+            // A new press drags, and only its start asks again.
+            asked = 0
+            down = 1
+            try await list.drag(Self.onRow, held: 2)
+            try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
+            #expect(asked == 1)
+        }
+
+        /// SwiftUI ends a drag for that release also before it has told the list of it, on a row with a tap from 4 to 5.25
+        /// points of the press. It tells the list afterwards, when no other button is down any more.
+        @Test(arguments: [true, false]) func aButtonThatComesUpBeforeTheListIsToldOfTheDragMovesNothing(isRight: Bool) async throws {
+            let list = ClickList()
+            defer { list.close() }
+            try await list.ready()
+            let click = isRight ? Self.rightClick : Self.otherClick, name = isRight ? "right" : "other"
+            var down = isRight ? 2 : 4
+            try #require(list.state.stage).otherButtons.pressedButtons = { down }
+            #expect(try told([click[0]], in: list) == ["\(name) down"])
+            down |= 1
+            try await list.mouse(.leftMouseDown, Self.onRow, 90)
+            try await list.mouse(.leftMouseDragged, Self.onRow, 95)
+            down = 1
+            #expect(try told([click[2]], in: list) == ["\(name) up"])
+            try await list.settle()
+            for y in [96, 101, 140, 270] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y) }
+            try await list.mouse(.leftMouseUp, Self.onRow, 270)
+            #expect(list.isFree && list.clicked.moves == 0)
+            try await list.drag(Self.onRow, held: 2)
+            try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
         }
 
         /// Asked of the watch alone: in a list the release would end the drag, and the watch with it.
