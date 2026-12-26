@@ -9,6 +9,8 @@ import Observation
     @ObservationIgnored private(set) var hovered: Set<Int> = []
     /// Each row the pointer came over or left, in order.
     @ObservationIgnored var hoverChanges: [Int] = []
+    /// The item whose row has no button now: a check takes it away while it is pressed.
+    var goneButton: Int?
 
     func hover(_ item: Int, _ isOver: Bool) {
         if isOver { hovered.insert(item) } else { hovered.remove(item) }

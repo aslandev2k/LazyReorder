@@ -215,7 +215,9 @@ What is not right yet:
   is dropped. SwiftUI does the same when the data changes with no drag and without this library.
 - In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must
   stay belongs in your data. Within one list, also from group to group, both stay.
-- When a button in a row goes away or is disabled while it is pressed, the rest of that press can drag the row.
+- When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the
+  rest of that press can drag the row. From further away nothing is dragged.
+- A row with a long press whose `maximumDistance` is above 12 points can't be dragged slowly. SwiftUI's own default is fine.
 - When another mouse button was already down before a drag and comes up while the item is held, the drag ends there: the
   item is dropped where the line is, or nothing moves.
 

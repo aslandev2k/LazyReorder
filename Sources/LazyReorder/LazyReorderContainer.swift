@@ -186,14 +186,18 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
 
     /// Whether the event that is handled now is the release of the button.
     private var isLetGo: Bool { state.stage?.window?.currentEvent?.type == .leftMouseUp }
+    /// Whether the pointer was already more than 12 points from the press before the list is told of it.
+    private var wasFar: Bool { state.stage?.pressWatch.path?.wasFar == true }
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: Self.shake, coordinateSpace: .named(ContainerSpace()))
             .updating($pressed) { _, pressed, _ in if pressed.state == nil { pressed.state = state } }
             .onChanged {
-                // A press on a button is the button's. Let go beside it, it is told here after all, the whole
-                // way at once: nobody saw an item held, so none is moved.
-                guard state.held != nil || !isLetGo else { return }
+                // A press on a button is the button's. It is told here after all when it is let go beside it: then no
+                // item is moved, as nobody saw one held. Or when the button is taken away or disabled under it: then
+                // it is refused only if the pointer was already more than 12 points away, and nearer the item is held
+                // as in any drag. A row's own gesture that gives the press up later than that is refused as well.
+                guard state.held != nil || !isLetGo && !wasFar else { return }
                 state.drag(from: $0.startLocation, to: $0.location, takesPicture: picture == nil)
             }
             .onEnded { state.drop(at: $0.location, move: move) }

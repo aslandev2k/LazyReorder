@@ -143,11 +143,13 @@ private struct ControlsRow: View {
             TextField("Type here", text: $text)
                 .accessibilityLabel("Text of \(item.title)")
                 .frame(maxWidth: 160)
-            Button("Clicked: \(clicks)") {
-                clicks += 1
-                log?.buttonClicks[item.id, default: 0] += 1
-            }
+            if log?.goneButton != item.id {
+                Button("Clicked: \(clicks)") {
+                    clicks += 1
+                    log?.buttonClicks[item.id, default: 0] += 1
+                }
                 .monospacedDigit()
+            }
         }
         .padding(.horizontal, 12)
         // The menu opens anywhere on the row.

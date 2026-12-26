@@ -16,6 +16,7 @@ final class StageView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not made from a file") }
 
     let otherButtons = OtherButtons()
+    let pressWatch = PressWatch()
 
     /// Scrolls the list while an item is held near an edge.
     private(set) lazy var edges = EdgeScroller(self)
@@ -27,6 +28,13 @@ final class StageView: NSView {
         // The app may keep the list: then nothing of the drag ends by itself.
         otherButtons.keep(false)
         cancelWatch.leftWindow()
+        pressWatch.stop()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Not only while an item is held: the press comes before that.
+        if let window { pressWatch.start(in: window) }
     }
 
     // MARK: The picture of an item

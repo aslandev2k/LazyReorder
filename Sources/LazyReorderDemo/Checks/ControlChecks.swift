@@ -70,11 +70,53 @@ extension CheckRun {
         }
         check("and neither is a click", count(log.buttonClicks) == before && count(log.rowClicks) == rows, seen: "\(count(log.buttonClicks)) and \(count(log.rowClicks))", wanted: "\(before) and \(rows)")
 
+        try await checkButtonThatEnds(list, menus)
+
         // The same way beside the button: it could have moved.
         try await hand.drag(from: Self.name, to: Self.far)
         _ = try await list.look(heldAt: Self.far)
         _ = try await hand.letGo(at: Self.far)
         try await check("the same way from the name moves the item", within: 2, wanted: "1 move", { list.model.calls.count == 1 }, seen: { "\(list.model.calls.count)" })
+
+        // Both events wait in the queue together. A list of its own: the items have moved in the one above.
+        let quick = try await showControls()
+        try quick.hand.put(.leftMouseDown, at: Self.name)
+        try quick.hand.put(.leftMouseDragged, at: Self.far)
+        try quick.hand.put(.leftMouseUp, at: Self.far)
+        try await check("one long movement from the name moves the item", within: 2, wanted: "1 move", { quick.model.calls.count == 1 }, seen: { "\(quick.model.calls.count)" })
+    }
+
+    /// SwiftUI gives the rest of a press to the list when the button that has it is taken away.
+    private func checkButtonThatEnds(_ list: CheckList, _ menus: MenuWatch) async throws {
+        let hand = list.hand, log = list.model.controls
+
+        // Straight down: the picture is held where it was taken, so it stays in the column that is read.
+        let near = CGPoint(x: Self.button.x, y: Self.button.y + 6), below = CGPoint(x: Self.button.x, y: Self.far.y)
+
+        // The proof that the list gets the press then: from a few points on it holds the item.
+        try await hand.drag(from: Self.button, to: near)
+        log.goneButton = Self.item
+        try await hand.move(to: below)
+        let (held, _) = try await list.look(heldAt: below)
+        check("a button taken away under a pointer near its press gives the list the drag", CheckList.isPicture(held, at: below), seen: words(held), wanted: "the picture at \(below.y)")
+        try await hand.move(to: Self.name)
+        _ = try await hand.letGo(at: Self.name)
+        try await checkCalm("back on its own place nothing is left of that", list, menus)
+
+        log.goneButton = nil
+        // Time for the button to be there again.
+        try await list.handled()
+        try await Task.sleep(for: .milliseconds(100))
+        let clicks = log.buttonClicks
+        try await hand.drag(from: Self.button, to: below)
+        log.goneButton = Self.item
+        try await checkCalm("a button taken away under a pointer far off holds nothing", list, menus)
+        try await hand.move(to: CGPoint(x: below.x, y: below.y + 80))
+        try await checkCalm("nor does the next movement", list, menus)
+        _ = try await hand.letGo(at: below)
+        try await checkCalm("and let go it moves nothing", list, menus)
+        check("and it is no click", log.buttonClicks == clicks, seen: "\(log.buttonClicks)", wanted: "\(clicks)")
+        log.goneButton = nil
     }
 
     private func field(in list: CheckList) throws -> (view: NSTextField, point: CGPoint) {
