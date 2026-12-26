@@ -400,7 +400,7 @@ struct LayerPictureTests {
     }
 
     /// Real rows: the same pixels as when Core Animation draws the whole window.
-    @Test(arguments: [CGRect(x: 0, y: 236, width: 300, height: 40), CGRect(x: 0, y: 110, width: 300, height: 100), CGRect(x: 10, y: 200, width: 120, height: 55)])
+    @Test(arguments: [CGRect(x: 0, y: 236, width: 300, height: 40), CGRect(x: 0, y: 110, width: 300, height: 100), CGRect(x: 10, y: 200, width: 120, height: 70)])
     func leavingOutWhatLiesElsewhereChangesNothing(area: CGRect) throws {
         let list = ShownList(Model.long { [40, 40, 60, 40, 40][$0 % 5] })
         defer { list.close() }

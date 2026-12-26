@@ -13,6 +13,7 @@ final class CheckRun {
         do {
             switch name {
             case .edges: try await checkEdges()
+            case .locks: try await checkLocks()
             }
         } catch {
             await open?.hand.abort()

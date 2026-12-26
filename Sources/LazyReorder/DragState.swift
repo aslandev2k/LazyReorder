@@ -7,6 +7,19 @@ import SwiftUI
     /// `nil`: nothing was said yet, the row asks the container.
     var isDimmed: Bool?
     @ObservationIgnored var row: RowFrame<ItemID, GroupID>?
+    /// Whether the app lets the item be dragged. Read once, at the press.
+    @ObservationIgnored var canDrag = true
+    @ObservationIgnored let handles = RowHandles()
+    /// The row's size in its own points, which are not those of the container when the list is scaled.
+    @ObservationIgnored var size = CGSize.zero
+
+    /// Whether a press here may take the item. The row must have told its place.
+    func canBeTaken(at point: CGPoint) -> Bool {
+        guard canDrag, let frame = row?.frame, frame.width > 0, frame.height > 0 else { return false }
+        return handles.allow(CGPoint(
+            x: (point.x - frame.minX) * size.width / frame.width, y: (point.y - frame.minY) * size.height / frame.height
+        ))
+    }
 }
 
 /// Where the picture that follows the pointer is held.
@@ -45,6 +58,8 @@ struct HeldPicture {
     @ObservationIgnored private var isIgnored = false
     /// Counts the presses, so that the end of one never ends the next.
     @ObservationIgnored private(set) var press = 0
+    /// Counts how often the held item was looked for because something had changed.
+    @ObservationIgnored private var looks = 0
 
     @ObservationIgnored private(set) var links: [ItemID: Link] = [:]
     @ObservationIgnored private var groups: [GroupID: Group] = [:]
@@ -70,17 +85,37 @@ struct HeldPicture {
         if held != nil, heldGroup == id { Task { letGoIfDeleted() } }
     }
 
-    /// Whether the held item is still in the group it was taken from. A group that was deleted as a whole
+    /// Whether the held item is still in the group it was taken from, and not locked since. A group that was deleted as a whole
     /// is not known to be gone: SwiftUI tells nobody, and keeps its state.
     private func isHeldThere() -> Bool {
         guard let held, let heldGroup, let index = groups[heldGroup]?.index(of: held, near: heldIndex ?? 0) else { return false }
         heldIndex = index
-        return true
+        return groups[heldGroup]?.canDrag(index) ?? true
     }
 
-    /// Looks through the held item's group if it is gone, so only when that has changed, never on a pointer move.
+    /// The app says whether an item can be dragged. Safe to call while views are updated.
+    func allow(_ canDrag: Bool, _ id: ItemID, _ link: Link) {
+        link.canDrag = canDrag
+        if !canDrag, held == id { Task { letGoIfDeleted() } }
+    }
+
+    /// Also if it was locked. Looks through the held item's group if it is gone, so only when that has changed, never on a pointer move.
+    ///
+    /// Called when the held item's row is taken down, too. From then on no row asks for its lock, so this
+    /// listens to what the app looked at to say it.
     func letGoIfDeleted() {
-        if held != nil, !isHeldThere() { cancel() }
+        guard held != nil else { return }
+        looks += 1
+        let look = looks
+        let isThere = withObservationTracking { isHeldThere() } onChange: { [weak self] in
+            // Told before the change: a turn later it is made.
+            Task { @MainActor in
+                // Only the last look counts, so that they never add up.
+                guard let self, look == self.looks else { return }
+                self.letGoIfDeleted()
+            }
+        }
+        if !isThere { cancel() }
     }
 
     /// Whether a row that says nothing of its own yet has to be dimmed. It is known from then on, so
@@ -173,7 +208,8 @@ struct HeldPicture {
     private func take(at start: CGPoint, takesPicture: Bool) {
         press += 1
         guard bounds?.contains(start) ?? true,
-              let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }), let row = link.row
+              let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }), let row = link.row,
+              link.canBeTaken(at: start)
         else { return isIgnored = true }
         let seen = row.seen
         if takesPicture, let stage {

@@ -47,7 +47,7 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var change: HoldChange?
 
     /// The issues that are done: their cases are dragged with the library.
-    static let done: Set<Int> = [2, 3]
+    static let done: Set<Int> = [2, 3, 8]
 
     /// The ways to drag here, the best one last.
     func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] {
@@ -65,6 +65,7 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     func state(possible: [DragWay] = DragWay.possible) -> String {
         let ways = ways(possible: possible)
         if ways.contains(.library) {
+            if look.isDraggingOff { return "The library's drag is turned off here." }
             return "Dragged by the library." + (ways.contains(.system) ? " Pick system below to compare it with SwiftUI's own reorderable()." : "")
         }
         guard ways.contains(.system) else { return "Can't be dragged yet: waits for issue #\(issue)." }

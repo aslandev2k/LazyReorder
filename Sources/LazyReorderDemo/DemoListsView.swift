@@ -46,7 +46,7 @@ private struct DemoGroupRows: View {
 
     var body: some View {
         if model.way == .library {
-            LazyReorderForEach(group.items, in: group.id, row: row)
+            LazyReorderForEach(group.items, in: group.id, canDrag: { !$0.isLocked }, row: row)
         } else {
             otherRows
         }
@@ -107,6 +107,7 @@ private struct DemoRowContent: View {
                 Image(systemName: "line.3.horizontal")
                     .frame(width: 24, height: 24)
                     .accessibilityLabel("Handle of \(item.title)")
+                    .lazyReorderHandle()
             }
             .padding(.horizontal, 12)
         }
@@ -117,6 +118,7 @@ private struct DemoRowContent: View {
 private struct ControlsRow: View {
     let item: DemoItem
     @State private var clicks = 0
+    @Environment(\.clickLog) private var log
     @State private var text = ""
 
     var body: some View {
@@ -126,7 +128,7 @@ private struct ControlsRow: View {
             TextField("Type here", text: $text)
                 .accessibilityLabel("Text of \(item.title)")
                 .frame(maxWidth: 160)
-            Button("Clicked: \(clicks)") { clicks += 1 }
+            Button("Clicked: \(clicks)") { clicks += 1; log?.items.append(item.id) }
                 .monospacedDigit()
         }
         .padding(.horizontal, 12)
@@ -144,17 +146,17 @@ private struct LibraryReorder: ViewModifier {
     func body(content: Content) -> some View {
         if model.way == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, ripple: model.look.hasRipple, move: move) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.changesWhileHeld {
-                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, ripple: model.look.hasRipple, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
                     .modifier(HoldWatch(model: model))
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, ripple: model.look.hasRipple, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: DemoGroup.ID.self, isEnabled: !model.look.isDraggingOff, ripple: model.look.hasRipple, move: move)
             }
         } else {
             content

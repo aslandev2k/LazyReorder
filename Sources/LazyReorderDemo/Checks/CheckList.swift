@@ -16,7 +16,7 @@ final class CheckList {
 
     /// The line is pure green: no row is.
     static func content(_ model: DemoModel) -> some View {
-        DemoListsView(model: model).tint(Color(red: 0, green: 1, blue: 0))
+        DemoListsView(model: model).tint(Color(red: 0, green: 1, blue: 0)).environment(\.clickLog, model.clicks)
     }
 
     init(model: DemoModel, window: NSWindow, view: NSView) {

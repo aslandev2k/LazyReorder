@@ -7,6 +7,7 @@ import Testing
 struct CheckRulesTests {
     @Test func readsTheNameOfACheck() throws {
         #expect(try Options.parse(["--check", "edges"]) == .check(.edges))
+        #expect(try Options.parse(["--check", "locks"]) == .check(.locks))
         #expect(Options.helpText.contains("--check NAME") && CheckName.allCases.allSatisfy { Options.helpText.contains($0.rawValue) && $0.limit <= 120 })
     }
 

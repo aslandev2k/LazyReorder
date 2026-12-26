@@ -39,11 +39,12 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     /// The item that is painted so that the recorder finds it in a picture of the screen.
     var markedItem: Int?
     var showsScrollers = true
-    let look: DemoLook
+    var look: DemoLook
     /// Every call of the move since the start, for the window to show.
     private(set) var told: [MoveCall] = []
     @ObservationIgnored var calls: [MoveCall] = []
     @ObservationIgnored let built = BuiltItems()
+    @ObservationIgnored let clicks = ClickLog()
     /// What the system said of the drag, in order, each once.
     @ObservationIgnored private(set) var phases: [String] = []
     /// Whether an item is held now. Known of the system's drag, and of the library's when the list changes meanwhile.

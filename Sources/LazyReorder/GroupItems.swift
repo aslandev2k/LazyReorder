@@ -6,6 +6,8 @@ struct GroupItems<ItemID: Hashable> {
     /// By the place in the group, from 0.
     let id: (Int) -> ItemID
     let item: (Int) -> Any
+    /// Whether the app lets an item be dragged, asked anew each time.
+    private(set) var canDrag: (Int) -> Bool = { _ in true }
 
     init<Data: RandomAccessCollection>(_ data: Data) where Data.Element: Identifiable, Data.Element.ID == ItemID {
         count = data.count
@@ -29,6 +31,20 @@ struct GroupItems<ItemID: Hashable> {
 }
 
 extension GroupItems {
+    /// - Parameter data: what this was made of.
+    func allowing<Data: RandomAccessCollection>(_ canDrag: ((Data.Element) -> Bool)?, in data: Data) -> Self
+    where Data.Element: Identifiable, Data.Element.ID == ItemID {
+        guard let canDrag else { return self }
+        var items = self
+        items.canDrag = { [id] index in
+            // A binding is read as it is now: the item may be gone, which is found out elsewhere.
+            guard index < data.count else { return true }
+            let item = data[data.index(data.startIndex, offsetBy: index)]
+            return item.id != id(index) || canDrag(item)
+        }
+        return items
+    }
+
     /// The items as they are now, also when the app gives a binding: one read later could ask for items
     /// that are gone, and its elements are bindings, not items.
     static func of<Data: RandomAccessCollection>(_ data: Data) -> Self where Data.Element: Identifiable, Data.Element.ID == ItemID {
