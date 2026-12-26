@@ -147,7 +147,13 @@ extension MainThreadTests {
             token?.evaluated(in: items)
             token?.evaluated(in: items)
             #expect(items.kept.now == 1 && items.kept.highest == 1 && items.evaluations.count == 2)
+            token?.disappeared()
+            #expect(items.inList.now == 0)
+            token?.appeared()
+            token?.appeared()
+            #expect(items.inList.now == 1)
             token = nil
+            #expect(items.inList.now == 0 && items.inList.highest == 1)
             #expect(items.kept.now == 0 && items.kept.highest == 1)
             items.clear(before: .infinity)
             #expect(items.kept.highest == 0 && items.evaluations.isEmpty)

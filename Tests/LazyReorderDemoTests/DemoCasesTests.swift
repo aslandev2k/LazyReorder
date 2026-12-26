@@ -1,0 +1,199 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import LazyReorderDemo
+
+struct DemoCasesTests {
+    private func ids(_ lists: DemoLists) -> [Int] { (lists.long + lists.short).flatMap(\.items).map(\.id) }
+
+    private func demoCase(_ id: String) throws -> DemoCase { try #require(DemoCase.all.first { $0.id == id }) }
+
+    /// 2.3 is the third bullet or table row of section 2.
+    private func standards() throws -> Set<String> {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../STANDARDS.md")
+        var found: Set<String> = [], section = "", count = 0, rows = 0
+        for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
+            if line.hasPrefix("## ") {
+                section = line.dropFirst(3).prefix { $0.isNumber }.description
+                (count, rows) = (0, 0)
+            } else if !section.isEmpty, line.hasPrefix("- ") || line.hasPrefix("|") {
+                if line.hasPrefix("|") {
+                    rows += 1
+                    // The heading of the table and the rule under it.
+                    if rows <= 2 { continue }
+                }
+                count += 1
+                found.insert("\(section).\(count)")
+            }
+        }
+        return found
+    }
+
+    @Test func noIdIsUsedTwice() {
+        #expect(Set(DemoCase.all.map(\.id)).count == DemoCase.all.count)
+        #expect(Set(DemoCase.sections.map(\.id)).count == DemoCase.sections.count)
+        for demoCase in DemoCase.all {
+            let items = ids(demoCase.lists), groups = (demoCase.lists.long + demoCase.lists.short).map(\.id)
+            #expect(Set(items).count == items.count, "\(demoCase.id)")
+            #expect(Set(groups).count == groups.count, "\(demoCase.id)")
+        }
+    }
+
+    @Test func eachSaysWhatToTryAndWhatToExpect() throws {
+        let known = try standards()
+        #expect(known.count == 33)
+        for demoCase in DemoCase.all {
+            #expect(!demoCase.title.isEmpty && !demoCase.toTry.isEmpty && !demoCase.toExpect.isEmpty, "\(demoCase.id)")
+            #expect(!demoCase.standards.isEmpty && known.isSuperset(of: demoCase.standards), "\(demoCase.id)")
+            #expect(demoCase.look.hasSecondList == !demoCase.lists.short.isEmpty, "\(demoCase.id)")
+        }
+        // These can't be seen by hand: a run measures them, or a unit test proves them.
+        #expect(known.subtracting(DemoCase.all.flatMap(\.standards)) == ["4.1", "4.2", "4.3", "4.5", "4.6", "6.4"])
+    }
+
+    /// The table of issue 11.
+    @Test func everyCaseOfTheIssueIsThere() {
+        let byIssue = Dictionary(grouping: DemoCase.all, by: \.issue).mapValues { $0.map(\.id) }
+        #expect(byIssue == [
+            2: ["long-and-short", "ten-thousand", "heights", "single", "own-picture", "no-ripple", "height-changes", "item-deleted", "new-neighbor"],
+            3: ["edges"], 4: ["escape", "outside", "own-place"], 5: ["controls"],
+            6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
+            8: ["locked", "handle", "dragging-off"], 9: ["voiceover"],
+        ])
+    }
+
+    @Test func theListsAreWhatTheTitlesSay() throws {
+        func filled(_ id: String) throws -> [Bool] { try demoCase(id).lists.long.map { !$0.items.isEmpty } }
+        #expect(try demoCase("ten-thousand").lists.itemCount == 10_000)
+        #expect(try demoCase("single").lists.itemCount == 1)
+        #expect(try demoCase("heights").lists.long[0].items[4].height > 1_200)
+        #expect(try filled("empty-first") == [false, true, true])
+        #expect(try filled("empty-last") == [true, true, false])
+        #expect(try filled("empty-in-a-row") == [true, false, false, true])
+        #expect(try demoCase("empty-list").lists.short.flatMap(\.items).isEmpty)
+        #expect(try demoCase("locked").lists.long[0].items.filter(\.isLocked).map(\.id) == [2, 5, 6])
+    }
+
+    /// A drag by hand can be compared with one of `--measure --heights mixed`.
+    @Test func theCaseOfTodayHasTheListsOfARun() {
+        #expect(DemoCase.first.lists == .sample() && DemoCase.first.look == DemoLook())
+        #expect(DemoCase.all.filter(\.canRecord).map(\.id) == [DemoCase.first.id])
+    }
+
+    @Test func aCaseThatCantBeDraggedNamesItsIssue() throws {
+        let locked = try demoCase("locked"), edges = try demoCase("edges")
+        #expect(locked.way(possible: [.none, .system]) == .none && locked.state(possible: [.none, .system]).contains("waits for issue #8"))
+        #expect(edges.way(possible: [.none, .system]) == .system && edges.state(possible: [.none, .system]).contains("until issue #3"))
+        #expect(try demoCase("dragging-off").state(possible: [.none, .system]).contains("turned off"))
+        // Before macOS 27 the system has no drag.
+        #expect(edges.way(possible: [.none]) == .none && edges.state(possible: [.none]).contains("waits for issue #3"))
+    }
+
+    @Test func aChangeIsMadeToOneItem() {
+        let start = DemoLists(long: DemoGroup.sample(items: 4, groups: 1, heights: .same), short: [])
+        var lists = start
+        var changed = lists.apply(.height(of: 1))
+        #expect(changed && lists.long[0].items.map(\.height) == [40, 120, 40, 40])
+        changed = lists.apply(.height(of: 1))
+        #expect(changed && lists == start)
+        changed = lists.apply(.add(after: 1))
+        #expect(changed && ids(lists) == [0, 1, 4, 2, 3])
+        changed = lists.apply(.delete(1))
+        #expect(changed && ids(lists) == [0, 4, 2, 3])
+        let after = lists
+        for change in [HoldChange.delete(1), .height(of: 1), .add(after: 1)] {
+            changed = lists.apply(change)
+            #expect(!changed && lists == after)
+        }
+    }
+
+    @Test func theListChangesOnlyWhileAnItemIsHeld() async throws {
+        let lists = DemoLists(long: DemoGroup.sample(items: 4, groups: 1), short: [])
+        let model = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
+        model.note(.initial)
+        model.note(.active)
+        #expect(model.lists == lists)
+        try await RunApp.wait("the item is deleted", limit: 2) { model.lists.itemCount == 3 }
+
+        let short = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
+        short.note(.active)
+        short.note(.ended(.cancel))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(short.lists == lists)
+
+        // Let go when the time is over, before the change could run.
+        let late = DemoModel(lists: lists, change: .delete(1), changeDelay: .zero)
+        late.note(.active)
+        late.note(.ended(.cancel))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(late.lists == lists)
+    }
+
+    @Test func theAppSaysWhatItWasTold() {
+        let model = DemoModel(DemoCase.first)
+        model.move(0, toGroup: 1, before: nil)
+        model.move(0, toGroup: 1, before: 0)
+        #expect(model.told.map(model.words) == ["Item 0 into Group 2, at the end", "Item 0 into Group 2, before Item 0 (nothing changed)"])
+        // The recorder forgets its calls at each press. The window does not.
+        model.calls = []
+        #expect(model.told.count == 2)
+    }
+
+    @Test func startingOverPutsEverythingBack() throws {
+        let desk = DemoDesk(try demoCase("empty-first"))
+        let old = desk.model
+        old.move(0, toGroup: 0, before: nil)
+        #expect(old.lists != desk.current.lists)
+        desk.startOver()
+        #expect(desk.model !== old && desk.model.lists == desk.current.lists && desk.model.told.isEmpty)
+        desk.open(try demoCase("locked"))
+        #expect(desk.current.id == "locked" && desk.model.lists == desk.current.lists && desk.model.way == .none)
+    }
+}
+
+extension MainThreadTests {
+    /// The page of each case in a window that is never put on screen.
+    @Suite(.serialized) struct CasePageTests {
+        /// The words above the lists must not make the page higher than the window.
+        @Test func everyCaseFitsTheWindow() async throws {
+            func parts(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(parts) }
+            let desk = DemoDesk(), size = CGSize(width: 1_040, height: 760)
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: DemoWindow(desk: desk))
+            view.sizingOptions = []
+            window.contentView = view
+            for demoCase in DemoCase.all {
+                desk.open(demoCase)
+                view.layoutSubtreeIfNeeded()
+                try await RunApp.wait("the page of \(demoCase.id) is open", limit: 2) { window.title == demoCase.title }
+                let built = desk.model.built
+                #expect((min(demoCase.lists.itemCount, 5)...60).contains(built.inList.now), "\(demoCase.id)")
+                let scrollers = parts(view).filter { $0 is NSScrollView }.map { $0.convert($0.bounds, to: nil) }
+                // The sidebar and the lists.
+                #expect(scrollers.count == (demoCase.look.hasSecondList ? 3 : 2), "\(demoCase.id)")
+                #expect(scrollers.allSatisfy { CGRect(origin: .zero, size: size).contains($0) && $0.height > 300 }, "\(demoCase.id): \(scrollers)")
+            }
+            #expect(!window.isVisible)
+            window.contentView = nil
+        }
+
+        @Test func everyCaseBuildsOnlyWhatIsSeen() async throws {
+            let desk = DemoDesk()
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 820, height: 760), styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            for demoCase in DemoCase.all {
+                desk.open(demoCase)
+                let view = NSHostingView(rootView: DemoCasePage(desk: desk))
+                view.sizingOptions = []
+                window.contentView = view
+                view.layoutSubtreeIfNeeded()
+                let count = demoCase.lists.itemCount, built = desk.model.built
+                try await RunApp.wait("the rows of \(demoCase.id) are built", limit: 2) { built.inList.now >= min(count, 5) }
+                #expect(built.inList.highest <= min(count, 60), "\(demoCase.id)")
+            }
+            #expect(!window.isVisible)
+            window.contentView = nil
+        }
+    }
+}

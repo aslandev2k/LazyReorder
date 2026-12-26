@@ -2,9 +2,11 @@ import Foundation
 
 nonisolated struct DemoItem: Identifiable, Equatable, Sendable {
     let id: Int
-    let height: CGFloat
+    var height: CGFloat
     let hue: Double
+    var isLocked = false
     var title: String { "Item \(id)" }
+    static func hue(of number: Int) -> Double { Double(number % 24) / 24 }
 }
 
 nonisolated struct DemoGroup: Identifiable, Equatable, Sendable {
@@ -38,7 +40,7 @@ extension DemoGroup {
         return (0..<groupCount).map { group in
             let numbers = group < filled ? Array(count * group / filled ..< count * (group + 1) / filled) : []
             return DemoGroup(id: firstID + group, name: "Group \(group + 1)", items: numbers.map { number in
-                DemoItem(id: firstID + number, height: heights.height(of: number), hue: Double(number % 24) / 24)
+                DemoItem(id: firstID + number, height: heights.height(of: number), hue: DemoItem.hue(of: number))
             })
         }
     }
@@ -71,6 +73,24 @@ nonisolated struct DemoLists: Equatable, Sendable {
         let item = self[from.list][from.group].items.remove(at: from.index)
         let index = next.flatMap { next in self[target.list][target.group].items.firstIndex { $0.id == next } }
         self[target.list][target.group].items.insert(item, at: index ?? self[target.list][target.group].items.count)
+        return true
+    }
+
+    /// Returns whether there was something to change.
+    mutating func apply(_ change: HoldChange) -> Bool {
+        switch change {
+        case .height(let id):
+            guard let place = place(of: id) else { return false }
+            let height = self[place.list][place.group].items[place.index].height
+            self[place.list][place.group].items[place.index].height = height < 100 ? 120 : 40
+        case .delete(let id):
+            guard let place = place(of: id) else { return false }
+            self[place.list][place.group].items.remove(at: place.index)
+        case .add(let id):
+            guard let place = place(of: id), let last = (long + short).flatMap(\.items).map(\.id).max() else { return false }
+            let item = DemoItem(id: last + 1, height: 40, hue: DemoItem.hue(of: last + 1))
+            self[place.list][place.group].items.insert(item, at: place.index + 1)
+        }
         return true
     }
 

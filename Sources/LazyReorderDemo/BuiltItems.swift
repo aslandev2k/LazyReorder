@@ -30,12 +30,11 @@ final class BuiltItems {
         evaluations.removeAll { $0 < time }
     }
 
-    func appeared() { inList.add(1) }
-    func disappeared() { inList.add(-1) }
-
     /// Held in the state of one row: it goes away with the row.
     final class Token {
         private var counter: BuiltItems?
+        /// SwiftUI does not always tell both when a whole list is taken away, so a row is only counted out if it was counted in.
+        private var isInList = false
 
         /// Call it from the row's `body`: a row that is built has been asked for its content.
         func evaluated(in items: BuiltItems) {
@@ -45,6 +44,18 @@ final class BuiltItems {
             items.kept.add(1)
         }
 
-        isolated deinit { counter?.kept.add(-1) }
+        func appeared() { count(inList: true) }
+        func disappeared() { count(inList: false) }
+
+        private func count(inList: Bool) {
+            guard let counter, inList != isInList else { return }
+            isInList = inList
+            counter.inList.add(inList ? 1 : -1)
+        }
+
+        isolated deinit {
+            disappeared()
+            counter?.kept.add(-1)
+        }
     }
 }

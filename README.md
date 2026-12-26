@@ -31,9 +31,13 @@ macOS 26 or later, Swift 6.2.
 swift run LazyReorderDemo
 ```
 
-It shows a list of 10,000 items beside a short one, and how many rows are built. On macOS 27
-the lists can be dragged with SwiftUI's own `reorderable()`, to compare with; the library's own
-drag is still to come. Turn on Record to see what each drop did.
+The sidebar has a case for each thing that can be tried by hand: long lists, very different heights,
+empty groups, two lists, locked items and more. Each one says what to try and what to expect,
+and shows the moves the app was told of. Command-R puts it back as it was at the start.
+
+The library's own drag is still to come. Until then, on macOS 27, most cases are dragged with
+SwiftUI's own `reorderable()`, to compare with. The others name the issue they wait for. In the
+first case, turn on Record to see what each drop did.
 
 The demo can also drag by itself and print how smooth it was, from a release build:
 
