@@ -666,23 +666,48 @@ struct HeldPicture {
         let space: CGFloat
         /// Whether the item's row was above the view when it was last seen, and not below it. `nil`: in another list.
         let isFromAbove: Bool?
+        /// The other rows that were seen in the list, with where each started. None in another list.
+        let seen: [ItemID: CGFloat]
     }
 
     private func landing(of item: ItemID, at target: Target) -> Landing? {
         // The last row it had: that one may be gone by now.
         guard let stand = stage?.edges.stand, let own = dimmed.last(where: { $0.row != nil })?.row?.frame else { return nil }
         let isFromAbove = stage?.edges.isInFirstList == true ? own.midY < pointer.y : nil
-        guard case .beside(let place) = target else {
-            return spaces[target.group]?.space.map {
-                Landing(item: item, target: target, stand: stand, line: $0.frame.minY, height: own.height, space: 0, isFromAbove: isFromAbove)
+        // The built rows of one list, by where they say it is seen: those of another one stay where they are.
+        func rows(in visible: CGRect?) -> [RowFrame<ItemID, GroupID>] {
+            guard let visible else { return [] }
+            return links.values.compactMap(\.row).filter { row in
+                row.visible.map { abs($0.minX - visible.minX) < 1 && abs($0.minY - visible.minY) < 1 } ?? false
             }
         }
-        guard let row = links[place.row]?.row?.frame else { return nil }
-        let gaps = links.values.lazy.compactMap(\.row).filter { $0.group == place.group && $0.id != place.row }
-            .map { max($0.frame.minY - row.maxY, row.minY - $0.frame.maxY) }.filter { $0 > -0.5 }
+        func seen(_ rows: [RowFrame<ItemID, GroupID>]) -> [ItemID: CGFloat] {
+            guard isFromAbove != nil else { return [:] }
+            let others = rows.lazy.filter { $0.id != item && !$0.seen.isEmpty }.map { ($0.id, $0.frame.minY) }
+            return Dictionary(others) { first, _ in first }
+        }
+        // Between two rows of a group, one right after the other.
+        func space(_ rows: [RowFrame<ItemID, GroupID>]) -> CGFloat {
+            var least: CGFloat?
+            for group in Dictionary(grouping: rows, by: \.group).values {
+                let frames = group.map(\.frame).sorted { $0.minY < $1.minY }
+                for (row, next) in zip(frames, frames.dropFirst()) where next.minY - row.maxY > -0.5 {
+                    least = min(least ?? .infinity, next.minY - row.maxY)
+                }
+            }
+            return max(0, least ?? 0)
+        }
+        guard case .beside(let place) = target else {
+            return spaces[target.group]?.space.map {
+                let rows = rows(in: $0.visible)
+                return Landing(item: item, target: target, stand: stand, line: $0.frame.minY, height: own.height, space: space(rows), isFromAbove: isFromAbove, seen: seen(rows))
+            }
+        }
+        guard let beside = links[place.row]?.row else { return nil }
+        let rows = rows(in: beside.visible)
         return Landing(
-            item: item, target: target, stand: stand, line: place.isAfter ? row.maxY : row.minY,
-            height: own.height, space: max(0, gaps.min() ?? 0), isFromAbove: isFromAbove
+            item: item, target: target, stand: stand, line: place.isAfter ? beside.frame.maxY : beside.frame.minY,
+            height: own.height, space: space(rows), isFromAbove: isFromAbove, seen: seen(rows)
         )
     }
 
@@ -692,12 +717,15 @@ struct HeldPicture {
     ///
     /// Its offset does not tell: it stays the same when the item was the last one of its group.
     ///
+    /// Beside a row that is cut off that can be too little, see ``LandingScroll``.
+    ///
     /// Nothing leaves a list that gets the item of another one: there it only has to be seen.
     private func show(_ landing: Landing) {
         guard let stage, let content = stage.window?.contentView else { return }
         content.layoutSubtreeIfNeeded()
         // The app may have put the item somewhere else, or have left it where it was.
-        guard isThere(landing), let row = links[landing.item]?.row?.frame ?? guessedRow(landing) else { return }
+        func now() -> CGRect? { links[landing.item]?.row?.frame ?? guessedRow(landing) }
+        guard isThere(landing), var row = now() else { return }
         guard let isFromAbove = landing.isFromAbove else {
             stage.edges.show(row, in: landing.stand)
             // It may not have been built until now. Both in this turn: only where the list stands after them is drawn.
@@ -705,7 +733,27 @@ struct HeldPicture {
             if let row = links[landing.item]?.row?.frame { stage.edges.show(row, in: landing.stand) }
             return
         }
+        let before = landing.stand.offset
         stage.edges.show(row, height: landing.height, in: landing.stand, isDown: isFromAbove, line: landing.line)
+        let scrolled = landing.stand.offset - before
+        if scrolled != 0 {
+            content.layoutSubtreeIfNeeded()
+            guard let next = now() else { return }
+            row = next
+        }
+        // As the rows would have shifted without that step.
+        let hasJumped = LandingScroll.hasJumped(
+            line: landing.line, visible: landing.stand.visible, space: landing.space, moved: before - landing.stand.start,
+            shifts: landing.seen.lazy.compactMap { id, y in self.links[id]?.row.map { $0.frame.minY + scrolled - y } },
+            of: landing.seen.count, left: landing.height + landing.space, came: row.height + landing.space
+        )
+        var isAfter = false
+        if case .beside(let place) = landing.target { isAfter = place.isAfter }
+        let stood = LandingScroll.stood(line: landing.line, height: landing.height, space: landing.space, isAfter: isAfter, isFromAbove: isFromAbove)
+        guard stage.edges.show(row, place: hasJumped ? stood : nil, in: landing.stand) else { return }
+        // Once more: the row may not have been built until now, or be of another height than it was said to be.
+        content.layoutSubtreeIfNeeded()
+        if let row = links[landing.item]?.row?.frame { stage.edges.show(row, place: nil, in: landing.stand) }
     }
 
     private func isThere(_ landing: Landing) -> Bool {
@@ -718,9 +766,17 @@ struct HeldPicture {
 
     /// Where the item's row is when it is not built, but right beside the row at its place. In another list its height
     /// may be another one, where its text wraps: there only a point of it, enough to have it built.
+    ///
+    /// In a group that was empty it starts where that space did. Only its height and how far down it is count there.
     private func guessedRow(_ landing: Landing) -> CGRect? {
-        guard case .beside(let place) = landing.target, let beside = links[place.row]?.row?.frame else { return nil }
         let height = landing.isFromAbove == nil ? 1 : landing.height
+        guard case .beside(let place) = landing.target else {
+            return landing.isFromAbove.map {
+                let y = LandingScroll.stood(line: landing.line, height: height, space: landing.space, isAfter: false, isFromAbove: $0)
+                return CGRect(x: 0, y: y, width: 0, height: height)
+            }
+        }
+        guard let beside = links[place.row]?.row?.frame else { return nil }
         let y = place.isAfter ? beside.maxY + landing.space : beside.minY - landing.space - height
         return CGRect(x: beside.minX, y: y, width: beside.width, height: height)
     }

@@ -31,7 +31,8 @@ A limit is never raised to make a check pass.
 - Nothing slides: in that same frame the picture is gone and every item stands in its place.
 - The next drag can start at once, also while the pulse of the last drop still runs.
 - The app is told once for each drop, never while the item is held.
-- Scroll place, selection and keyboard focus stay as they are.
+- Scroll place, selection and keyboard focus stay as they are. One exception: when the item would land out of
+  sight, the list scrolls in that same frame, by the least that shows it.
 - A pulse shows where the item was dropped: one band in the accent color around the item, at its new
   place, that grows outward from its border and fades away. It lies around the item: only its round
   corners touch the corners of the item. It is only drawn on top: no item moves for it, clicks and

@@ -183,6 +183,8 @@ pulse, one band in the accent color that goes once around the item:
 - Esc cancels a drag when the window of the list has the keyboard. While no item is held, Esc reaches your app as usual.
   A drag that is cancelled moves nothing, and `move` is not called.
 - There is nothing to write for the scrolling at the edges. The wheel and the trackpad scroll while an item is held, too.
+- The place beside a row that is cut off at an edge of the list can be out of sight. The list then scrolls on the drop, by
+  the least that shows the item.
 
 ## What it does not do
 
@@ -209,8 +211,6 @@ What is not right yet:
   under it.
 - With `contentMargins` a row can't be taken at the part of it that is seen in the margin, and its picture is without
   that part.
-- An item that is dropped beside a row that is cut off at the edge of the list can land where it is not seen: the
-  place is at the end of that row which is out of sight.
 - Between rows of very different heights a list sometimes shows another part of itself when an item from above the view
   is dropped. SwiftUI does the same when the data changes with no drag and without this library.
 - In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must

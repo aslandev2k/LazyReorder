@@ -180,10 +180,8 @@ extension ShownListTests {
                 // Where it starts when the list stands as before, at the lower edge where it ends.
                 let edge = target.area == nil ? (point.y >= (target.piece.top + target.piece.bottom) / 2 ? target.piece.bottom : target.piece.top) : target.piece.top
                 let old = isLow ? edge - 40 : edge
-                guard let row = list.state.links[5]?.row, row.frame.maxY > 0, row.frame.minY < 400 else {
-                    // Only beside a tall row that is cut off, so far that the place itself is out of sight.
-                    #expect(old + 40 <= 0 || old >= 400, "\(name): not seen, before \(old)")
-                    passedOver.append(name)
+                guard let row = list.state.links[5]?.row, min(row.frame.maxY, 400) - max(row.frame.minY, 0) >= 8 else {
+                    passedOver.append("\(name), before \(old)")
                     continue
                 }
                 #expect(row.group == target.piece.group && row.frame.height == 40, "\(name)")
@@ -196,9 +194,7 @@ extension ShownListTests {
                 #expect(list.state.area == nil && list.state.line == nil)
             }
             #expect(empty >= 2 && filled >= 8, "\(empty) into an empty group, \(filled) beside a row")
-            guard !passedOver.isEmpty else { return }
-            #expect(isMixed && passedOver.count <= 4, "\(passedOver)")
-            withKnownIssue("Show an item that is dropped beside a very tall row") { #expect(passedOver.isEmpty) }
+            #expect(passedOver.isEmpty, "not seen: \(passedOver)")
         }
 
         /// Its row is the same one as in the first group, and is taken down and built again on the way.

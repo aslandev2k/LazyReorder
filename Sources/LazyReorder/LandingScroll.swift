@@ -1,0 +1,60 @@
+import CoreGraphics
+
+/// How far a list scrolls after a drop, so that the item that was dropped is seen.
+///
+/// Beside a row that is cut off at an edge the place can be out of sight, or SwiftUI keeps the item still and the list
+/// jumps by many rows. A plain rule: it is told where things stand, in points of the container, and knows no list.
+nonisolated enum LandingScroll {
+    /// So much of an item, or all of a lower one, is enough: it is seen. As much as an empty group needs to take one.
+    static let leastSeen: CGFloat = 8
+
+    /// Whether the list jumped as the item landed. Three things hold then, and a list that stands misses one of them: the
+    /// place was at an edge, the list changed its offset itself, and no row that was seen is where such a list has it.
+    /// - Parameters:
+    ///   - line: of the place, before the drop: the edge of its row, or where its empty space starts.
+    ///   - visible: where the list is seen, without its margins.
+    ///   - space: between two rows.
+    ///   - moved: how far the offset has changed by itself since right before the release.
+    ///   - shifts: how far down each of those rows went that is still built.
+    ///   - rows: how many were seen. All of them gone is a jump too.
+    ///   - left: the height of the item and a space, before the drop.
+    ///   - came: the same after it: the app may show the item taller or lower.
+    static func hasJumped(
+        line: CGFloat, visible: CGRect, space: CGFloat, moved: CGFloat, shifts: some Sequence<CGFloat>, of rows: Int,
+        left: CGFloat, came: CGFloat
+    ) -> Bool {
+        // In mid list SwiftUI keeps no offset for the item.
+        let isAtEdge = line <= visible.minY + space + 0.5 || line >= visible.maxY - space - 0.5
+        // Among uneven rows the offset can change by thousands while the rows stand, so the rows have the last word.
+        guard isAtEdge, abs(moved) > 0.5, rows > 0 else { return false }
+        // Nothing, up by what left, down by what came, or both.
+        let still = [0, -left, came, came - left]
+        return !shifts.contains { shift in still.contains { abs(shift - $0) <= 1 } }
+    }
+
+    /// Where the item starts in a list that stands as it did: the rows above its place made room, or those below.
+    /// - Parameters:
+    ///   - line: as above.
+    ///   - height: the item's.
+    ///   - isAfter: whether it goes after the row of its place. Not in an empty group.
+    ///   - isFromAbove: whether it comes from above the view.
+    static func stood(line: CGFloat, height: CGFloat, space: CGFloat, isAfter: Bool, isFromAbove: Bool) -> CGFloat {
+        isFromAbove ? line - height - (isAfter ? 0 : space) : line + (isAfter ? space : 0)
+    }
+
+    /// The list is put where it stood, if it jumped. Out of sight there, it goes on by the least that shows all of the
+    /// item, or its start when that is higher than the list.
+    /// - Parameters:
+    ///   - item: where it stands now.
+    ///   - visible: the part of the container in which the list is seen, without its margins.
+    ///   - seen: the same with them: an item in a margin is seen there.
+    ///   - place: where the item would start if the list had not jumped. `nil`: it did not.
+    /// - Returns: how far to scroll, below 0 up.
+    static func way(item: CGRect, visible: CGRect, seen: CGRect, place: CGFloat?) -> CGFloat {
+        var top = place ?? item.minY
+        if min(top + item.height, seen.maxY) - max(top, seen.minY) < min(item.height, leastSeen) {
+            top = max(visible.minY, min(top, visible.maxY - item.height))
+        }
+        return item.minY - top
+    }
+}

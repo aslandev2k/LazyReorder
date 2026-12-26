@@ -6,6 +6,7 @@ extension CheckRun {
         try await checkLongList()
         try await checkShortList()
         try await checkWheel()
+        try await checkCutOffRows()
     }
 
     private static let item = 5
@@ -136,6 +137,46 @@ extension CheckRun {
         let look = try await checkLine("the line follows", list, at: Self.middle)
         check("the picture is still at the pointer", CheckList.isPicture(look, at: Self.middle), seen: picture(look), wanted: "the picture at \(Self.middle.y)")
         try await dropWhileItScrolls(list, at: Self.middle, name: "a drop after the wheel")
+    }
+
+    // MARK: Drops beside a row that is cut off
+
+    /// At each edge: the item is seen, and the list stands about where it did. The button goes up there with no
+    /// movement before, so that the list does not scroll by itself and the row is cut off by just this much.
+    func checkCutOffRows() async throws {
+        let cut: CGFloat = 10, height = DemoHeights.same.height(of: 0), index = 106
+        // The first row that is seen starts above the upper edge, or the last one ends below the lower edge. The item
+        // is taken from a row in the middle, so many rows from the one that is cut off.
+        let edges = [("upper", -cut, Self.high, -8, 0), ("lower", CheckList.size.height - height + cut, Self.low, 8, 1)]
+        for (name, cutTop, point, rows, after) in edges {
+            let list = try await show(self.rows(10_000), marked: Self.item), hand = list.hand, order = list.model.long[0].items.map(\.id)
+            let top = cutTop - CGFloat(rows) * height
+            list.model.markedItem = order[index]
+            // SwiftUI guesses the heights of what it never built, so the marked row says where the list is.
+            guard let scroller = list.scroller else { throw RunFailure("there is no list") }
+            func scroll(to y: CGFloat) async throws {
+                scroller.contentView.scroll(to: CGPoint(x: 0, y: y))
+                scroller.reflectScrolledClipView(scroller.contentView)
+                guard try await list.isStill() else { throw RunFailure("the list does not stand still") }
+            }
+            try await scroll(to: DemoGroup.headingHeight + CGFloat(index) * height - top)
+            guard let found = try await list.look().marked.first else { throw RunFailure("the marked row is not found") }
+            try await scroll(to: (list.place ?? 0) + CGFloat(found.top) - top)
+            let marked = try await list.look().marked, place = list.place ?? -1
+            guard marked.count == 1, let row = marked.first, abs(CGFloat(row.top) - top) <= 1 else { throw RunFailure("the marked row is at \(marked), not at \(top)") }
+            let start = CGPoint(x: Self.x, y: top + height / 2)
+            try await hand.drag(from: start, to: CGPoint(x: Self.x, y: start.y - height))
+            _ = try await hand.letGo(at: point)
+            guard try await check("a drop beside a cut off row at the \(name) edge is told once", within: 2, wanted: "1", { list.model.calls.count == 1 }, seen: { "\(list.model.calls.count)" })
+            else { return await hand.abort() }
+            let wanted = order[index + rows + after], before = list.model.calls[0].before
+            check("it goes beside the row that is cut off at the \(name) edge", before == wanted, seen: words(before), wanted: words(wanted))
+            try await RunApp.wait("the first frame after the drop is read", limit: 2) { list.landing != nil }
+            let seen = list.landing?.marked ?? []
+            check("the item is seen in the first frame, at the \(name) edge", seen.count == 1 && (seen.first?.height ?? 0) >= 8, seen: "\(seen)", wanted: "8 points of it or more")
+            let isStill = try await list.isStill(), now = list.place ?? -1
+            check("the list did not jump, at the \(name) edge", isStill && abs(now - place) <= height + 0.5, seen: "from \(place) to \(now)", wanted: "at most \(height) points")
+        }
     }
 
     // MARK: Drops

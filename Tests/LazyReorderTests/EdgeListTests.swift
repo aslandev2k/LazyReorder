@@ -320,7 +320,8 @@ extension ShownListTests {
         }
 
         /// At the lower edge with the item's own row above the view, and at the upper one with it below. The first
-        /// picture shows the item at the line, and the list is no further than it was right before.
+        /// picture shows the item at the line, and the list is no further than it was right before, unless the item
+        /// would be out of sight there.
         @Test(arguments: [true, false], [(false, 0), (true, 0), (true, 12)] as [(Bool, CGFloat)]) func aDropAtTheEdgeIsSeenAtOnce(isLow: Bool, rowsAre: (isMixed: Bool, spacing: CGFloat)) throws {
             let (isMixed, spacing) = rowsAre, height = isMixed ? mixed : { _ in 40 }
             var passedOver: [String] = []
@@ -330,8 +331,7 @@ extension ShownListTests {
                 if !isLow { list.scroll(to: 6_000); list.settle(20) }
                 try dropAtTheEdge(list, from: isLow ? five : CGPoint(x: 40, y: 300), isLow: isLow, frames: frames, spacing: spacing, height: height, passedOver: &passedOver)
             }
-            #expect(passedOver.count == (!isLow && spacing > 0 ? 2 : 0), "\(passedOver)")
-            isKnown(passedOver)
+            #expect(passedOver.isEmpty, "\(passedOver)")
         }
 
         /// The same with rows that end between two pixels: the list goes back by the least that shows the item.
@@ -404,20 +404,12 @@ extension ShownListTests {
                 try dropAtTheEdge(list, from: from, isLow: isLow, frames: frames, spacing: 0, height: height, isCounted: false, passedOver: &passedOver)
             }
             // How many there are is up to SwiftUI's guesses. Half of them at least are checked to be seen.
-            #expect(dropped - passedOver.count >= count / 2, "of \(count), \(lost) lost by SwiftUI itself, passed over: \(passedOver)")
-            isKnown(passedOver)
-        }
-
-        /// A place beside a very tall row can be so far out of sight that the item is not seen there. The line is drawn
-        /// at the edge of the list all the same. What is right then is not settled yet: it has an issue of its own.
-        private func isKnown(_ passedOver: [String]) {
-            guard !passedOver.isEmpty else { return }
-            withKnownIssue("Show an item that is dropped beside a very tall row") { #expect(passedOver.isEmpty) }
+            #expect(dropped >= count / 2 && passedOver.isEmpty, "\(dropped) of \(count), \(lost) lost by SwiftUI itself, not seen: \(passedOver)")
         }
 
         /// - Parameters:
         ///   - isTight: whether the list has to go back by the least that shows the item, to a point.
-        ///   - passedOver: gets the drops where all of the item is out of sight at the real place of the line.
+        ///   - passedOver: gets the drops after which the item is not seen.
         private func dropAtTheEdge(_ list: ShownList, from start: CGPoint, isLow: Bool, frames: Int, spacing: CGFloat, height heightOf: (Int) -> CGFloat, isCounted: Bool = true, isTight: Bool = false, passedOver: inout [String]) throws {
             let point = isLow ? low : high
             list.drag(start, point)
@@ -440,25 +432,31 @@ extension ShownListTests {
             // Where the item is when the list stands as before: it ends at the line at the lower edge, and starts there at the upper one.
             let edge = try #require(isLow ? above ?? below.map { $0 - spacing } : below ?? above.map { $0 + spacing })
             let old = isLow ? edge - height ... edge : edge ... edge + height
-            guard let row = list.state.links[item]?.row?.frame, row.maxY > 0, row.minY < 400 else {
-                // Only when it is out of sight by its whole height where the list stood: above it, or below.
-                #expect(old.upperBound <= 0 || old.lowerBound >= 400, "\(name): not seen, the line was at \(edge)")
+            guard let row = list.state.links[item]?.row?.frame, min(row.maxY, 400) - max(row.minY, 0) >= min(height, 8) - 0.01 else {
                 passedOver.append("\(name), the line was at \(edge)")
                 return
             }
             #expect(abs(row.height - height) < 0.01)
-            if isTight {
+            // As a whole when it was seen as a whole there.
+            let isWhole = row.minY >= -0.6 && row.maxY <= 400.6
+            // Out of sight where the list stood: then it goes further, by the least that shows all of the item.
+            if min(old.upperBound, 400) - max(old.lowerBound, 0) < min(height, 8) {
+                // Or no more than a row and a space from there, where SwiftUI put it: beside a row that fills the view.
+                let isAtEdge = abs(old.upperBound < 200 ? row.minY : row.maxY - 400) <= 1.01
+                #expect(isWhole && (isAtEdge || abs(row.minY - old.lowerBound) <= height + spacing + 0.6), "\(name): \(row), before \(old)")
+            } else if isTight {
                 // Below the line, as SwiftUI puts it, or as far up as it takes to be seen. The other way round it is the
                 // same above the first row that is seen, and right at the line below that one.
                 let wanted = isLow ? [max(edge, min(edge + spacing + height, 400))] : [edge, min(edge, max(edge - spacing - height, 0))]
                 #expect(wanted.contains { abs((isLow ? row.maxY : row.minY) - $0) <= 1.01 }, "\(name): \(row), the line at \(edge), wanted \(wanted)")
             }
-            // As a whole when it was seen as a whole there. At most as far as that, and at most a row and a space from it.
-            let isWhole = row.minY >= -0.6 && row.maxY <= 400.6
-            #expect(isWhole || abs(row.minY - old.lowerBound) <= spacing + 0.6, "\(name): \(row), before \(old)")
-            if old.lowerBound >= 0, old.upperBound <= 400 { #expect(isWhole, "\(name): \(row), before \(old)") }
-            let way = isLow ? row.minY - old.lowerBound : old.lowerBound - row.minY
-            #expect(way >= -spacing - 0.6 && way <= height + spacing + 0.6, "\(name): \(row), before \(old)")
+            if min(old.upperBound, 400) - max(old.lowerBound, 0) >= min(height, 8) {
+                // At most as far as where the list stood, and at most a row and a space from it.
+                #expect(isWhole || abs(row.minY - old.lowerBound) <= spacing + 0.6, "\(name): \(row), before \(old)")
+                if old.lowerBound >= 0, old.upperBound <= 400 { #expect(isWhole, "\(name): \(row), before \(old)") }
+                let way = isLow ? row.minY - old.lowerBound : old.lowerBound - row.minY
+                #expect(way >= -spacing - 0.6 && way <= height + spacing + 0.6, "\(name): \(row), before \(old)")
+            }
             if item == 5, isWhole { #expect(list.rows(.red).map { $0.count } ?? 0 >= Int(height) - 1, "\(name)") }
             list.settle(10)
             #expect(list.state.links[item]?.row?.frame == row, "\(name): nothing moves later")

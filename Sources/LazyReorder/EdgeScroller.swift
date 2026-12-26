@@ -205,10 +205,18 @@ final class EdgeScroller: NSObject {
     /// The list of a drop.
     struct Stand {
         fileprivate let list: NSScrollView
+        /// Where it was scrolled to as this was asked.
+        let start: CGFloat
+        /// Where it is seen, without its margins.
+        let visible: CGRect
+        /// Where it is scrolled to now.
+        var offset: CGFloat { list.contentView.bounds.minY }
     }
 
     /// The list under the pointer.
-    var stand: Stand? { list.map { Stand(list: $0) } }
+    var stand: Stand? {
+        list.flatMap { list in visible(list).map { Stand(list: list, start: list.contentView.bounds.minY, visible: $0) } }
+    }
 
     /// Scrolls back toward where the list stood, by the least that shows a row.
     /// - Parameters:
@@ -225,6 +233,20 @@ final class EdgeScroller: NSObject {
         scroll(stand.list, by: way)
     }
 
+    /// Scrolls so that the item of a drop is seen, as ``LandingScroll`` says, and not past the start or end of the list.
+    /// - Returns: whether it scrolled.
+    @discardableResult func show(_ item: CGRect, place: CGFloat?, in stand: Stand) -> Bool {
+        guard let visible = visible(stand.list), let seen = seen(stand.list) else { return false }
+        let way = LandingScroll.way(item: item, visible: visible, seen: seen, place: place), clip = stand.list.contentView
+        // Nearly every drop: the list is not even asked where it ends.
+        guard way != 0 else { return false }
+        // Whole pixels, the further ones.
+        let points = (way / pixel).rounded(.awayFromZero) * pixel
+        let end = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: points)).minY - clip.bounds.minY
+        // Never the other way round, when the list stands past its end as it is.
+        return scroll(stand.list, by: min(max(end, min(points, 0)), max(points, 0)))
+    }
+
     /// Scrolls by the least that shows all of a row, or the start of one that is higher than the list.
     func show(_ row: CGRect, in stand: Stand) {
         guard let visible = visible(stand.list) else { return }
@@ -233,10 +255,11 @@ final class EdgeScroller: NSObject {
         else if below > 0 { scroll(stand.list, by: (min(above, below) / pixel).rounded(.up) * pixel) }
     }
 
-    private func scroll(_ list: NSScrollView, by way: CGFloat) {
-        guard abs(way) > pixel / 2 else { return }
+    @discardableResult private func scroll(_ list: NSScrollView, by way: CGFloat) -> Bool {
+        guard abs(way) > pixel / 2 else { return false }
         let clip = list.contentView
         clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + way))
         list.reflectScrolledClipView(clip)
+        return true
     }
 }
