@@ -3,6 +3,10 @@
 What LazyReorder must do before its first release. A change that misses one line is not done.
 A limit is never raised to make a check pass.
 
+One exception, for speed only (the table of section 4). When two tries in a row bring a missed number no closer to its
+limit, the work on it stops, the code of these tries is taken out again, and the level reached is accepted and written
+down. The limit stays as it is. What a person sees or does wrongly is never accepted this way.
+
 ## 1. Lazy
 
 - Only items in or near the visible area are built. In a list of 10,000 items the number of
