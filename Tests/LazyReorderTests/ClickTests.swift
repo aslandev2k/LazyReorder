@@ -96,6 +96,14 @@ extension NSEvent {
     }
 }
 
+/// Whether macOS hides the pointer now, as it does while someone types, until the mouse moves. SwiftUI tells no hover
+/// then. The call that says so is no longer given to Swift, so it is looked up by its name. Not found: `false`.
+private func isPointerHidden() -> Bool {
+    typealias IsVisible = @convention(c) () -> boolean_t
+    guard let found = dlsym(dlopen(nil, RTLD_NOW), "CGCursorIsVisible") else { return false }
+    return unsafeBitCast(found, to: IsVisible.self)() == 0
+}
+
 /// Fifty rows of 40, in a window of 300 by 400 that lies beside every screen, with mouse events.
 private final class ClickList {
     let clicked = Clicked()
@@ -188,8 +196,8 @@ private final class ClickList {
 
     /// Hovers over an item and waits until it is told.
     ///
-    /// The first hover of a new window is sent once more in each turn: on a busy Mac it is sometimes not told. Every other one
-    /// is sent once: one that is lost after a drag would be a fault.
+    /// The first hover of a new window is sent once more in each turn: none is told while the pointer is hidden, and the mouse
+    /// may move meanwhile. Every other one is sent once: one that is lost after a drag would be a fault.
     func hover(_ y: CGFloat, until item: Int, isFirst: Bool = false) async throws {
         let end = ContinuousClock.now + .seconds(5)
         try hover(y, enters: isFirst)
@@ -628,7 +636,12 @@ extension ShownListTests {
             let list = ClickList()
             defer { list.close() }
             try await list.ready()
-            try await list.hover(90, until: 2, isFirst: true)
+            do {
+                try await list.hover(90, until: 2, isFirst: true)
+            } catch let late as ClickList.Late where isPointerHidden() {
+                withKnownIssue("The test could not begin: the pointer is hidden, and SwiftUI tells no hover then") { throw late }
+                return
+            }
             try await list.hover(130, until: 3)
             try await list.hover(90, until: 2)
             #expect(list.host.trackingAreas.allSatisfy { !$0.options.contains(.enabledDuringMouseDrag) })
