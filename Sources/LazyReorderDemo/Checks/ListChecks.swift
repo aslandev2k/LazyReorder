@@ -96,8 +96,11 @@ extension CheckRun {
     }
 
     /// Lets go. In the frame before it the item is dimmed in its old list, in the first one after it whole in the new one and nowhere else.
-    /// - Parameter new: where its row belongs. When the list scrolls until then: at its lower edge.
-    private func letGo(_ both: BothLists, _ item: Int, at point: CGPoint, group: Int, before: Int?, _ name: String, old: Int, new: CGRect, isScrolled: Bool = false) async throws {
+    /// - Parameter new: where its row belongs. When the list scrolls until then: at its lower edge, or higher when all of it is in sight already.
+    private func letGo(
+        _ both: BothLists, _ item: Int, at point: CGPoint, group: Int, before: Int?, _ name: String, old: Int, new: CGRect, isScrolled: Bool = false,
+        beforeRelease: () -> Void = {}
+    ) async throws {
         if !isScrolled {
             try await check("\(name): before it the item is in its old list, dimmed", both, wanted: "dimmed in \(BothLists.sides[old])") { $0.dimmed[old] != nil && $0.dimmed[1 - old] == nil }
         }
@@ -109,9 +112,11 @@ extension CheckRun {
             both.startRecording()
             _ = try await both.next()
         }
-        _ = try await both.list.hand.letGo(at: point)
+        _ = try await both.list.hand.letGo(at: point, now: beforeRelease)
         guard try await check("\(name): the app is told once", within: 2, wanted: "1", { both.list.model.calls.count == 1 }, seen: { "\(both.list.model.calls.count)" }) else { return }
-        let call = both.list.model.calls[0], index = next(both.dropPlaces[1 - old])
+        // The drop goes by the frame that was seen. A list that scrolls by itself may have gone on since, one step.
+        guard let places = isScrolled ? both.seenPlaces : both.dropPlaces else { throw RunFailure("\(name): no frame was read before the release") }
+        let call = both.list.model.calls[0], index = next(places[1 - old])
         let before = isScrolled ? (index < order.count ? order[index] : nil) : before
         check(
             "\(name): it goes there", call.item == item && call.group == group && call.before == before,
@@ -119,7 +124,7 @@ extension CheckRun {
         )
         try await RunApp.wait("the first frame after the drop is read", limit: 2) { both.landing != nil }
         if isScrolled {
-            // The list may have scrolled once more between the last frame and the drop, so each frame is compared with its own place.
+            // Each frame is compared with its own place.
             let looks = both.stopRecording().filter { $0.lines[1 - old] != nil }
             let wrong = looks.filter { look in
                 let place = look.places[1 - old], line = DemoGroup.headingHeight + CGFloat(next(place)) * 40 - place
@@ -130,14 +135,16 @@ extension CheckRun {
                 seen: "\(wrong.count) wrong of \(looks.count)\(wrong.first.map { ", the first: \($0.words)" } ?? "")", wanted: "none wrong, at least 1"
             )
         }
+        // Where the row of that place ends in all that the list holds, and where that is seen after the drop: at the lower edge,
+        // or higher, when the step since that frame has brought all of it into sight. Then the list has no reason to move.
+        let bottom = DemoGroup.headingHeight + CGFloat(index + 1) * 40, end = min(low, bottom - both.dropPlaces[1 - old])
         func isRight(_ look: BothLists.Look?) -> Bool {
             guard let look, let row = look.marked, look.lines == [nil, nil], look.areas == [nil, nil], look.dimmed == [nil, nil] else { return false }
-            // The rows are higher than what is left below the line, so the list has moved up to its edge. A picture has whole points only.
-            let end = DemoGroup.headingHeight + CGFloat(index + 1) * 40 - look.places[1 - old]
-            let isAtItsPlace = isScrolled ? abs(end - low) <= 0.6 && abs(row.maxY - low) <= 1 : abs(row.minY - new.minY) <= 1
+            // A picture has whole points only.
+            let isAtItsPlace = isScrolled ? abs(bottom - look.places[1 - old] - end) <= 0.6 && abs(row.maxY - end) <= 1 : abs(row.minY - new.minY) <= 1
             return abs(row.minX - new.minX) <= 1 && abs(row.width - new.width) <= 2 && abs(row.height - 40) <= 1 && isAtItsPlace
         }
-        let wanted = isScrolled ? "all of it in \(BothLists.sides[1 - old]), its end at \(low)" : "\(new)"
+        let wanted = isScrolled ? "all of it in \(BothLists.sides[1 - old]), its end at \(end)" : "\(new)"
         check("\(name): the first frame shows it there and nowhere else", isRight(both.landing), seen: both.landing?.words ?? "nothing", wanted: wanted)
         let first = both.landing, isStill = try await both.list.isStill(), last = try await both.next()
         check("\(name): nothing changes after that", isStill && isRight(last) && last.marked == first?.marked && last.places == first?.places, seen: last.words, wanted: "as in the first frame")
@@ -145,7 +152,8 @@ extension CheckRun {
 
     // MARK: Scrolling
 
-    private func checkScrollingAcross() async throws {
+    /// - Parameter beforeRelease: for a test: runs right before the button goes up at the end.
+    func checkScrollingAcross(beforeRelease: (BothLists) -> Void = { _ in }) async throws {
         let both = try await show("widths", marked: 1), hand = both.list.hand, low = BothLists.size.height - 3
         let points = both.frames.map { CGPoint(x: $0.minX + 60, y: low) }, frames = frames(both.list)
         defer { frames?.cancel() }
@@ -159,7 +167,9 @@ extension CheckRun {
             // It could have: in its own turn it does.
             check("\(name), the other one stands", both.places[1 - list] == from[1 - list], seen: "\(both.places[1 - list] - from[1 - list])", wanted: "0")
         }
-        try await letGo(both, 1, at: points[1], group: 1, before: nil, "a drop at the edge of the other list", old: 0, new: both.frames[1], isScrolled: true)
+        try await letGo(both, 1, at: points[1], group: 1, before: nil, "a drop at the edge of the other list", old: 0, new: both.frames[1], isScrolled: true) {
+            beforeRelease(both)
+        }
     }
 
     // MARK: Lists that are empty, or refuse
@@ -213,15 +223,17 @@ final class BothLists {
     private(set) var landing: Look?
     /// How far the lists were scrolled when the app was told of the last move.
     private(set) var dropPlaces: [CGFloat] = [0, 0]
+    /// The same in the last frame that was recorded before that. `nil`: none was.
+    private(set) var seenPlaces: [CGFloat]?
     private var isRecording = false
-    private var recorded: [Look] = []
+    private(set) var recorded: [Look] = []
     private var waiting: CheckedContinuation<Look?, Never>?
 
     init(_ list: CheckList) {
         self.list = list
         frames = list.scrollers.map { list.frame(of: $0) }
         list.turnEnded = { [weak self] in self?.turnEnded() }
-        list.model.called = { [weak self] in if let self { dropPlaces = places } }
+        list.model.called = { [weak self] in if let self { (dropPlaces, seenPlaces) = (places, isRecording ? recorded.last?.places : nil) } }
     }
 
     var places: [CGFloat] { list.scrollers.map { $0.contentView.bounds.minY } }
