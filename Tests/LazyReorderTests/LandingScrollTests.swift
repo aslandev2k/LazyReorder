@@ -95,11 +95,12 @@ extension ShownListTests {
         /// Holds the row in the middle of the view at the pointer, with its own row where it is wanted, and lets go.
         /// - Parameter show: brings the list to where the drop happens. An item whose row is to be above or below the view
         ///   there is taken 1,200 points before or after it.
-        /// - Returns: the item, the rows that were seen right before the release, the rows that are built after it, and how
-        ///   many more rows were evaluated than the ones that came in need.
+        /// - Returns: the item, the rows that were seen right before the release, the rows that are built after it, how
+        ///   many more rows were evaluated than the ones that came in need, the items of all that were evaluated, and
+        ///   those whose rows came in.
         private func drop(
             _ list: ShownList, at y: CGFloat, own: Own, from start: CGFloat = 204, show: () -> Void
-        ) throws -> (item: Int, before: [Int: CGRect], after: [Int: CGRect], extra: Int) {
+        ) throws -> (item: Int, before: [Int: CGRect], after: [Int: CGRect], extra: Int, evaluated: [Int], came: Set<Int>) {
             show()
             let there = place(list)
             if own != .inView {
@@ -118,20 +119,20 @@ extension ShownListTests {
                 #expect(seen(rows(list)[item]) <= 0, "its own row is out of sight: \(rows(list)[item] as Any)")
             }
             let before = rows(list).filter { $0.key != item && seen($0.value) > 0 }, moves = list.model.moves.count
-            list.model.rowsEvaluated = 0
+            list.model.evaluated = []
             let built = Set(rows(list).keys)
             list.drop(point)
             list.turn()
-            let after = rows(list), new = after.keys.count { !built.contains($0) }
+            let after = rows(list), came = Set(after.keys).subtracting(built)
             #expect(list.model.moves.count == moves + 1)
             // Each row that has come in once, and once more as it sets its own state.
-            let extra = list.model.rowsEvaluated - new * 2 - 2
+            let evaluated = list.model.evaluated, extra = evaluated.count - came.count * 2 - 2
             list.settle(10)
             #expect(list.state.links[item]?.row?.frame == after[item], "nothing moves later")
-            return (item, before, after, extra)
+            return (item, before, after, extra, evaluated, came)
         }
 
-        private func shifts(_ drop: (item: Int, before: [Int: CGRect], after: [Int: CGRect], extra: Int)) -> [CGFloat] {
+        private func shifts(_ drop: (item: Int, before: [Int: CGRect], after: [Int: CGRect], extra: Int, evaluated: [Int], came: Set<Int>)) -> [CGFloat] {
             drop.before.compactMap { id, old in drop.after[id].map { $0.minY - old.minY } }
         }
 
@@ -142,7 +143,7 @@ extension ShownListTests {
             for spacing in [0, 8] as [CGFloat] {
                 let list = ShownList(.long(), spacing: spacing)
                 defer { list.close() }
-                var wrong: [String] = [], many: [String] = []
+                var wrong: [String] = [], many: [Int: (evaluated: [Int], came: Set<Int>)] = [:]
                 for cut in 1...46 {
                     let drop = try drop(list, at: isLow ? 397 : 3, own: own) { list.scroll(to: 6_000 + CGFloat(cut)); list.settle() }
                     let row = drop.after[drop.item], others = shifts(drop)
@@ -150,14 +151,40 @@ extension ShownListTests {
                     let moved = others.filter { shift in ![0, -40 - spacing, 40 + spacing].contains { abs(shift - $0) <= 1 } }
                     let isWhole = row.map { abs(isLow ? $0.maxY - 400 : $0.minY) <= 1 } ?? false
                     if seen(row) < 8 || (!moved.isEmpty && !isWhole) { wrong.append("cut \(cut): \(row as Any), others by \(Set(others))") }
-                    if drop.extra > 0 { many.append("cut \(cut): \(drop.extra) rows too many") }
+                    if drop.extra > 0 { many[cut] = (drop.evaluated, drop.came) }
                 }
                 #expect(wrong.isEmpty, "spacing \(spacing): \(wrong)")
-                // In one cut a few more rows are evaluated there, though nothing is scrolled to show the item.
-                withKnownIssue("Its own row above, dropped at the upper edge", isIntermittent: true) {
-                    #expect(many.isEmpty, "spacing \(spacing): \(many)")
-                } when: { !isLow && own == .above }
+                if !many.isEmpty { expectNoneByTheLibraryAlone(many, after: list.steps, spacing: spacing) }
             }
+        }
+
+        /// Seen at one cut for each spacing: SwiftUI evaluates the first rows as it takes in the new order, before the
+        /// library looks at the list. A list with no library, scrolled where this one was, also by the library's own
+        /// scrolls, evaluates the same rows at the same cuts. After a change to the library these rows may come at another
+        /// cut, and the plain list may not follow there: then find out whether they are SwiftUI's or the library's own.
+        /// - Parameter many: by the cut, where rows were too many: the items of the rows that its drop evaluated, and of
+        ///   those that came in.
+        /// - Parameter steps: of the list with the library, with one move for each cut.
+        private func expectNoneByTheLibraryAlone(_ many: [Int: (evaluated: [Int], came: Set<Int>)], after steps: [ShownList.Step], spacing: CGFloat) {
+            let plain = ShownList(.long()) { model, _ in Plain(model: model, spacing: spacing) }
+            defer { plain.close() }
+            var cut = 0, left = many
+            for step in steps where !left.isEmpty {
+                if case .move = step {
+                    cut += 1
+                    plain.model.evaluated = []
+                }
+                plain.redo(step)
+                guard case .turn = step, let ours = left.removeValue(forKey: cut) else { continue }
+                let theirs = plain.model.evaluated
+                // A row that came in may be evaluated twice, as in the count above: the plain list is put where the
+                // library scrolled to only after its turn.
+                let alone = Set(ours.evaluated).filter { id in
+                    ours.evaluated.count { $0 == id } > max(theirs.count { $0 == id }, ours.came.contains(id) ? 2 : 0)
+                }
+                #expect(alone.isEmpty, "spacing \(spacing), cut \(cut): only with the library \(alone.sorted()), with none \(theirs.sorted())")
+            }
+            #expect(left.isEmpty, "not done again: \(left.keys.sorted())")
         }
 
         /// Item 200 is 160 high, the others 28. It is cut off by each of these, at the upper or lower edge.
@@ -519,6 +546,24 @@ extension ShownListTests {
                 #expect(list.state.links[200]?.row?.frame == now, "nothing moves later")
             }
         }
+    }
+}
+
+/// `TestList` with no library.
+private struct Plain: View {
+    let model: Model
+    let spacing: CGFloat
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: spacing) {
+                ForEach(model.parts) { part in
+                    Color.white.frame(height: 36)
+                    ForEach(part.items) { TestRow(item: $0, model: model) }
+                }
+            }
+        }
+        .scrollIndicators(.never)
     }
 }
 

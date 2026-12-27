@@ -23,6 +23,8 @@ struct Part: Identifiable, Equatable {
     /// What the app does in its move.
     @ObservationIgnored var onMove: (Model, LazyReorderMove<Int, Int>) -> Void = { $1.apply(to: &$0.parts, items: \.items) }
     @ObservationIgnored var rowsEvaluated = 0
+    /// The item of each of those rows, in order.
+    @ObservationIgnored var evaluated: [Int] = []
     init(_ parts: [Part]) { self.parts = parts }
 
     static func long(_ height: (Int) -> CGFloat = { _ in 40 }) -> Model {
@@ -39,6 +41,7 @@ struct TestRow: View {
 
     var body: some View {
         let _ = model.rowsEvaluated += 1
+        let _ = model.evaluated.append(item.id)
         HStack(spacing: 0) {
             // As wide as its own state says: a new identity would show. Never less than 11, so that a part of
             // a row from 10 on has some of it, whatever was built before.
@@ -83,6 +86,15 @@ final class ShownList {
     let state = DragState<Int, Int>()
     let window: NSWindow
     let view: NSView
+    /// A wait, a scroll, a turn or a drop, to do the same to another list.
+    enum Step {
+        case settle(Int), scroll(CGFloat), move(LazyReorderMove<Int, Int>)
+        /// With where the list was after it: the library moves it with no `scroll(to:)`.
+        case turn(place: CGFloat)
+    }
+    /// Since it was first shown: what `settle`, `scroll(to:)`, `turn` and `drop` of this type did, and nothing else. Not
+    /// noted: a drag, a change of the parts that is not a drop's, a scroll of the clip view itself.
+    private(set) var steps: [Step] = []
 
     init<Picture: View>(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false, scale: CGFloat? = nil, picture: ((Item) -> Picture)?) {
         self.model = model
@@ -97,6 +109,7 @@ final class ShownList {
         view = host
         window.contentView = view
         settle(20)
+        steps = []
     }
 
     convenience init(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false, scale: CGFloat? = nil) {
@@ -112,6 +125,7 @@ final class ShownList {
         view = host
         window.contentView = view
         settle(20)
+        steps = []
     }
 
     private static func window() -> NSWindow {
@@ -130,9 +144,15 @@ final class ShownList {
         view.layoutSubtreeIfNeeded()
         CFRunLoopRunInMode(.defaultMode, 0, false)
         view.layoutSubtreeIfNeeded()
+        steps.append(.turn(place: scroller?.contentView.bounds.minY ?? 0))
     }
 
     func settle(_ turns: Int = 6) {
+        steps.append(.settle(turns))
+        wait(turns)
+    }
+
+    private func wait(_ turns: Int) {
         for _ in 0..<turns { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
     }
 
@@ -148,10 +168,28 @@ final class ShownList {
     }
 
     func scroll(to y: CGFloat) {
+        guard scroller != nil else { return }
+        steps.append(.scroll(y))
+        put(at: y)
+        wait(1)
+    }
+
+    private func put(at y: CGFloat) {
         guard let scroller else { return }
         scroller.contentView.scroll(to: CGPoint(x: 0, y: y))
         scroller.reflectScrolledClipView(scroller.contentView)
-        settle(1)
+    }
+
+    /// A step of another list, done to this one with no drag.
+    func redo(_ step: Step) {
+        switch step {
+        case .settle(let turns): settle(turns)
+        case .scroll(let y): scroll(to: y)
+        case .move(let move): model.onMove(model, move)
+        case .turn(let place):
+            turn()
+            put(at: place)
+        }
     }
 
     /// Two movements to the same point: with the second one the row is dimmed and the line there.
@@ -159,7 +197,7 @@ final class ShownList {
         for _ in 0..<2 { state.drag(from: from, to: to, takesPicture: takesPicture) }
     }
     func drop(_ point: CGPoint) {
-        state.drop(at: point) { model.moves.append($0); model.onMove(model, $0) }
+        state.drop(at: point) { steps.append(.move($0)); model.moves.append($0); model.onMove(model, $0) }
     }
 
     /// What is shown now, one pixel for a point.
