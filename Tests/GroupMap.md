@@ -65,9 +65,10 @@ About 1 minute. Two lists side by side.
 
 ### moving-rows
 
-About 1 minute. Rows or the whole container that move or change their height while an item is held.
+About 1 minute. Rows or the whole container that move or change their height while an item is held, and one container
+around a split view.
 
-    swift test --filter '^LazyReorderTests\..*(HeightTests/|SelectionTests/|MovedContainerTests/)'
+    swift test --filter '^LazyReorderTests\..*(HeightTests/|SelectionTests/|MovedContainerTests/|SplitViewTests/)'
 
 ### cut-off-rows
 
@@ -125,7 +126,8 @@ About 1 minute. What an app can choose and is told, and the examples of the READ
 | `CancelWatch.swift` | cancel |
 | `DrawnPlace.swift` | rules, moving-rows |
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
-| `DropRule.swift`, `DropTarget.swift`, `EmptySpace.swift`, `LazyReorderMove.swift` | rules, groups, two-lists |
+| `DropRule.swift`, `DropTarget.swift`, `LazyReorderMove.swift` | rules, groups, two-lists |
+| `EmptySpace.swift` | rules, groups, two-lists, moving-rows |
 | `EdgeScroll.swift` | rules, edge-drops, edge-scroll |
 | `FarStep.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
 | `GroupItems.swift` | rules, locks, groups, two-lists |

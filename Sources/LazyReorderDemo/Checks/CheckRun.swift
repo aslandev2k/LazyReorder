@@ -109,9 +109,9 @@ final class CheckRun {
     }
 
     /// The same with more in the window than the list.
-    func show(_ model: DemoModel, size: CGSize = CheckList.size, @ViewBuilder content: (DemoModel) -> some View) async throws -> CheckList {
+    func show(_ model: DemoModel, size: CGSize = CheckList.size, hasToolbar: Bool = false, @ViewBuilder content: (DemoModel) -> some View) async throws -> CheckList {
         open?.close()
-        let (window, view) = try RunApp.window(content(model), size: size, isOffScreen: isOffScreen)
+        let (window, view) = try RunApp.window(content(model), size: size, hasToolbar: hasToolbar, isOffScreen: isOffScreen)
         let list = CheckList(model: model, window: window, view: view)
         // Nothing takes events out of the queue there: the window gets each one right away.
         if isOffScreen { list.hand.post = { [weak window] in window?.sendEvent($0) } }

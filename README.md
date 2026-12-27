@@ -141,6 +141,8 @@ HStack {
 - `canDrop` is asked once for each drag, when the item first comes to the group. A group that refuses
   it shows no line and takes nothing. Within its own group an item can always be moved.
 - An empty list with nothing else in it takes an item anywhere, and all of it changes its background.
+- The container can also go around a `NavigationSplitView` with lists in its columns, as long as `scaleEffect` does not
+  scale that split view.
 
 ## Locks and handles
 
@@ -220,8 +222,6 @@ What is not right yet:
 
 - Headings that stay in view (`pinnedViews: .sectionHeaders`) are not supported: a press or a drop on one means the row
   under it.
-- With the container around a whole `NavigationSplitView` that has a toolbar, a list may not scroll at its edges. Put the
-  container on the `ScrollView` inside it.
 - With `contentMargins`, in a list wider than about 1,000 points, a small button that floats over the margin can be in the
   picture of an item taken there.
 - Between rows of very different heights SwiftUI can lose its place in a long list when an item leaves from above the

@@ -89,16 +89,19 @@ final class RunApp: NSObject, NSApplicationDelegate {
     /// A window above all others that does not take the keyboard. With `holding`, it is placed so that
     /// this point of the screen is at `anchor` of the content, as far as the screen allows. Without it the window is put
     /// beside the real pointer: a row under that would be hovered too.
-    /// - Parameter isOffScreen: for a test, beside every screen.
-    static func window<Content: View>(_ content: Content, size: CGSize, holding point: CGPoint? = nil, at anchor: CGPoint = .zero, isOffScreen: Bool = false) throws -> (NSWindow, NSView) {
+    /// - Parameters:
+    ///   - hasToolbar: the window shows the toolbar of the content, and the content goes under its title bar.
+    ///   - isOffScreen: for a test, beside every screen.
+    static func window<Content: View>(_ content: Content, size: CGSize, hasToolbar: Bool = false, holding point: CGPoint? = nil, at anchor: CGPoint = .zero, isOffScreen: Bool = false) throws -> (NSWindow, NSView) {
         let screens = NSScreen.screens
         guard let screen = point.flatMap({ point in screens.first { $0.frame.contains(point) } }) ?? screens.first else { throw RunFailure("no screen") }
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false, screen: screen)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: hasToolbar ? [.titled, .fullSizeContentView] : [.titled], backing: .buffered, defer: false, screen: screen)
         window.title = "LazyReorder"
         window.isReleasedWhenClosed = false
         window.level = .floating
         let view = NSHostingView(rootView: content)
         view.sizingOptions = []
+        if hasToolbar { view.sceneBridgingOptions = [.all] }
         window.contentView = view
         if isOffScreen {
             // One with a title is put back onto the screen by the system.

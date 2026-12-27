@@ -6,7 +6,9 @@ extension View {
     /// For a view that is upright in the space: one place is told for each step of a scroll, so it is read once.
     func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, _ told: @escaping (DrawnPlace) -> Void) -> some View {
         overDrawn {
-            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, in: .named(space)) } told: { told($0) } }
+            Color.clear.overlay(alignment: .bottom) {
+                DrawnEdge { DrawnPlace(edge: $0, in: .named(space), isInWindow: $0.bounds(of: .named(space)) == nil) } told: { told($0) }
+            }
         }
     }
 
@@ -58,6 +60,9 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
     let size: CGSize
     /// The part of the space in which its list can be seen. `nil`: the list does not scroll.
     let visible: CGRect?
+    /// SwiftUI does not find the space, and `frame` and `visible` are in the window: so it is for a view in a column of a
+    /// split view that the space is around (macOS 27.3).
+    var isInWindow = false
 
     init(frame: CGRect, size: CGSize, visible: CGRect? = nil) {
         self.frame = frame
@@ -66,7 +71,8 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
     }
 
     /// - Parameter edge: of the view at the lower edge.
-    fileprivate init(edge: GeometryProxy, in space: some CoordinateSpaceProtocol) {
+    fileprivate init(edge: GeometryProxy, in space: some CoordinateSpaceProtocol, isInWindow: Bool = false) {
+        self.isInWindow = isInWindow
         let own = edge.frame(in: .named(DrawnSpace())), end = edge.frame(in: space)
         // The points of the space in one of its own. The view at the edge always has a height.
         let scale = CGSize(width: own.width > 0 ? end.width / own.width : 1, height: own.height > 0 ? end.height / own.height : 1)
@@ -81,6 +87,9 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
             )
         }
     }
+
+    /// A place in the window, counted from this view.
+    func inside(_ place: CGRect) -> CGRect { place.offsetBy(dx: -frame.minX, dy: -frame.minY) }
 
     /// The same view at another place, as large as it was.
     func moved(to origin: CGPoint) -> DrawnPlace {

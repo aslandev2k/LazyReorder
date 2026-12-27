@@ -167,7 +167,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
             .onDrawnPlaceChange(in: ContainerSpace()) { place in
                 guard let group = link.group else { return }
                 link.size = place.size
-                state?.placed(RowFrame(id: id, group: group, frame: place.frame, visible: place.visible), link)
+                state?.placed(RowFrame(id: id, group: group, frame: place.frame, visible: place.visible), link, isInWindow: place.isInWindow)
             }
             .onAppear { state?.appeared(id, link) }
             .onDisappear { state?.disappeared(id, link) }

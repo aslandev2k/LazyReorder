@@ -7,6 +7,9 @@ import SwiftUI
     /// `nil`: nothing was said yet, the row asks the container.
     var isDimmed: Bool?
     @ObservationIgnored var row: RowFrame<ItemID, GroupID>?
+    /// Its place as it was told in the window, in a column of a split view. `row` is counted from it. `nil`: it was told
+    /// in the container.
+    @ObservationIgnored fileprivate var inWindow: RowFrame<ItemID, GroupID>?
     /// The group it is in, with its items, and where it was there when it was last looked for.
     @ObservationIgnored private(set) var group: GroupID?
     @ObservationIgnored private(set) var items: GroupLink<ItemID>?
@@ -150,6 +153,8 @@ struct HeldPicture {
     #if DEBUG
     /// How often the wrapper of a row was evaluated: a test counts it.
     @ObservationIgnored var rowsChecked = 0
+    /// How often a row told its place: a test counts it.
+    @ObservationIgnored var rowsPlaced = 0
     /// How many rows were looked at to find those that have to follow their items: a test counts them.
     @ObservationIgnored private(set) var rowsLookedAt = 0
     /// How many steps were made to bring back a list that had lost its place, and how often it was given up: a test
@@ -430,8 +435,24 @@ struct HeldPicture {
         return true
     }
 
+    /// Counts a place that was told in the window from the container, as that is drawn now. Until the container has told
+    /// where it is, the place stays as it was told.
+    private func countFromContainer(_ link: Link) {
+        guard let told = link.inWindow, let row = link.row, let containerPlace else { return }
+        link.row = RowFrame(id: row.id, group: row.group, frame: containerPlace.inside(told.frame), visible: told.visible.map(containerPlace.inside))
+    }
+
+    private func countFromContainer(_ link: SpaceLink<ItemID, GroupID>) {
+        guard let told = link.inWindow, let space = link.space, let containerPlace else { return }
+        var new = SpaceFrame(group: space.group, frame: containerPlace.inside(told.frame), visible: told.visible.map(containerPlace.inside))
+        (new.content, new.old) = (space.content, space.old)
+        link.space = new
+    }
+
     func appeared(_ id: ItemID, _ link: Link) {
         links[id] = link
+        // The container may have moved while the row was out of view, and SwiftUI may tell it nothing now.
+        countFromContainer(link)
         if let readyAt = link.readyAt, readyAt != updates { link.isOld = true }
         link.readyAt = nil
         if link.isOld { hasOld = true }
@@ -443,8 +464,14 @@ struct HeldPicture {
         if link.isDimmed != true { link.isDimmed = true }
     }
 
-    func placed(_ row: RowFrame<ItemID, GroupID>, _ link: Link) {
+    /// - Parameter isInWindow: whether the row is told in the window, and not in the container.
+    func placed(_ row: RowFrame<ItemID, GroupID>, _ link: Link, isInWindow: Bool = false) {
+        #if DEBUG
+        rowsPlaced += 1
+        #endif
         link.row = row
+        link.inWindow = isInWindow ? row : nil
+        countFromContainer(link)
         link.hasOldPlace = false
         rowHeights.add(row.frame.height)
         // Made ready before it is in view: what is told of the groups until it appears it misses.
@@ -484,13 +511,16 @@ struct HeldPicture {
 
     func appeared(_ group: GroupID, _ link: SpaceLink<ItemID, GroupID>) {
         spaces[group] = link
+        countFromContainer(link)
         knowAgain(group, link.group)
         if !changed.isEmpty { follow() }
         if link.space != nil { listChanged() }
     }
 
-    func placed(_ space: SpaceFrame<GroupID>, _ link: SpaceLink<ItemID, GroupID>) {
+    func placed(_ space: SpaceFrame<GroupID>, _ link: SpaceLink<ItemID, GroupID>, isInWindow: Bool = false) {
         link.space = held == nil ? space : space.following(link.space)
+        link.inWindow = isInWindow ? space : nil
+        countFromContainer(link)
         link.hasOldPlace = false
         listChanged()
     }
@@ -571,6 +601,26 @@ struct HeldPicture {
         guard let place = place ?? containerPlace else { return }
         let last = containerPlace, lastCorner = windowCorner
         containerPlace = place
+        // Those that are told in the window may stand still there while the container moves.
+        var isCounted = false
+        if last?.frame.origin != place.frame.origin {
+            for link in links.values where link.inWindow != nil {
+                countFromContainer(link)
+                isCounted = true
+            }
+            for link in spaces.values where link.inWindow != nil {
+                countFromContainer(link)
+                isCounted = true
+            }
+        }
+        // After the pointer is moved. Some of them may have been told before the container was, and counted from where it
+        // stood: the line and a pulse are not left there.
+        defer {
+            if isCounted {
+                for id in pulses.keys { followPulse(of: id) }
+                listChanged()
+            }
+        }
         windowCorner = corner ?? lastCorner
         // As if the window had stood still, and the container had gone the way of its corner too.
         let now = place.moved(to: CGPoint(x: place.frame.minX + windowCorner.x - lastCorner.x, y: place.frame.minY + windowCorner.y - lastCorner.y))

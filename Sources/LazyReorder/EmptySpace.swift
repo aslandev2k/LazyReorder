@@ -4,6 +4,8 @@ import SwiftUI
 /// comes back to the same place is not told of it again.
 final class SpaceLink<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable> {
     var space: SpaceFrame<GroupID>?
+    /// As `RowLink` has it: `space` is counted from it.
+    var inWindow: SpaceFrame<GroupID>?
     /// What the app said of its group, as a row has it.
     var group: GroupLink<ItemID>?
     /// It was out of view and was not told of its place since, as `RowLink` has it.
@@ -31,7 +33,7 @@ struct EmptySpace<Content: View, ItemID: Hashable & Sendable, GroupID: Hashable 
             if views.isEmpty { Color.clear.frame(height: Self.clearHeight) } else { views }
         }
         .onDrawnPlaceChange(in: ContainerSpace()) { place in
-            state?.placed(SpaceFrame(group: group, frame: place.frame, visible: place.visible), link)
+            state?.placed(SpaceFrame(group: group, frame: place.frame, visible: place.visible), link, isInWindow: place.isInWindow)
         }
         .onAppear {
             link.group = items

@@ -254,6 +254,10 @@ private final class MovedList {
 @Suite struct DrawnPlacePointTests {
     private let place = DrawnPlace(frame: CGRect(x: 10, y: 20, width: 300, height: 400), size: CGSize(width: 300, height: 400))
 
+    @Test func aPlaceInTheWindowIsCountedFromTheContainer() {
+        #expect(place.inside(CGRect(x: 50, y: 92, width: 100, height: 40)) == CGRect(x: 40, y: 72, width: 100, height: 40))
+    }
+
     @Test func aViewThatIsShiftedTakesThePointTheOtherWay() {
         let next = place.moved(to: CGPoint(x: 40, y: 0))
         #expect(next.frame == CGRect(x: 40, y: 0, width: 300, height: 400) && next.size == place.size)
@@ -755,10 +759,13 @@ extension ShownListTests {
             try await list.stands()
             list.model.rowsEvaluated = 0
             list.state.rowsChecked = 0
+            list.state.rowsPlaced = 0
             change(list, to: 60, isAnimated: isAnimated)
             try await list.stands { list.container.origin.y == 60 }
             #expect(list.container.origin.y == 60)
             #expect(list.model.rowsEvaluated == 0 && list.state.rowsChecked == 0, "\(list.model.rowsEvaluated), \(list.state.rowsChecked)")
+            // Outside of a split view a row is told where it is in the container, which is where it was.
+            #expect(list.state.rowsPlaced == 0, "\(list.state.rowsPlaced)")
             #expect(list.state.line == nil && list.state.picture == nil && list.state.pointer == .zero)
         }
 

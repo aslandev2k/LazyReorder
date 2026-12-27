@@ -1,4 +1,5 @@
 import AppKit
+import LazyReorder
 import SwiftUI
 
 /// Scrolling at the edges, and with the wheel, while an item is held.
@@ -10,6 +11,8 @@ extension CheckRun {
         try await checkCutOffRows()
         try await checkMovedList()
         try await checkMargin()
+        try await checkSplitView()
+        try await checkSplitColumns()
     }
 
     private static let item = 5
@@ -252,6 +255,82 @@ extension CheckRun {
         )
     }
 
+    // MARK: A split view
+
+    /// One container around a split view, whose list is in its detail, under a toolbar. Only a window on screen has one.
+    func checkSplitView() async throws {
+        let height = DemoHeights.same.height(of: 0)
+        let model = DemoModel(lists: rows(60), way: .library, markedItem: Self.item, look: DemoLook(hasSecondList: false, hasPulse: false))
+        model.showsScrollers = false
+        let list = try await show(model, size: CGSize(width: 600, height: 400), hasToolbar: true) { SplitContent(model: $0) }
+        let hand = list.hand, order = model.long[0].items.map(\.id)
+        guard list.scrollers.count == 1, let scroller = list.scroller, let content = scroller.documentView else { throw RunFailure("there is not one list") }
+        guard try await list.isStill() else { throw RunFailure("the list does not stand still") }
+        func place() -> CGFloat { list.place ?? -1 }
+        func at() -> String { "at \(place())" }
+        /// A row where it is seen now.
+        func row(_ index: Int) -> CGRect { list.view.convert(CGRect(x: 0, y: CGFloat(index) * height, width: content.bounds.width, height: height), from: content) }
+        // The list may go on under the sidebar and the toolbar: all points are where it is seen.
+        let frame = list.frame(of: scroller), inset = scroller.contentInsets, x = frame.minX + inset.left + 40, start = place()
+        let low = CGPoint(x: x, y: frame.maxY - 4), high = CGPoint(x: x, y: frame.minY + inset.top + 4)
+        list.column = frame.minX + inset.left + (frame.width - inset.left) * 3 / 4
+
+        try await hand.drag(from: CGPoint(x: x, y: row(Self.item).midY), to: low)
+        if try await check("in a split view with a toolbar the list scrolls down at its lower edge", within: 5, wanted: "past \(start + 400)", { place() > start + 400 }, seen: at) {
+            try await hand.move(to: high)
+            try await check("and back to its start at its upper edge", within: 5, wanted: "\(start)", { abs(place() - start) < 0.6 }, seen: at)
+        }
+        // Over the lower half of the row below the item's own: it goes after that one.
+        let point = CGPoint(x: x, y: row(Self.item + 1).midY + 10)
+        try await hand.move(to: point)
+        let (held, count) = try await list.look(heldAt: point), end = row(Self.item + 1).maxY
+        check(
+            "in a split view the line is below the row under the pointer, and the picture at it",
+            CheckList.isPicture(held, at: point) && held.line.map { abs($0 - end) <= 1.5 } == true,
+            seen: "\(line(held)), \(picture(held)) in look \(count)", wanted: "a line at \(end), the picture at \(point.y)"
+        )
+        _ = try await hand.letGo(at: point)
+        let wanted = order[Self.item + 2]
+        try await check(
+            "in a split view the item that was pressed lands where the line was", within: 2, wanted: "told once, Item \(order[Self.item]) \(words(wanted))",
+            { model.calls.count == 1 && model.calls[0].item == order[Self.item] && model.calls[0].before == wanted },
+            seen: { "told \(model.calls.count) times, Item \(model.calls.first.map { "\($0.item)" } ?? "none") \(words(model.calls.first?.before))" }
+        )
+    }
+
+    /// The same with a list in each column: an item goes from the detail into the sidebar, and is seen there.
+    func checkSplitColumns() async throws {
+        let height = DemoHeights.same.height(of: 0)
+        let lists = DemoLists(long: DemoGroup.sample(items: 60, groups: 1, heights: .same), short: DemoGroup.sample(items: 3, groups: 1, heights: .same, firstID: 100_000))
+        let model = DemoModel(lists: lists, way: .library, markedItem: Self.item, look: DemoLook(hasSecondList: false, hasPulse: false))
+        model.showsScrollers = false
+        let list = try await show(model, size: CGSize(width: 600, height: 400), hasToolbar: true) { SplitContent(model: $0) }
+        /// Where a list is seen from on the left: the one of the detail may go on under the sidebar.
+        func left(_ scroller: NSScrollView) -> CGFloat { list.frame(of: scroller).minX + scroller.contentInsets.left }
+        let scrollers = list.scrollers.sorted { left($0) < left($1) }
+        guard scrollers.count == 2, let sidebar = scrollers.first, let side = sidebar.documentView, let detail = scrollers.last, let content = detail.documentView
+        else { throw RunFailure("there are not two lists") }
+        guard try await list.isStill() else { throw RunFailure("the lists do not stand still") }
+        func row(_ index: Int, in content: NSView) -> CGRect { list.view.convert(CGRect(x: 0, y: CGFloat(index) * height, width: content.bounds.width, height: height), from: content) }
+        let order = model.long[0].items.map(\.id), sideOrder = model.short[0].items.map(\.id), group = model.short[0].id
+        list.column = left(sidebar) + (list.frame(of: sidebar).maxX - left(sidebar)) * 3 / 4
+        // Over the lower half of the second row of the sidebar: it goes after that one.
+        let point = CGPoint(x: left(sidebar) + 40, y: row(1, in: side).midY + 10)
+        try await list.hand.drag(from: CGPoint(x: left(detail) + 40, y: row(Self.item, in: content).midY), to: point)
+        let (held, count) = try await list.look(heldAt: point), end = row(1, in: side).maxY
+        check(
+            "in the sidebar of a split view the line is below the row under the pointer, and the picture at it",
+            CheckList.isPicture(held, at: point) && held.line.map { abs($0 - end) <= 1.5 } == true,
+            seen: "\(line(held)), \(picture(held)) in look \(count)", wanted: "a line at \(end), the picture at \(point.y)"
+        )
+        _ = try await list.hand.letGo(at: point)
+        try await check(
+            "an item from the detail lands in the sidebar where the line was", within: 2, wanted: "told once, Item \(order[Self.item]) \(words(sideOrder[2]))",
+            { model.calls.count == 1 && model.calls[0].item == order[Self.item] && model.calls[0].group == group && model.calls[0].before == sideOrder[2] },
+            seen: { "told \(model.calls.count) times, Item \(model.calls.first.map { "\($0.item)" } ?? "none") \(words(model.calls.first?.before))" }
+        )
+    }
+
     // MARK: Drops
 
     /// Lets go at the pointer, and checks that the item went to where the line was in the turn of the release,
@@ -300,6 +379,25 @@ extension CheckRun {
     private func picture(_ look: CheckList.Look) -> String { CheckList.picture(in: look).map { "the picture from \($0.top) to \($0.bottom)" } ?? "no picture" }
     private func line(for look: CheckList.Look, at point: CGPoint, in list: CheckList) -> String {
         "\(CheckList.line(below: CheckList.rowsAbove(point.y, place: look.place, count: list.model.long[0].items.count), place: look.place))"
+    }
+}
+
+/// The long list in the detail of a split view, under a toolbar, and the short one in its sidebar if it has items, with one
+/// container around the split view.
+private struct SplitContent: View {
+    let model: DemoModel
+
+    var body: some View {
+        NavigationSplitView {
+            if model.short.isEmpty { Text("Side") } else { DemoListView(model: model, groups: model.short, hasHeadings: false) }
+        } detail: {
+            DemoListView(model: model, groups: model.long, hasHeadings: false)
+                .toolbar { Button("One") {} }
+        }
+        .lazyReorderContainer(for: DemoItem.self, in: (model.long + model.short).map(\.id), pulse: false) { move in
+            model.move(move.item, toGroup: move.group, before: move.before)
+        }
+        .tint(Color(red: 0, green: 1, blue: 0))
     }
 }
 
