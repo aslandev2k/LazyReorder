@@ -210,8 +210,8 @@ What is not right yet:
 
 - Headings that stay in view (`pinnedViews: .sectionHeaders`) are not supported: a press or a drop on one means the row
   under it.
-- With `contentMargins` a row can't be taken at the part of it that is seen in the margin, and its picture is without
-  that part.
+- With `contentMargins`, in a list wider than about 1,000 points, a small button that floats over the margin can be in the
+  picture of an item taken there.
 - Between rows of very different heights a list sometimes shows another part of itself when an item from above the view
   is dropped. SwiftUI does the same when the data changes with no drag and without this library.
 - In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must

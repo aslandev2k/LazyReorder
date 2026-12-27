@@ -9,6 +9,7 @@ extension CheckRun {
         try await checkWheel()
         try await checkCutOffRows()
         try await checkMovedList()
+        try await checkMargin()
     }
 
     private static let item = 5
@@ -216,6 +217,38 @@ extension CheckRun {
                 && model.calls.count == 1 && model.calls[0].before == order[wanted.rows],
             seen: "the line at \(held.line ?? -1), then \(now.line ?? -1), told \(model.calls.count) times, \(words(model.calls.first?.before))",
             wanted: "\(line(movedBy: 0, place: held.place).y), then \(wanted.y), told once, \(words(order[wanted.rows]))"
+        )
+    }
+
+    // MARK: The margins of a list
+
+    /// A row that lies in the margin of the list as a whole is taken there.
+    func checkMargin() async throws {
+        let margin: CGFloat = 60, height = DemoHeights.same.height(of: 0)
+        let model = DemoModel(lists: rows(60), way: .library, markedItem: Self.item, look: DemoLook(hasSecondList: false, hasPulse: false))
+        model.showsScrollers = false
+        let list = try await show(model) { CheckList.content($0).contentMargins(.vertical, margin) }, hand = list.hand, order = model.long[0].items.map(\.id)
+        // The item's row right above the part between the margins, and all of it in the margin.
+        let top = margin - height, start = CGPoint(x: Self.x, y: top + height / 2), point = CGPoint(x: Self.x, y: 300)
+        let own = DemoGroup.headingHeight + CGFloat(Self.item) * height
+        guard let scroller = list.scroller else { throw RunFailure("there is no list") }
+        scroller.contentView.scroll(to: CGPoint(x: 0, y: own - top))
+        scroller.reflectScrolledClipView(scroller.contentView)
+        guard try await list.isStill() else { throw RunFailure("the list does not stand still") }
+        try await hand.drag(from: start, to: point)
+        let (held, count) = try await list.look(heldAt: point)
+        // On the way it was held near the edge, so the list may have scrolled a little, and its row with it.
+        let row = own - held.place, dimmed = held.dimmed.count == 1 ? held.dimmed.first : nil
+        check(
+            "an item is taken from the margin of the list, with all of its row",
+            CheckList.isPicture(held, at: point) && dimmed.map { abs(CGFloat($0.top) - row) <= 1 && abs(CGFloat($0.height) - height) <= 1 } == true,
+            seen: "\(picture(held)) in look \(count), dimmed \(held.dimmed)", wanted: "the picture at \(point.y), its row dimmed from \(row) on"
+        )
+        _ = try await hand.letGo(at: point)
+        let wanted = order[CheckList.rowsAbove(point.y, place: held.place, count: order.count)]
+        try await check(
+            "an item from the margin lands where the line was", within: 2, wanted: "told once, \(words(wanted))",
+            { model.calls.count == 1 && model.calls[0].before == wanted }, seen: { "told \(model.calls.count) times, \(words(model.calls.first?.before))" }
         )
     }
 

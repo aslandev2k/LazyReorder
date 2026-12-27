@@ -130,8 +130,9 @@ struct HeldPicture {
     }
     /// Whether a drop that moves an item shows the pulse.
     @ObservationIgnored var showsPulse = false
-    /// The pulses that run now, each with its item's row and where that stood when it was last told. Empty nearly always.
-    @ObservationIgnored private(set) var pulses: [ItemID: (band: StageView.Pulse, link: Link, row: RowFrame<ItemID, GroupID>)] = [:]
+    /// The pulses that run now, each with its item's row, where that stood when it was last told, and the margins of its
+    /// list. Empty nearly always.
+    @ObservationIgnored private(set) var pulses: [ItemID: (band: StageView.Pulse, link: Link, row: RowFrame<ItemID, GroupID>, margins: EdgeScroller.Margins)] = [:]
     /// Whether the app lets the lists of the container scroll.
     @ObservationIgnored var isScrollEnabled = true { didSet { listChanged() } }
     /// Whether the update of a drop is still to be drawn.
@@ -558,13 +559,39 @@ struct HeldPicture {
         for link in dimmed { link.isDimmed = true }
     }
 
+    /// The row under a press in a margin of its list: it is seen there, but does not say so. The window is asked for the
+    /// list only when a row lies under the press, and that list is then the one of the drag.
+    private func inMargin(_ start: CGPoint) -> (key: ItemID, value: Link)? {
+        let under = links.filter { $0.value.row?.frame.contains(start) == true }
+        guard !under.isEmpty, let edges = stage?.edges else { return nil }
+        // A list is found only where it is on top: not under a toolbar or a bar.
+        edges.start(at: start, areas: areas)
+        // In a margin at the side lies no row.
+        return under.first { $0.value.row?.visible.map { start.x >= $0.minX && start.x < $0.maxX && edges.isList(of: $0) } == true }
+    }
+
+    /// All that is seen of a row: also what lies in a margin of its list, where the row does not say so. A press that
+    /// takes the row is in it.
+    private func allSeen(of row: RowFrame<ItemID, GroupID>, pressedAt start: CGPoint) -> CGRect {
+        // Nearly every press: the row lies between the margins, and the window is not asked.
+        guard let visible = row.visible, row.frame.minY < visible.minY - 0.5 || row.frame.maxY > visible.maxY + 0.5, let edges = stage?.edges
+        else { return row.seen }
+        let areas = areas()
+        edges.start(at: start) { areas }
+        return edges.part(of: row.frame, around: start, in: visible, areas: areas) ?? row.seen
+    }
+
     private func take(at start: CGPoint, takesPicture: Bool) {
         press += 1
         guard bounds?.contains(start) ?? true, stage?.otherButtons.isAnyDown != true,
-              let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }), let row = link.row,
+              let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }) ?? inMargin(start), let row = link.row,
               order.contains(row.group), link.canBeTaken(at: start)
-        else { return isIgnored = true }
-        let seen = row.seen
+        else {
+            // A press that takes nothing leaves nothing of a list that was looked for.
+            stage?.edges.stop()
+            return isIgnored = true
+        }
+        let seen = allSeen(of: row, pressedAt: start)
         if takesPicture, let stage {
             let area = stage.onPixels(seen)
             if let image = stage.picture(of: area) { stage.show(image, at: area) }
@@ -591,11 +618,27 @@ struct HeldPicture {
     /// ones beside it don't take it instead.
     private var target: Target? {
         let edges = stage?.edges, size = edges?.contentSize
-        let target = Target.find(
+        let target = ownPlace() ?? Target.find(
             at: edges?.inList(pointer) ?? pointer, in: bounds, list: edges?.seenList, rows: links.values.compactMap(\.row),
             spaces: spaces.values.compactMap(\.space).map { $0.holding(size) }
         )
         return target.flatMap { order.contains($0.group) && takesHeld($0.group) ? $0 : nil }
+    }
+
+    /// In a margin of its list the pointer means the held item's own row when no other row of the list is nearer to it, so
+    /// that an item that is let go where it was taken stays there, also from the space beside its row. The line is then at
+    /// that row, in the margin too, but not on a bar that the list makes room for. Nearer to another row, or to an
+    /// empty group, it is as at the edge of the rows between the margins.
+    private func ownPlace() -> Target? {
+        guard let held, let row = links[held]?.row, let area = row.visible, !area.contains(pointer),
+              bounds?.contains(pointer) ?? true, let edges = stage?.edges, edges.isList(of: area), let seen = edges.seenList, seen.contains(pointer)
+        else { return nil }
+        let list = links.values.compactMap(\.row).filter { $0.visible == area }
+        func distance(to frame: CGRect) -> CGFloat { max(frame.minY - pointer.y, pointer.y - frame.maxY, 0) }
+        let own = distance(to: row.frame), empty = spaces.values.compactMap(\.space).filter { $0.visible == area }
+        guard (list.map(\.frame) + empty.map(\.frame)).allSatisfy({ distance(to: $0) >= own }) else { return nil }
+        // With all that is seen of the list, so that the line is not held back at the margin.
+        return .beside(Place(beside: RowFrame(id: row.id, group: row.group, frame: row.frame, visible: seen), at: pointer, in: list))
     }
 
     /// Within its own group an item can always be moved.
@@ -654,37 +697,44 @@ struct HeldPicture {
             if let landing { self?.show(landing) }
             self?.dropped = nil
             // Not before the list was scrolled: that moves the row.
-            if hasPulse { self?.pulseSoon(around: held, since: release) }
+            if hasPulse { self?.pulseSoon(around: held, since: release, in: landing?.stand) }
         }
     }
 
     /// A frame later: the new order is not to wait for it. It is over in time all the same.
-    private func pulseSoon(around item: ItemID, since release: CFTimeInterval) {
+    private func pulseSoon(around item: ItemID, since release: CFTimeInterval, in stand: EdgeScroller.Stand?) {
         Task {
             try? await Task.sleep(for: .milliseconds(8))
-            pulse(around: item, since: release)
+            pulse(around: item, since: release, in: stand)
         }
     }
 
-    func pulse(around item: ItemID, since release: CFTimeInterval) {
+    /// - Parameter stand: the list of the drop, if it is known.
+    func pulse(around item: ItemID, since release: CFTimeInterval, in stand: EdgeScroller.Stand? = nil) {
         // One that is lost is the old row of an item whose new one is out of sight.
-        guard let link = links[item], !link.isLost, let row = link.row, !row.seen.isEmpty else { return }
+        guard let link = links[item], !link.isLost, let row = link.row else { return }
+        // An item can be dropped into a margin, and is seen there too.
+        let margins = row.visible.flatMap { area in
+            stand.flatMap { stage?.edges.margins(for: area, in: $0, across: row.frame, areas: areas()) }
+        } ?? EdgeScroller.Margins()
+        let area = row.visible.map(margins.around)
+        guard !(area.map(row.frame.intersection) ?? row.frame).isEmpty else { return }
         endPulse(of: item)
-        let band = stage?.pulse(around: row.frame, in: row.visible ?? bounds, since: release) { [weak self] band in
+        let band = stage?.pulse(around: row.frame, in: area ?? bounds, since: release) { [weak self] band in
             // By then there may be another one of the same item.
             if self?.pulses[item]?.band === band { self?.pulses[item] = nil }
         }
-        if let band { pulses[item] = (band, link, row) }
+        if let band { pulses[item] = (band, link, row, margins) }
     }
 
     /// A pulse goes with its row: the list may scroll, or another item come in above. It is taken away when the row is
     /// gone, has another size, or is in another group.
     private func followPulse(of item: ItemID) {
-        guard let (band, link, last) = pulses[item] else { return }
+        guard let (band, link, last, margins) = pulses[item] else { return }
         guard links[item] === link, !link.isLost, let row = link.row, row.group == last.group,
               abs(row.frame.width - last.frame.width) < 0.5, abs(row.frame.height - last.frame.height) < 0.5
         else { return endPulse(of: item) }
-        guard row != last, let area = row.visible ?? bounds ?? stage?.bounds else { return }
+        guard row != last, let area = row.visible.map(margins.around) ?? bounds ?? stage?.bounds else { return }
         band.follow(row.frame, in: area)
         // With the size it started with, so that many small changes add up.
         pulses[item]?.row = RowFrame(id: item, group: row.group, frame: CGRect(origin: row.frame.origin, size: last.frame.size), visible: row.visible)

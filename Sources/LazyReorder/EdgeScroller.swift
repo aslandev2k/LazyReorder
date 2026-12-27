@@ -59,6 +59,8 @@ final class EdgeScroller: NSObject {
         isStarted = true
         list = find(at: start, areas: areas())
         firstList = list
+        // A press there is not a list that is lost.
+        isInMargin = list.flatMap(visible)?.contains(start) == false
     }
 
     /// An item is held at this point now. Call `listChanged()` after it.
@@ -103,6 +105,130 @@ final class EdgeScroller: NSObject {
 
     /// Where the list under the pointer is seen, with its margins.
     var seenList: CGRect? { list.flatMap(seen) }
+
+    /// How far a list is seen above and below where its rows say: in its margins, as far as nothing lies over them.
+    struct Margins {
+        var above: CGFloat = 0, below: CGFloat = 0
+
+        /// All that is seen of the rows of a list that says it is seen here.
+        func around(_ area: CGRect) -> CGRect { CGRect(x: area.minX, y: area.minY - above, width: area.width, height: area.height + above + below) }
+    }
+
+    /// Whether a row that says its list is seen here is in the list under the pointer.
+    func isList(of area: CGRect) -> Bool { list.flatMap(visible).map { Self.isSame($0, area) } == true }
+
+    /// The margins of the list of a drop that the pulse around its item's row reaches into, as far as nothing lies over
+    /// them. One it does not reach into counts as none, so that nothing is asked about it.
+    /// - Parameters:
+    ///   - area: where a row says that its list is seen.
+    ///   - stand: the list of the drop.
+    ///   - row: that row, across which it is looked.
+    ///   - areas: where the lists are seen, as their rows say.
+    /// - Returns: `nil` when that list is not the row's.
+    func margins(for area: CGRect, in stand: Stand, across row: CGRect, areas: [CGRect]) -> Margins? {
+        guard let visible = visible(stand.list), Self.isSame(area, visible), let all = seen(stand.list) else { return nil }
+        let isSeen = onTop(stand.list, across: row, in: visible, areas: areas), band = row.insetBy(dx: 0, dy: -StageView.pulseWidth.last)
+        return Margins(
+            above: band.minY < visible.minY ? visible.minY - Self.reach(from: visible.minY, to: min(all.minY, visible.minY), isSeen: isSeen) : 0,
+            below: band.maxY > visible.maxY ? Self.reach(from: visible.maxY, to: max(all.maxY, visible.maxY), isSeen: isSeen) - visible.maxY : 0
+        )
+    }
+
+    /// The part of a row that is seen around the point where it was pressed: also what lies in a margin of its list, up to
+    /// what lies over that. Where the list is not on top all across the row at the point's height, also one between the
+    /// margins, it is followed under the point alone, so what floats beside the point may be in the picture, as it can be
+    /// for a row between the margins.
+    /// - Parameters:
+    ///   - area: where the row says that its list is seen.
+    ///   - areas: where the lists are seen, as their rows say.
+    /// - Returns: `nil` when the list under the pointer is not the row's, the point is not on what is seen of it, or the
+    ///   row reaches into no margin, as one that is only cut off in a list with none: then nothing is asked of the window.
+    func part(of row: CGRect, around point: CGPoint, in area: CGRect, areas: [CGRect]) -> CGRect? {
+        guard let list, let visible = visible(list), Self.isSame(area, visible), let all = seen(list) else { return nil }
+        let top = max(row.minY, all.minY), bottom = min(row.maxY, all.maxY)
+        guard top <= point.y, point.y <= bottom, top < visible.minY - 0.5 || bottom > visible.maxY + 0.5 else { return nil }
+        let height = top...bottom, between = visible.minY...visible.maxY
+        // Decided once, where it was pressed: all across, or under the point alone.
+        let across = onTop(list, across: row, in: visible, areas: areas)
+        let isSeen = across(point.y) ? across : { self.find(at: CGPoint(x: point.x, y: $0), areas: areas) === list }
+        // At the point's own height it is not asked again.
+        guard let part = Self.part(of: height, around: point.y, between: between, isSeen: { $0 == point.y || isSeen($0) }) else { return nil }
+        // Across it is as its row says: rows lie between the margins at the sides.
+        let left = max(row.minX, visible.minX), right = min(row.maxX, visible.maxX)
+        return CGRect(x: left, y: part.lowerBound, width: max(0, right - left), height: part.upperBound - part.lowerBound)
+    }
+
+    /// Whether a list is on top at a height all across a row. It is asked from a little inside its left to a little inside
+    /// its right, in steps of at most 24 points, at no more than 24 places, so in wider steps across a wide row, and no
+    /// further than the first where something else is on top. So what is narrower than a step can be missed, and what is
+    /// lower than 8 points between the heights that ``reach(from:to:isSeen:)`` looks at, more in a margin over 128 points.
+    private func onTop(_ list: NSScrollView, across row: CGRect, in visible: CGRect, areas: [CGRect]) -> (CGFloat) -> Bool {
+        let left = max(row.minX, visible.minX), right = min(row.maxX, visible.maxX), inside = min(16, max(0, right - left) / 4)
+        let first = left + inside, length = max(0, right - left - 2 * inside)
+        let steps = max(1, min(23, Int((length / 24).rounded(.up))))
+        return { y in
+            (0...steps).allSatisfy { self.find(at: CGPoint(x: first + length * CGFloat($0) / CGFloat(steps), y: y), areas: areas) === list }
+        }
+    }
+
+    /// The part of a row that is seen around one height of it. Between the margins of its list all of it is. In a margin it
+    /// goes as far as nothing lies over the list.
+    /// - Parameters:
+    ///   - row: from its upper to its lower edge, as far as the list goes.
+    ///   - y: a height of the row, where it was pressed.
+    ///   - between: the heights between the margins.
+    ///   - isSeen: whether the list is on top at a height. Asked only in a margin.
+    /// - Returns: `nil` when `y` is in a margin and something lies over the list there. What is found has `y` in it.
+    nonisolated static func part(
+        of row: ClosedRange<CGFloat>, around y: CGFloat, between: ClosedRange<CGFloat>, isSeen: (CGFloat) -> Bool
+    ) -> ClosedRange<CGFloat>? {
+        if y < between.lowerBound || y >= between.upperBound, !isSeen(y) { return nil }
+        /// Toward one end of the row: through a margin it starts in, across what is between them, into the other one.
+        func end(_ end: CGFloat, way: CGFloat) -> CGFloat {
+            // The edges of the part between the margins, first and last on this way.
+            let first = way < 0 ? between.upperBound : between.lowerBound, last = way < 0 ? between.lowerBound : between.upperBound
+            var from = y
+            if (first - from) * way > 0 {
+                let edge = way < 0 ? max(end, first) : min(end, first)
+                let reached = reach(from: from, to: edge, isSeen: isSeen)
+                guard reached == edge, (end - first) * way > 0 else { return reached }
+                from = first
+            }
+            guard (end - last) * way > 0 else { return end }
+            return reach(from: way < 0 ? min(from, last) : max(from, last), to: end, isSeen: isSeen)
+        }
+        return end(row.lowerBound, way: -1)...end(row.upperBound, way: 1)
+    }
+
+    /// How far a list is seen from one height toward another: up to the first thing that lies over it. It is looked at in
+    /// steps of at most 8 points, wider ones where there would be more than 16, and the edge of a thing is then halved in on.
+    /// - Parameters:
+    ///   - near: it is seen up to here.
+    ///   - far: where to stop.
+    ///   - isSeen: whether it is on top at a height.
+    nonisolated static func reach(from near: CGFloat, to far: CGFloat, isSeen: (CGFloat) -> Bool) -> CGFloat {
+        let length = abs(far - near), way: CGFloat = far > near ? 1 : -1
+        // Too little to matter, as where there is no margin.
+        guard length > 0.5 else { return far }
+        // Asked right inside of what was gone: an edge of the list itself is outside at one side.
+        func isFree(_ y: CGFloat) -> Bool { isSeen(y - way * 0.25) }
+        let steps = min(16, Int((length / 8).rounded(.up)))
+        var seen = near
+        for step in 1...steps {
+            let next = step == steps ? far : near + way * length * CGFloat(step) / CGFloat(steps)
+            if isFree(next) {
+                seen = next
+                continue
+            }
+            var covered = next
+            while abs(covered - seen) > 0.25 {
+                let middle = (seen + covered) / 2
+                if isFree(middle) { seen = middle } else { covered = middle }
+            }
+            return seen
+        }
+        return far
+    }
 
     /// The pointer stands still, but the list may have more to scroll than before.
     func listChanged() {
