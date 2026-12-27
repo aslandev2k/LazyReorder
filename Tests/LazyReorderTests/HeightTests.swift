@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Synchronization
 import Testing
 @testable import LazyReorder
 
@@ -205,7 +206,7 @@ extension ShownListTests {
         /// does is compared with the same list without the library.
         @Test func amongVeryHighRowsItIsAsWithoutTheLibrary() throws {
             let heights: [CGFloat] = [28, 700, 40, 33, 1_600, 90, 52, 28, 310, 61, 44]
-            func frames(isPlain: Bool, at start: CGFloat, id wanted: Int, to new: CGFloat) throws -> [Int: CGRect] {
+            func frames(isPlain: Bool, at start: CGFloat, id wanted: Int, to new: CGFloat) throws -> (was: [Int: CGRect], now: [Int: CGRect], isInSight: Bool) {
                 let model = Model.long { heights[$0 % heights.count] }, places = Places(), state = DragState<Int, Int>()
                 let window = NSWindow(contentRect: CGRect(origin: .zero, size: ShownList.size), styleMask: [.titled], backing: .buffered, defer: true)
                 window.isReleasedWhenClosed = false
@@ -215,21 +216,25 @@ extension ShownListTests {
                 defer { window.contentView = nil }
                 func settle() { turnUntil("the rows stand", still: 10, seen: { places.all }, isSo: { !places.all.isEmpty }) { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
                 settle()
+                var seen: [Int: CGRect] { places.all.filter { $0.value.maxY > 0 && $0.value.minY < 400 } }
                 func find(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first }
                 let scroller = try #require(find(view))
                 scroller.contentView.scroll(to: CGPoint(x: 0, y: start))
                 scroller.reflectScrolledClipView(scroller.contentView)
                 settle()
                 let first = try #require(places.all.filter { $0.value.maxY > 0 }.min { $0.value.minY < $1.value.minY }).key, id = first + wanted
+                let was = seen
                 model.parts[id / 500].items[id % 500].height = new
                 view.layoutSubtreeIfNeeded()
                 CFRunLoopRunInMode(.defaultMode, 0, false)
                 view.layoutSubtreeIfNeeded()
-                return places.all.filter { $0.value.maxY > 0 && $0.value.minY < 400 }
+                return (was, seen, was[id] != nil)
             }
             for start in [30_000.0, 333_333] as [CGFloat] { for id in [-40, -1, 0, 1, 2] { for new in [20.0, 900] as [CGFloat] {
                 let plain = try frames(isPlain: true, at: start, id: id, to: new), own = try frames(isPlain: false, at: start, id: id, to: new)
-                #expect(!plain.isEmpty && plain == own, "from \(start), \(id) after the first one, to \(new)")
+                // The plain list is seen to move where it can: the changed row was in sight, as the first one always is.
+                #expect(plain.isInSight ? plain.now != plain.was : id != 0, "nothing moved without the library: from \(start), \(id) after the first one, to \(new)")
+                #expect(!plain.now.isEmpty && plain.now == own.now, "from \(start), \(id) after the first one, to \(new)")
             } } }
         }
 
@@ -396,23 +401,29 @@ extension ShownListTests {
             turnUntil("the empty group has the background", still: 3, seen: { Seen(state) }, isSo: { state.area != nil }, turn: turn)
             let first = try #require(state.area)
             #expect(isAlone ? first == CGRect(x: 0, y: 0, width: 150, height: 400) : first == CGRect(x: 0, y: 40, width: 150, height: change.old), "\(first)")
-            withAnimation(.linear(duration: 0.3)) { model.height = change.new }
-            let start = CACurrentMediaTime()
+            // A step is shown when the test says so, not when a clock does: a busy Mac makes the turns between two steps
+            // long, and an animation by the clock is then over before enough of it was seen.
+            let steps = Steps()
+            withAnimation(Animation(Stepped(steps: steps))) { model.height = change.new }
             var between = 0, last = change.old
-            // Watched as long as the animation lasts and more: it tells of no end.
-            while CACurrentMediaTime() < start + 0.6 {
-                // The app is busy, so each step of the animation is more than a point.
-                usleep(20_000)
+            /// What holds in every turn, also between two steps.
+            func look() {
                 turn()
-                let area = try #require(state.area), drawn = try #require(state.spaces[1]?.space?.frame)
-                if drawn.height > 41, drawn.height < 99 { between += 1 }
+                guard let area = state.area, let drawn = state.spaces[1]?.space?.frame else {
+                    Issue.record("no background or no empty group")
+                    return
+                }
                 #expect((drawn.height - last) * (change.new - change.old) >= 0, "\(last) to \(drawn.height)")
                 last = drawn.height
                 #expect(isAlone ? area == first : area == drawn && drawn.minY == 40, "\(area), drawn at \(drawn)")
-                try await Task.sleep(for: .milliseconds(8))
             }
-            // A limit on real time: a very busy machine can see fewer than three steps.
-            #expect(between >= 3 && abs(last - change.new) < 0.01, "\(between) turns between, at last \(last)")
+            for done in [0.25, 0.5, 0.75, 1] {
+                steps.done.withLock { $0 = done }
+                let wanted = change.old + (change.new - change.old) * done
+                try await sleepUntil("the empty group is \(wanted) high", seen: { last }, isSo: { abs(last - wanted) < 0.01 }, turn: look)
+                if last > 41, last < 99 { between += 1 }
+            }
+            #expect(between >= 3 && abs(last - change.new) < 0.01, "\(between) steps between, at last \(last)")
             state.cancel()
         }
 
@@ -557,6 +568,25 @@ extension ShownListTests {
             #expect(list.model.rowsEvaluated <= 2, "\(list.model.rowsEvaluated)")
         }
     }
+}
+
+/// How far a `Stepped` animation is, from 0 to 1.
+private nonisolated final class Steps: Sendable { let done = Mutex(0.0) }
+
+/// An animation that stands where the test says, whatever the clock says.
+private nonisolated struct Stepped: CustomAnimation {
+    let steps: Steps
+
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        let done = steps.done.withLock { $0 }
+        if done >= 1 { return nil }
+        var value = value
+        value.scale(by: done)
+        return value
+    }
+
+    static func == (one: Stepped, other: Stepped) -> Bool { one.steps === other.steps }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(steps)) }
 }
 
 /// An empty group of any height: under a row in one list, or alone in a list with the row in another one beside it.
