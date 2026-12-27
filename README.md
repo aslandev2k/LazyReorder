@@ -379,8 +379,8 @@ What is not right yet:
 - On a Mac with nothing else to do, the system may run your app on its slow cores. There one frame can come late right
   after a drop. The item is in its new place all the same.
 - When the held item has opened a long group above the place where you let go, it closes again at the release. With 500
-  rows in that group the release then takes about 40 ms in one turn of the main thread, 16 of them SwiftUI's own, and one
-  frame comes late. This is so after a drop, and after a drag that is cancelled.
+  rows in that group the release then takes about 39 ms in one turn of the main thread, 16 of them SwiftUI's own, and one
+  frame comes late. The held picture stays for about 56 ms. This is so after a drop, and after a drag that is cancelled.
 - A hold that opens a group of 500 rows takes about 23 ms in one turn of the main thread, 17 of them SwiftUI's own.
 
 ## Try the demo

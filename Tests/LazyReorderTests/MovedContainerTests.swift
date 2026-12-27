@@ -422,7 +422,7 @@ extension ShownListTests {
             try await list.stands("no line, with the container gone from under the pointer") { list.state.line == nil }
             #expect(list.state.line == nil && list.state.held == 5)
             let picture = try #require(list.picture)
-            #expect(picture == CGPoint(x: point.x - 40, y: point.y - 14), "\(picture), \(list.state.pointer), \(list.container)")
+            #expect(isAt(picture, CGPoint(x: point.x - 40, y: point.y - 14)), "\(picture), \(list.state.pointer), \(list.container)")
             try list.send(.leftMouseUp, point)
             try await list.stands { list.state.held == nil }
             #expect(list.model.moves.isEmpty && list.state.held == nil && list.state.line == nil && list.picture == nil)
@@ -627,7 +627,7 @@ extension ShownListTests {
             #expect(list.container.origin.y == 60)
             // Within a hundredth: the places of an animation add up with what is left of each sum.
             #expect(abs(list.state.pointer.y - 130) < 0.01 && list.state.pointer.x == 40 && abs(list.pointer.y - 130) < 0.01, "\(list.state.pointer)")
-            #expect(abs(try #require(list.picture).y - 176) < 0.01 && list.picture?.x == 0, "\(list.picture as Any)")
+            #expect(isAt(list.picture, CGPoint(x: 0, y: 176)), "\(list.picture as Any)")
             #expect(list.lineBefore == 2 && list.drawnLine == 176, "the line before \(list.lineBefore as Any), drawn at \(list.drawnLine as Any)")
             try list.letGo()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
