@@ -629,9 +629,13 @@ struct HeldPicture {
         guard let held else { return }
         pointer = point
         findList()
-        let target = target, landing = target.flatMap { landing(of: held, at: $0) }
+        let target = target
         let isThere = isHeldThere(), made = target.flatMap { told(held, at: $0) }
-        if made != nil, isThere {
+        var landing: Landing?
+        if let target, made != nil, isThere {
+            // Before the update of the drop: it reads the rows as they stand. Not before `isHeldThere` and `told`: they
+            // look for the item and for the row at its place, see `isFromAbove`.
+            landing = self.landing(of: held, at: target)
             land()
             // It leaves the place that one shows.
             endPulse(of: held)
@@ -717,7 +721,7 @@ struct HeldPicture {
         let height: CGFloat
         /// Between two rows.
         let space: CGFloat
-        /// Whether the item's row was above the view when it was last seen, and not below it. `nil`: in another list.
+        /// Whether the item comes from above its place, and not from below it. `nil`: in another list.
         let isFromAbove: Bool?
         /// The other rows that were seen in the list, with where each started. None in another list.
         let seen: [ItemID: CGFloat]
@@ -726,7 +730,7 @@ struct HeldPicture {
     private func landing(of item: ItemID, at target: Target) -> Landing? {
         // The last row it had: that one may be gone by now.
         guard let stand = stage?.edges.stand, let own = dimmed.last(where: { $0.row != nil })?.row?.frame else { return nil }
-        let isFromAbove = stage?.edges.isInFirstList == true ? own.midY < pointer.y : nil
+        let isFromAbove = stage?.edges.isInFirstList == true ? isFromAbove(target) : nil
         // The built rows of one list, by where they say it is seen: those of another one stay where they are.
         func rows(in visible: CGRect?) -> [RowFrame<ItemID, GroupID>] {
             guard let visible else { return [] }
@@ -761,6 +765,15 @@ struct HeldPicture {
         return Landing(
             item: item, target: target, stand: stand, line: place.isAfter ? beside.frame.maxY : beside.frame.minY,
             height: own.height, space: space(rows), isFromAbove: isFromAbove, seen: seen(rows)
+        )
+    }
+
+    /// By the order, not by where the item's row was last seen: one that is taken down as the app scrolls far in one
+    /// step says nothing of it. Only right after `isHeldThere` and `told`, which leave where both were found.
+    private func isFromAbove(_ target: Target) -> Bool {
+        LandingScroll.isFromAbove(
+            item: (heldGroup.flatMap(order.ids.firstIndex) ?? 0, heldIndex ?? 0),
+            place: (order.ids.firstIndex(of: target.group) ?? 0, groups[target.group]?.found ?? 0)
         )
     }
 

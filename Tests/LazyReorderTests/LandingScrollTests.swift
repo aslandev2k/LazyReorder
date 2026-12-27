@@ -64,6 +64,13 @@ struct LandingScrollTests {
         #expect(!jumped([240], moved: 0) && jumped([240], moved: -84))
     }
 
+    @Test func theOrderSaysWhetherTheItemComesFromAbove() {
+        // In one group, by where both are in it.
+        #expect(LandingScroll.isFromAbove(item: (0, 2), place: (0, 3)) && !LandingScroll.isFromAbove(item: (0, 4), place: (0, 3)))
+        // From another group, by the order of the two alone.
+        #expect(LandingScroll.isFromAbove(item: (0, 400), place: (1, 3)) && !LandingScroll.isFromAbove(item: (1, 3), place: (0, 400)))
+    }
+
     @Test(arguments: [0, 8] as [CGFloat]) func whereTheItemStartsInAListThatStands(space: CGFloat) {
         func stood(isAfter: Bool, isFromAbove: Bool) -> CGFloat {
             LandingScroll.stood(line: 100, height: 40, space: space, isAfter: isAfter, isFromAbove: isFromAbove)
@@ -105,7 +112,7 @@ extension ShownListTests {
             list.drag(from, point)
             let item = try #require(list.state.held)
             if own != .inView {
-                list.walk(to: there)
+                list.scroll(to: there)
                 show()
                 list.drag(from, point)
                 #expect(seen(rows(list)[item]) <= 0, "its own row is out of sight: \(rows(list)[item] as Any)")
@@ -327,44 +334,67 @@ extension ShownListTests {
             #expect(ours.rows.allSatisfy { id, row in plain.rows[id].map { abs($0.minY + back - row.minY) <= 1 } ?? true }, "\(ours.rows)")
         }
 
+        /// How far the app scrolls in one step while the item is held: 30 rows, from one end of 10,000 items to the other,
+        /// or into the next group. The item's row is taken down where it was, and says nothing of it.
+        enum Leap: CaseIterable { case screens, all, toNextGroup }
+
         private struct Margins: View {
             let model: Model
             let state: DragState<Int, Int>
 
             var body: some View {
-                ScrollView { LazyVStack(spacing: 0) { LazyReorderForEach(model.parts[0].items, in: 0) { TestRow(item: $0, model: model) } } }
+                ScrollView {
+                    LazyVStack(spacing: 0) { ForEach(model.parts) { part in LazyReorderForEach(part.items, in: part.id) { TestRow(item: $0, model: model) } } }
+                }
                     .contentMargins(.vertical, 60)
                     .scrollIndicators(.never)
-                    .modifier(ReorderContainer<Item, Int, EmptyView>(groups: [0], pulse: false, move: { _ in }, picture: nil, state: state))
+                    .modifier(ReorderContainer<Item, Int, EmptyView>(groups: model.parts.map(\.id), pulse: false, move: { _ in }, picture: nil, state: state))
             }
         }
 
         /// Rows are seen from 0 to 400, and the list is from 60 to 340 without its margins. An item that lands in a margin is
         /// seen there: the list stands as with no drag. At the lower edge after a row that ends at 350, with its own row
         /// below the view, at the upper one before a row that starts at 60, with its own row above.
-        @Test(arguments: [true, false]) func anItemThatIsSeenInAMarginScrollsNothing(isLow: Bool) throws {
+        @Test(arguments: [true, false], Leap.allCases) func anItemThatIsSeenInAMarginScrollsNothing(isLow: Bool, leap: Leap) throws {
             func ended(isDropped: Bool, _ move: LazyReorderMove<Int, Int>?) throws -> (rows: [Int: CGRect], place: CGFloat, move: LazyReorderMove<Int, Int>) {
-                let list = ShownList(Model([Part(id: 0, items: (0..<200).map { Item(id: $0) })])) { Margins(model: $0, state: $1) }
+                let counts = switch leap {
+                case .screens: [200]
+                case .all: [10_000]
+                // Coming down the item's number in its group is the higher one, coming up the lower one.
+                case .toNextGroup: [500, 500]
+                }
+                let parts = counts.enumerated().map { part, count in Part(id: part, items: (part * 500 ..< part * 500 + count).map { Item(id: $0) }) }
+                let list = ShownList(Model(parts)) { Margins(model: $0, state: $1) }
                 defer { list.close() }
                 list.model.onMove = { model, move in move.apply(to: &model.parts, items: \.items) }
                 let top: CGFloat = isLow ? 310 : 60, start = CGPoint(x: 40, y: 200), point = CGPoint(x: 40, y: isLow ? 337 : 63)
+                // The row beside which the item is dropped.
+                let beside = switch leap {
+                case .screens: 100
+                case .all: isLow ? 10 : 9_990
+                case .toNextGroup: isLow ? 470 : 530
+                }
                 func show() {
-                    list.scroll(to: 4_000 - top)
+                    list.scroll(to: CGFloat(beside) * 40 - top)
                     list.settle()
                     for _ in 0..<3 {
-                        guard let frame = list.state.links[100]?.row?.frame, abs(frame.minY - top) > 0.5 else { break }
+                        guard let frame = list.state.links[beside]?.row?.frame, abs(frame.minY - top) > 0.5 else { break }
                         list.scroll(to: place(list) + frame.minY - top)
                         list.settle()
                     }
                 }
-                // The item is taken 1,200 points further from the edge that is tried.
+                // The item is taken further from the edge that is tried: 30 or 60 rows, or at the other end.
                 show()
                 let there = place(list)
-                list.scroll(to: there + (isLow ? 1_200 : -1_200))
-                list.settle()
+                switch leap {
+                case .screens: list.scroll(to: there + (isLow ? 1_200 : -1_200))
+                case .all: list.scroll(to: isLow ? 10_000 * 40 + 60 - 400 : -60)
+                case .toNextGroup: list.scroll(to: there + (isLow ? 2_400 : -2_400))
+                }
+                list.settle(20)
                 list.drag(start, point)
                 let item = try #require(list.state.held)
-                list.walk(to: there)
+                list.scroll(to: there)
                 show()
                 list.drag(start, point)
                 if isDropped { list.drop(point) } else {
@@ -373,6 +403,8 @@ extension ShownListTests {
                 }
                 list.turn()
                 let after = (rows(list), place(list)), row = try #require(after.0[item], "not built")
+                list.settle(10)
+                #expect(rows(list)[item] == row && place(list) == after.1, "nothing moves later: \(rows(list)[item] as Any), at \(place(list)), was \(row), at \(after.1)")
                 #expect(min(row.maxY, 400) - max(row.minY, 0) >= 8 && (isLow ? row.minY >= 340 : row.maxY <= 68), "in the margin: \(row)")
                 return (after.0, after.1, try #require(isDropped ? list.model.moves.first : move))
             }
@@ -467,7 +499,7 @@ extension ShownListTests {
                 list.drag(start, point)
                 #expect(list.state.held == 200)
                 if own != .inView {
-                    list.walk(to: place(list) + CGFloat(own == .above ? 40 : -40) * (28 + spacing))
+                    list.scroll(to: place(list) + CGFloat(own == .above ? 40 : -40) * (28 + spacing))
                     show()
                     list.drag(start, point)
                     #expect(rows(list)[200].map { $0.maxY <= 0 || $0.minY >= 400 } ?? true, "its own row is out of sight")
@@ -507,19 +539,5 @@ private struct Spaces: View {
         }
         .scrollIndicators(.never)
         .modifier(ReorderContainer<Item, Int, EmptyView>(groups: model.parts.map(\.id), pulse: false, move: { _ in }, picture: nil, state: state))
-    }
-}
-
-private extension ShownList {
-    /// Scrolls there in two steps. The first one leaves 10 points of the held row at the edge it goes out by, so that it
-    /// says it is there. After one leap it says where it was, and the drag takes it to have gone the other way.
-    func walk(to end: CGFloat) {
-        guard let now = scroller?.contentView.bounds.minY else { return }
-        if let held = state.held, let row = state.links[held]?.row?.frame {
-            scroll(to: now + row.minY - (end < now ? Self.size.height - 10 : 10 - row.height))
-            settle()
-        }
-        scroll(to: end)
-        settle()
     }
 }

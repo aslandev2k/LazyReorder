@@ -32,6 +32,12 @@ nonisolated enum LandingScroll {
         return !shifts.contains { shift in still.contains { abs(shift - $0) <= 1 } }
     }
 
+    /// Whether an item comes to its place from above it, in the list it was taken from.
+    /// - Parameters:
+    ///   - item: which group of the list it is in, and where in that.
+    ///   - place: the same of the row beside which it goes. In an empty group only the group counts.
+    static func isFromAbove(item: (group: Int, index: Int), place: (group: Int, index: Int)) -> Bool { item < place }
+
     /// Where the item starts in a list that stands as it did: the rows above its place made room, or those below.
     /// - Parameters:
     ///   - line: as above.
