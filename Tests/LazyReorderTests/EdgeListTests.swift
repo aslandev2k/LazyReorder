@@ -138,20 +138,22 @@ extension ShownListTests {
 
         /// The same pointer moves and the same steps in a list of 200 and one of 20,000: as much is done.
         @Test func noWorkGrowsWithTheList() throws {
-            func work(_ count: Int, isFirst: Bool = false) throws -> (evaluated: Int, wrapped: Int, read: Int, searches: Int, built: Int) {
+            func work(_ count: Int) throws -> (evaluated: Int, wrapped: Int, read: Int, searches: Int, built: Int) {
                 let list = ShownList(short(count)), reads = Reads()
                 defer { list.close() }
                 // What the library itself reads of the items, not what SwiftUI does.
                 list.state.note(GroupItems((0..<count).map { Thing(number: $0, reads: reads) }), for: 0)
-                // The rows look for their items once after a change of the data: here, and not in the next turn.
+                // The rows look for their items once after a change of the data: here. Told of a new list, the wrapper of every
+                // row on screen is evaluated again in the next turn. In the first list of a process SwiftUI then runs the body
+                // of one row once more, as in a plain list, and at times of all of them. So that turn is made before the counts.
                 list.state.follow()
+                list.turn()
                 list.drag(five, CGPoint(x: 40, y: 200))
                 let edges = try edges(list), before = edges.searches
                 (list.model.rowsEvaluated, list.state.rowsChecked, reads.count) = (0, 0, 0)
                 var built = 0
                 for y in 0..<100 { list.drag(five, CGPoint(x: 40, y: 200 + CGFloat(y))); list.turn() }
-                let more = isFirst ? 1 : 0
-                #expect(list.model.rowsEvaluated <= more && list.state.rowsChecked <= 1 + more, "a pointer move evaluates no row but the held one, to dim it")
+                #expect(list.model.rowsEvaluated == 0 && list.state.rowsChecked <= 1, "a pointer move evaluates no row but the held one, to dim it")
                 list.drag(five, low)
                 try scroll(list, frames: 300) { built = max(built, list.state.links.count) }
                 #expect(place(list) > 1_500 && list.state.held == 5)
@@ -159,9 +161,6 @@ extension ShownListTests {
                 list.state.cancel()
                 return result
             }
-            // In the first list of the process that is dragged, SwiftUI evaluates the first row once more, however long the
-            // list is. Which tests ran before is not known, so one list goes ahead.
-            _ = try work(200, isFirst: true)
             let few = try work(200), many = try work(20_000)
             #expect(few == many, "\(few) \(many)")
             // About 50 rows have come into view, each once. A row of these tests is evaluated again when it sets its own state.
