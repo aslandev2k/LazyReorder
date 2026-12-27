@@ -238,11 +238,28 @@ extension ShownListTests {
             } } }
         }
 
+        /// Shows a step of a `Stepped` animation, and waits until it is there and was looked at three times: so the last one
+        /// is watched after the animation has ended, and what the library puts off runs between the looks. A clock is not
+        /// waited for: on a busy Mac one is past the animation before enough of it was seen.
+        /// - Parameter look: makes a turn, and says what holds in every one, also between two steps.
+        private func show(
+            _ done: Double, of steps: Steps, _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, until isThere: () -> Bool, look: () throws -> Void
+        ) async throws {
+            steps.done.withLock { $0 = done }
+            var looks = 0
+            try await sleepUntil(what, sourceLocation: sourceLocation, seen: { looks }, isSo: { looks >= 3 }) {
+                // Asked before the look, so that the step is there for it: a picture taken to ask draws the step, too.
+                let wasThere = isThere()
+                // Only a `#require` throws there, and it has said so itself.
+                try? look()
+                if wasThere { looks += 1 }
+            }
+        }
+
         /// The app animates a height. In each turn a row is told where it is drawn, the line is between two rows as they
         /// are drawn, the held item's own row stays dimmed, and nothing jumps, also not at the end.
         @Test(arguments: [(2, 40.0, 100.0), (2, 100, 40), (5, 40, 100), (5, 100, 40)], [nil, 0, 5])
         func aHeightThatIsAnimatedTakesTheLineAlong(change: (id: Int, old: Double, new: Double), held: Int?) async throws {
-            let lasts = 0.3
             for (y, dropsAtOnce) in held == nil ? [(0, false)] : [(290, false), (290, true), (325, false), (325, true)] as [(CGFloat, Bool)] {
                 let list = ShownList(.long()), name = "Item \(change.id) from \(change.old) to \(change.new), held \(held ?? -1) at \(y)"
                 defer { list.close() }
@@ -255,18 +272,16 @@ extension ShownListTests {
                 let before = built(list)
                 list.state.rowsChecked = 0
                 list.model.rowsEvaluated = 0
-                withAnimation(.linear(duration: lasts)) { setHeight(change.new, of: change.id, in: list) }
-                let start = CACurrentMediaTime()
-                var last = (height: change.old, at: start), between = 0
-                // Watched as long as it lasts and more, as an animation tells of no end. `between` needs a few turns in that time.
-                while CACurrentMediaTime() < start + (dropsAtOnce ? lasts / 2 : lasts + 0.3) {
+                let steps = Steps()
+                withAnimation(Animation(Stepped(steps: steps))) { setHeight(change.new, of: change.id, in: list) }
+                var last = change.old, wanted = change.old, between = 0
+                /// What holds in every turn, also between two steps.
+                func look() throws {
                     list.turn()
-                    let now = built(list), time = CACurrentMediaTime(), height = try #require(now[change.id]).height
-                    // A jump is more than the time since the last turn allows, or the wrong way.
-                    let way = (height - last.height) * (change.new > change.old ? 1 : -1), most = (time - last.at + 0.05) * abs(change.new - change.old) / lasts + 1
-                    #expect(way > -0.1 && way < most, "\(name): \(last.height) to \(height) in \(time - last.at) s")
-                    if height > 41, height < 99 { between += 1 }
-                    last = (height, time)
+                    let now = built(list), height = try #require(now[change.id]).height
+                    // A jump is neither the step before nor the one that is shown: so is one the wrong way.
+                    #expect(abs(height - last) < 0.01 || abs(height - wanted) < 0.01, "\(name): \(last) to \(height), the step is \(wanted)")
+                    last = height
                     for (id, frame) in before where id != change.id && frame.minY < 280 {
                         #expect(now[id].map { abs($0.minY - frame.minY - (id > change.id ? height - change.old : 0)) < 0.1 && $0.height == 40 } == true, "\(name): Item \(id)")
                     }
@@ -276,15 +291,22 @@ extension ShownListTests {
                     if held != nil { try expectLine(list, at: y, name) }
                     let whole = CGRect(origin: .zero, size: ShownList.size), visible = list.state.links.values.compactMap { $0.row?.visible }
                     #expect(visible.count == now.count && visible.allSatisfy { abs($0.minY) < 0.01 && abs($0.maxY - 400) < 0.01 && $0.minX == whole.minX && $0.width == whole.width }, "\(name): \(visible)")
-                    try await Task.sleep(for: .milliseconds(8))
                 }
-                // A limit on real time: a very busy machine can see fewer than three steps.
+                // To be let go in the middle of it, the three steps between come before that.
+                for done in dropsAtOnce ? [0.125, 0.25, 0.5] : [0.25, 0.5, 0.75, 1] {
+                    wanted = change.old + (change.new - change.old) * done
+                    try await show(done, of: steps, "\(name): \(wanted) high", until: { abs(last - wanted) < 0.01 }, look: look)
+                    if last > 41, last < 99 { between += 1 }
+                }
                 #expect(between >= 3, "\(name): the animation was seen, \(between)")
-                #expect(dropsAtOnce || last.height == change.new)
+                #expect(dropsAtOnce || last == change.new)
                 #expect(list.model.rowsEvaluated == 1 && list.state.rowsChecked <= 1, "\(name): \(list.model.rowsEvaluated), \(list.state.rowsChecked)")
-                if let held { try drop(list, (id: held, point: point), name, rest: dropsAtOnce ? abs(change.new - last.height) : nil) }
+                if let held { try drop(list, (id: held, point: point), name, rest: dropsAtOnce ? abs(change.new - last) : nil) }
                 // Let go in the middle of it, the animation goes on.
-                if dropsAtOnce { list.wait("the animation of the height is over") { built(list)[change.id].map { abs($0.height - change.new) < 0.01 } == true } }
+                if dropsAtOnce {
+                    steps.done.withLock { $0 = 1 }
+                    list.wait("the animation of the height is over") { built(list)[change.id].map { abs($0.height - change.new) < 0.01 } == true }
+                }
                 list.settle()
                 for (id, frame) in stand(list) where frame.minY < 400 { #expect(built(list)[id] == frame, "\(name): Item \(id) at the end") }
                 let red = try #require(stand(list)[5])
@@ -302,11 +324,11 @@ extension ShownListTests {
             let point = CGPoint(x: 250, y: 230)
             list.drag(CGPoint(x: 40, y: 90), point)
             list.settle(3)
-            withAnimation(.linear(duration: 0.3)) { shape.above = change.new }
-            let start = CACurrentMediaTime()
+            let steps = Steps()
+            withAnimation(Animation(Stepped(steps: steps))) { shape.above = change.new }
             var between: Set<Int> = []
-            // Watched as long as the animation lasts and more: it tells of no end.
-            while CACurrentMediaTime() < start + 0.6 {
+            /// What holds in every turn, also between two steps.
+            func look() throws {
                 list.turn()
                 let green = try #require(list.rows(.green, x: 100)), red = try #require(list.rows(.red, x: 100))
                 // Where the red row starts, from the middle of what is seen of it: each end is off its own way. Rows of
@@ -319,7 +341,11 @@ extension ShownListTests {
                 let drawn = CGFloat(green.lowerBound + green.upperBound + 1) / 2
                 #expect(edges.contains { abs(drawn - $0) <= 1.5 }, "the line at \(green), not at \(edges), the row at \(red), \(list.state.line as Any)")
                 if red.lowerBound > 240, red.lowerBound < 294 { between.insert(red.lowerBound) }
-                try await Task.sleep(for: .milliseconds(8))
+            }
+            for done in [0.25, 0.5, 0.75, 1] {
+                // By the middle of the red row, as above: the line may be over one of its ends.
+                let middle = change.old + (change.new - change.old) * done + 256
+                try await show(done, of: steps, "the middle of the red row is at \(middle)", until: { list.rows(.red, x: 100).map { abs(Double($0.lowerBound + $0.upperBound + 1) / 2 - middle) <= 2 } == true }, look: look)
             }
             // By its top: the line may end up over its last pixels.
             #expect(between.count >= 3 && list.rows(.red, x: 100)?.lowerBound == Int(change.new) + 236)
@@ -340,17 +366,21 @@ extension ShownListTests {
             list.drag(CGPoint(x: 100, y: own.midY), CGPoint(x: 290, y: y))
             list.settle(3)
             #expect(list.state.held == 1 && list.state.line != nil)
-            withAnimation(.linear(duration: 0.4)) { shape.scale = change.new }
-            let start = CACurrentMediaTime()
+            let steps = Steps()
+            withAnimation(Animation(Stepped(steps: steps))) { shape.scale = change.new }
             var between: Set<Int> = [], worst: CGFloat = 0
-            // Watched as long as the animation lasts and more: it tells of no end.
-            while CACurrentMediaTime() < start + 0.7 {
+            /// What holds in every turn, also between two steps.
+            func look() throws {
                 list.turn()
                 let red = try #require(built(list)[5]), drawn = try #require(list.rows(.red, x: 150))
                 worst = max(worst, abs(CGFloat(drawn.lowerBound) - red.minY), abs(CGFloat(drawn.upperBound + 1) - red.maxY))
                 if drawn.lowerBound > 122, drawn.lowerBound < 232 { between.insert(drawn.lowerBound) }
                 try expectLine(list, at: y, "drawn at \(drawn)")
-                try await Task.sleep(for: .milliseconds(8))
+            }
+            for done in [0.25, 0.5, 0.75, 1] {
+                // The red row is from 236 to 276, scaled from the top. By its middle: the line may be over one of its ends.
+                let middle = 256 * (change.old + (change.new - change.old) * done)
+                try await show(done, of: steps, "the middle of the red row is at \(middle)", until: { list.rows(.red, x: 150).map { abs(Double($0.lowerBound + $0.upperBound + 1) / 2 - middle) <= 2 } == true }, look: look)
             }
             #expect(worst <= 2 && between.count >= 3, "\(worst) points off, at \(between.count) places between")
         }
@@ -364,19 +394,22 @@ extension ShownListTests {
             list.drag(CGPoint(x: 40, y: 50), point)
             list.settle(3)
             #expect(list.state.area?.minY == 272 && list.state.area?.height == 32)
-            withAnimation(.linear(duration: 0.3)) { setHeight(60, of: 2, in: list) }
-            let start = CACurrentMediaTime()
+            let steps = Steps()
+            withAnimation(Animation(Stepped(steps: steps))) { setHeight(60, of: 2, in: list) }
             var between = 0
-            // Watched as long as the animation lasts and more: it tells of no end.
-            while CACurrentMediaTime() < start + 0.6 {
+            /// What holds in every turn, also between two steps.
+            func look() throws {
                 list.turn()
                 let last = try #require(built(list)[4]), area = try #require(list.state.area)
                 #expect(abs(area.minY - last.maxY - 36) < 0.6, "at \(area.minY), the row above ends at \(last.maxY)")
-                if area.minY > 273, area.minY < 291 { between += 1 }
-                try await Task.sleep(for: .milliseconds(8))
             }
-            // A limit on real time: a very busy machine can see fewer than three steps.
-            #expect(between >= 3 && list.state.area?.minY == 292)
+            for done in [0.25, 0.5, 0.75, 1] {
+                // The row above the second heading, not the background: it is what the background has to follow.
+                let end = 236 + 20 * done
+                try await show(done, of: steps, "the row above ends at \(end)", until: { built(list)[4].map { abs($0.maxY - end) < 0.01 } == true }, look: look)
+                if let area = list.state.area, area.minY > 273, area.minY < 291 { between += 1 }
+            }
+            #expect(between >= 3 && list.state.area?.minY == 292, "\(between) steps between, at last \(list.state.area as Any)")
             list.drop(point)
             list.turn()
             #expect(list.model.parts.map { $0.items.map(\.id) } == [[1, 2, 3, 4], [0]] && list.state.area == nil)
@@ -461,19 +494,21 @@ extension ShownListTests {
             #expect(abs(try #require(state.links[0]?.row).frame.minY - before + 15) < 0.01)
             try expectSeen("scrolled")
 
-            withAnimation(.linear(duration: 0.3)) { model.height = 100 }
-            let start = CACurrentMediaTime()
-            var between = 0
-            // Watched as long as the animation lasts and more: it tells of no end.
-            while CACurrentMediaTime() < start + 0.5 {
+            let steps = Steps()
+            withAnimation(Animation(Stepped(steps: steps))) { model.height = 100 }
+            var between = 0, last: CGFloat = 40
+            /// What holds in every turn, also between two steps.
+            func look() throws {
                 turn()
-                let height = try #require(state.links[0]?.row).frame.height / scale
-                if height > 41, height < 99 { between += 1 }
-                try expectSeen("\(height) high")
-                try await Task.sleep(for: .milliseconds(8))
+                last = try #require(state.links[0]?.row).frame.height / scale
+                try expectSeen("\(last) high")
             }
-            // A limit on real time: a very busy machine can see fewer than three steps.
-            #expect(between >= 3)
+            for done in [0.25, 0.5, 0.75, 1] {
+                let wanted = 40 + 60 * done
+                try await show(done, of: steps, "the row is \(wanted) high", until: { abs(last - wanted) < 0.01 }, look: look)
+                if last > 41, last < 99 { between += 1 }
+            }
+            #expect(between >= 3 && abs(last - 100) < 0.01, "\(between) steps between, at last \(last)")
         }
 
         /// Rows that end between two pixels touch all the same, and are told so: each stands where the heights say, and
