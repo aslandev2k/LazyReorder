@@ -92,6 +92,8 @@ final class CheckList {
         let builtRows: Int
         /// The background of the empty group under the pointer, where the picture does not hide it.
         var areas: [PixelRange] = []
+        /// Where only a part of a pixel is the marked item's, too little to count.
+        var faint: [PixelRange] = []
         /// What is drawn in the column that is read, from the top.
         var colors = Column()
     }
@@ -160,11 +162,17 @@ final class CheckList {
         func mark(_ y: Int) -> Int { let (red, green, blue) = color(y); return min(red, blue) - green }
         // The line may lie between two pixels: then it is a little paler at both ends.
         let green = ranges { let (red, green, blue) = color($0); return green - max(red, blue) > 90 }
+        // Its middle is that of the pixels it covers whole. An end that is covered in part is green enough over a dark
+        // row and not over the picture, which would move the middle by half a point.
+        let whole = ranges { let (red, green, blue) = color($0); return green - max(red, blue) > 200 }
+        let line = green.count == 1 ? whole.first ?? green[0] : nil
         return Look(
-            place: place, line: green.count == 1 ? CGFloat(green[0].top + green[0].bottom + 1) / 2 : nil,
+            place: place, line: line.map { CGFloat($0.top + $0.bottom + 1) / 2 },
             marked: ranges { mark($0) > 60 }, dimmed: ranges { (61..<180).contains(mark($0)) }.filter { $0.height > 2 }, builtRows: model.built.inList.now,
             // A light green, more so than any row. The ends of the line are too, but not as high.
             areas: ranges { let (red, green, blue) = color($0); return (29...90).contains(green - max(red, blue)) }.filter { $0.height > 2 },
+            // More than any row has of the mark: a row's own hue gives 22 of it at most.
+            faint: ranges { (41...60).contains(mark($0)) },
             colors: Column(all: (0..<height).map { let (red, green, blue) = color($0); return Paint(red: red, green: green, blue: blue) })
         )
     }
@@ -172,13 +180,28 @@ final class CheckList {
     // MARK: What should be seen
 
     /// Whether the picture of a row is held at the pointer: all of it that is in the window.
+    ///
+    /// Each end is where it belongs, or a point further out. A row can stand on a half point, and the picture with it:
+    /// the pixel at an end may then be too pale to count, and only then, as it is seen to be, may the end be a point
+    /// further in. Where the line lies over an end, the pixels it covers are not seen either.
     /// - Parameter grip: how far below its upper edge it was taken.
     nonisolated static func isPicture(_ look: Look, at pointer: CGPoint, grip: CGFloat = 20) -> Bool {
         guard let seen = picture(in: look) else { return false }
         let top = pointer.y - grip, bottom = top + DemoHeights.same.height(of: 0) - 1
-        // The line may lie over the first or the last three points of it.
-        return abs(CGFloat(seen.top) - max(0, top)) <= 3 && abs(CGFloat(seen.bottom) - min(size.height - 1, bottom)) <= 3
+        let first = Int(max(0, top)), last = Int(min(size.height - 1, bottom))
+        let covered = look.line.map(pixels(under:))
+        /// How far in the picture may start to be seen, from its end at `end` on.
+        func furthest(_ end: Int, by step: Int) -> Int {
+            var pixel = end
+            while covered?.contains(pixel) == true || pixel == end && look.faint.contains(where: { $0.top <= end && end <= $0.bottom }) { pixel += step }
+            return pixel
+        }
+        return seen.top >= first - 1 && seen.top <= furthest(first, by: 1)
+            && seen.bottom <= last + 1 && seen.bottom >= furthest(last, by: -1)
     }
+
+    /// The pixels a line with its middle at `line` covers, also in part. It is 2 points high, as the library draws it.
+    nonisolated static func pixels(under line: CGFloat) -> Range<Int> { Int((line - 1).rounded(.down))..<Int((line + 1).rounded(.up)) }
 
     /// Where the picture is seen, also when a line cuts it in two. `nil`: nowhere.
     nonisolated static func picture(in look: Look) -> PixelRange? {

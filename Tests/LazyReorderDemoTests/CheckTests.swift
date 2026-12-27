@@ -31,17 +31,17 @@ struct CheckRulesTests {
         #expect(CheckList.line(below: 2, place: 200) == 1 && CheckList.line(below: 60, place: 1_796) == 639)
     }
 
-    /// Held in the middle, at 330 it is seen from 310 to 349. A line cuts it in two, or hides its first points.
+    /// Held in the middle, at 330 it is seen from 310 to 349. A line cuts it in two, or hides points at one end.
     @Test func thePictureTellsWhereThePointerIs() {
-        func isAt(_ y: CGFloat, _ marked: [(Int, Int)], dimmed: [(Int, Int)] = [], grip: CGFloat = 20) -> Bool {
+        func isAt(_ y: CGFloat, _ marked: [(Int, Int)], dimmed: [(Int, Int)] = [], grip: CGFloat = 20, line: CGFloat? = nil) -> Bool {
             func ranges(_ all: [(Int, Int)]) -> [PixelRange] { all.map { PixelRange(top: $0.0, bottom: $0.1) } }
-            return CheckList.isPicture(CheckList.Look(place: 0, line: nil, marked: ranges(marked), dimmed: ranges(dimmed), builtRows: 0), at: CGPoint(x: 40, y: y), grip: grip)
+            return CheckList.isPicture(CheckList.Look(place: 0, line: line, marked: ranges(marked), dimmed: ranges(dimmed), builtRows: 0), at: CGPoint(x: 40, y: y), grip: grip)
         }
-        #expect(isAt(330, [(310, 349)]) && isAt(330, [(310, 314), (317, 349)]) && isAt(330, [(313, 349)]) && isAt(330, [(310, 346)]))
+        #expect(isAt(330, [(310, 349)]) && isAt(330, [(310, 314), (317, 349)]) && isAt(330, [(313, 349)], line: 311.5) && isAt(330, [(310, 346)], line: 348.5))
         // The point before it, 4 away.
         #expect(!isAt(330, [(314, 353)]) && !isAt(330, [(306, 345)]) && !isAt(330, [(309, 345)]) && !isAt(330, []))
         // Cut off by the window, and beside its own row.
-        #expect(isAt(636, [(616, 637)]) && isAt(4, [(0, 23), (236, 275)], dimmed: [(236, 275)]) && !isAt(4, [(0, 23), (236, 275)]))
+        #expect(isAt(636, [(616, 637)], line: 639) && isAt(4, [(0, 23), (236, 275)], dimmed: [(236, 275)]) && !isAt(4, [(0, 23), (236, 275)]))
         #expect(isAt(4, [(0, 6), (10, 38)], grip: 5) && !isAt(4, [(0, 6), (10, 38)]))
     }
 
