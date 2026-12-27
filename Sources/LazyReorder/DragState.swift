@@ -798,6 +798,19 @@ struct HeldPicture {
             // It leaves the place that one shows.
             endPulse(of: held)
         }
+        // What is left to do after the move, by whoever comes first: what is queued here, or what runs right before the frame.
+        let after = Once()
+        // Queued ahead of what the app queues in its move, and the main queue is first in, first out: so the list is looked
+        // at first, and the app's own scroll has the last word.
+        if let landing {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, after.act != nil else { return }
+                stage?.window?.contentView?.layoutSubtreeIfNeeded()
+                // Not there yet: the app may change its data later in this turn.
+                guard indexNow(landing) != nil else { return }
+                after.run()
+            }
+        }
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
         withTransaction(still) {
@@ -808,12 +821,13 @@ struct HeldPicture {
         }
         guard made != nil, isThere else { return }
         let hasPulse = showsPulse
-        beforeDrawing { [weak self] in
+        after.act = { [weak self] in
             if let landing { self?.show(landing) }
             self?.dropped = nil
             // Not before the list was scrolled: that moves the row.
             if hasPulse { self?.pulseSoon(around: held, from: old, since: release, in: landing?.stand) }
         }
+        beforeDrawing { after.run() }
     }
 
     /// Where the held item was in its group right before the release, with those beside it.
@@ -901,6 +915,16 @@ struct HeldPicture {
         // The first of all: the system draws at the same time, but after others.
         let observer = CFRunLoopObserverCreateWithHandler(nil, when, false, .min) { _, _ in MainActor.assumeIsolated { act() } }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    /// Something that is done once, by whoever comes first.
+    private final class Once {
+        var act: (() -> Void)?
+        func run() {
+            let act = act
+            self.act = nil
+            act?()
+        }
     }
 
     /// A drop, as it is known right before the release.

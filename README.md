@@ -74,6 +74,9 @@ struct ItemList: View {
 `move` is called once for each drop that changes the order. Change your data right there, not later: until then the
 item is shown in its old place, and the drop has no pulse. To refuse a move, leave your data as it is.
 
+In any list, another change that moves the rows, such as showing a bar, belongs right there too: what you put on the
+main queue in `move` runs after the library has looked at the list. A scroll may be queued.
+
 When your data is not an array, move the item in your own store. `before` is the item it now stands before, or `nil`
 when it is the last one of its group:
 
@@ -232,10 +235,11 @@ What is not right yet:
   - when your move adds or removes other items too,
   - when the list now stands at its very start or end,
   - when only the headings are very tall (1,000 points, say) and all rows have one height.
-- When rows in any list of the container had different heights since it was shown, a far scroll that your app makes in
-  the move itself can be taken back. Scroll a little later instead:
-  `Task { try? await Task.sleep(for: .milliseconds(20)); proxy.scrollTo(id) }`. `DispatchQueue.main.async`, or a `Task`
-  with no pause, is too early.
+- When rows in any list of the container had different heights since it was shown, a far scroll that your app makes
+  directly in the move, or directly in `onChange` of your data, can be taken back. Queue it in the move instead, with
+  `DispatchQueue.main.async { proxy.scrollTo(move.item) }` or `Task { proxy.scrollTo(move.item) }`. The library turns
+  animations off until the drop is drawn, so for an animated scroll wait a moment first:
+  `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.item) } }`.
 - In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must
   stay belongs in your data. Within one list, also from group to group, both stay.
 - When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the

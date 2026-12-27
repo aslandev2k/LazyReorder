@@ -166,6 +166,11 @@ struct JumpInMidViewTests {
     @ObservationIgnored var hasScrolled = false
 }
 
+/// The rows right before the first frame after a release.
+private final class FirstFrame {
+    var rows: [Int: CGRect]?
+}
+
 /// `TestList` with headings of another height, and a way for the app to scroll it.
 private struct Headed: View {
     let model: Model
@@ -603,10 +608,8 @@ extension ShownListTests {
             #expect(abs(ours.place - theirs.place) <= (how == .bottom ? 400 : 1) && ours.steps == 0, "the list is at \(ours.place) after \(ours.steps) steps, the app put it at \(theirs.place)")
         }
 
-        /// Among uneven rows a far scroll in the app's move can't be told from a list that has lost its place, and is taken
-        /// back. An app that scrolls a short while after its move has the last word. Dropped from the run loop, as a release
-        /// is: what the app puts on the main queue then runs before the library's work, so `async` and `Task` alone are too
-        /// early.
+        /// Among uneven rows a far scroll directly in the app's move can't be told from a list that has lost its place, and
+        /// is taken back. An app that scrolls a short while after its move has the last word too.
         @Test(arguments: [false, true]) func aScrollTheAppMakesAShortWhileAfterItsMoveStands(usesReader: Bool) async throws {
             var searched = 0
             for seed: UInt64 in [62, 110, 154] {
@@ -631,6 +634,80 @@ extension ShownListTests {
                 if list.state.stepsBack > 0 { searched += 1 }
                 let row = rows(list)[9_000]
                 #expect(row.map { abs($0.minY) <= 1 } ?? false, "seed \(seed): row 9000 at \(row as Any) after \(list.state.stepsBack) steps")
+            }
+            #expect(searched > 0)
+        }
+
+        /// Releases from the run loop, as a real release does: what is put on the main queue then can run. A test that
+        /// drops holds that queue, so there the list is only looked at right before the frame.
+        /// - Returns: where the rows stood right before the first frame after the release.
+        private func released(_ list: ShownList, at point: CGPoint, until isDone: () -> Bool) async throws -> [Int: CGRect] {
+            let first = FirstFrame()
+            let release = Timer(timeInterval: 0, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    list.drop(point)
+                    // The last before Core Animation takes the frame, which it does at 2,000,000.
+                    let draws = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1_999_999) { _, _ in
+                        MainActor.assumeIsolated {
+                            list.view.layoutSubtreeIfNeeded()
+                            first.rows = list.state.links.compactMapValues(\.row?.frame)
+                        }
+                    }
+                    CFRunLoopAddObserver(CFRunLoopGetMain(), draws, .commonModes)
+                }
+            }
+            RunLoop.main.add(release, forMode: .common)
+            // Nothing is laid out here until then: that would run the library's work early.
+            try await sleepUntil("the first frame is drawn and the app is done", every: .milliseconds(5), seen: { first.rows }, isSo: { first.rows != nil && isDone() })
+            return first.rows ?? [:]
+        }
+
+        /// What the app puts on the main queue in its move, by `async` or in a `Task` with no pause, comes after the
+        /// library's look at the list: the app's far scroll has the last word, from the first frame on.
+        @Test(arguments: [false, true], [false, true]) func aScrollTheAppQueuesInItsMoveStands(usesReader: Bool, usesTask: Bool) async throws {
+            var searched = 0
+            for seed: UInt64 in [62, 110, 154] {
+                let app = AppSide()
+                app.usesReader = usesReader
+                let (list, _, point) = try #require(try holding(seed, at: 3, app: app), noRow)
+                defer { list.close() }
+                list.state.searchTime = 10
+                list.model.onMove = { model, move in
+                    move.apply(to: &model.parts, items: \.items)
+                    let scroll = { @MainActor in
+                        if usesReader { app.proxy?.scrollTo(9_000, anchor: .top) } else { app.position.scrollTo(id: 9_000, anchor: .top) }
+                        app.hasScrolled = true
+                    }
+                    if usesTask { Task { @MainActor in scroll() } } else { DispatchQueue.main.async { scroll() } }
+                }
+                let first = try await released(list, at: point) { app.hasScrolled }
+                func isAtTop(_ rows: [Int: CGRect]) -> Bool { rows[9_000].map { abs($0.minY) <= 1 } ?? false }
+                for _ in 0..<100 where !isAtTop(rows(list)) { list.settle(2) }
+                if list.state.stepsBack > 0 { searched += 1 }
+                #expect(list.model.moves.count == 1 && isAtTop(first) && isAtTop(rows(list)), "seed \(seed): row 9000 at \(first[9_000] as Any) in the first frame, then at \(rows(list)[9_000] as Any), after \(list.state.stepsBack) steps")
+            }
+            #expect(searched > 0)
+        }
+
+        /// With no scroll of the app, a list that has lost its place is where it stood in the first frame, and nothing moves
+        /// later. Also when the app changes its data only later in the turn: the look that goes ahead of the queue leaves
+        /// such a list to the one right before the frame.
+        @Test(arguments: [false, true]) func aListThatLostItsPlaceIsPutBackAlsoFromTheRunLoop(changesLater: Bool) async throws {
+            var searched = 0
+            for seed: UInt64 in [62, 110, 154] {
+                let (list, item, point) = try #require(try holding(seed, at: 3), noRow)
+                defer { list.close() }
+                list.state.searchTime = 10
+                if changesLater {
+                    list.model.onMove = { model, move in DispatchQueue.main.async { move.apply(to: &model.parts, items: \.items) } }
+                }
+                let height = heights(seed)(item), before = seen(rows(list), but: item), parts = list.model.parts
+                let first = try await released(list, at: point) { list.model.parts != parts }
+                list.settle(10)
+                if list.state.stepsBack > 0 { searched += 1 }
+                let why = try wrong(list, item, before: before, height: height)
+                #expect(list.model.moves.count == 1 && why == nil, "seed \(seed): \(why ?? "stands"), after \(list.state.stepsBack) steps")
+                #expect(seen(first) == seen(rows(list)), "seed \(seed): in the first frame \(seen(first)), then \(seen(rows(list)))")
             }
             #expect(searched > 0)
         }
