@@ -242,7 +242,7 @@ extension ShownBoardTests {
 
     /// Within one list SwiftUI keeps the row, with its focus and state. From list to list the other stack builds a
     /// row of its own, with a new state and without the focus, also without the library (macOS 27.3). The docs of
-    /// `row:` say so: when this fails, they can change.
+    /// `row:`, the README and 3.5 of STANDARDS.md say so: when this fails, they can change.
     @Test(arguments: [true, false], [false, true]) func focusAndStateStayWhereSwiftUIKeepsTheRow(isOneList: Bool, isPlain: Bool) async throws {
         let turn = try await FocusTurn.take()
         defer { turn.done() }
@@ -270,6 +270,30 @@ extension ShownBoardTests {
         let seen = fields(list.view).filter { !$0.isHiddenOrHasHiddenAncestor }
         #expect(seen.count == 1 && (seen.first === field) == isOneList)
         #expect((notes.born[5] == born) == isOneList && (focused() === field) == isOneList)
+    }
+
+    /// The other half of 3.5: only the field in the row that goes loses it.
+    @Test func theFocusInAnotherRowStaysWhenAnItemGoesToAnotherList() async throws {
+        let turn = try await FocusTurn.take()
+        defer { turn.done() }
+        let notes = Notes([5, 1], [2])
+        notes.a[1].hasField = true
+        let list = show(notes, isOneList: false)
+        defer { list.close() }
+        func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
+        func focused() -> NSView? { (list.window.firstResponder as? NSTextView)?.delegate as? NSView }
+        let field = try #require(fields(list.view).first)
+        #expect(list.window.makeFirstResponder(field) && focused() === field)
+        let end = CGPoint(x: 330, y: 10)
+        list.drag(CGPoint(x: 100, y: 20), end)
+        list.state.drop(at: end) { made in
+            #expect(made == LazyReorderMove(item: 5, group: 1, before: 2))
+            notes.b.insert(notes.a.removeFirst(), at: 0)
+        }
+        list.settle()
+        #expect(notes.a.map(\.id) == [1] && notes.b.map(\.id) == [5, 2])
+        let seen = fields(list.view).filter { !$0.isHiddenOrHasHiddenAncestor }
+        #expect(seen.count == 1 && seen.first === field && focused() === field)
     }
 
     // MARK: Asked again after a move
@@ -350,5 +374,57 @@ extension ShownBoardTests {
     private func parts(_ groups: [[Int]], isOneList: Bool) -> ShownBoard {
         let model = Model(groups.enumerated().map { Part(id: $0, items: $1.map { Item(id: $0) }) }), state = DragState<Int, Int>(), rule = ShownBoard.Rule()
         return ShownBoard(model, state, rule, AnyView(Parts(model: model, state: state, rule: rule, isOneList: isOneList)))
+    }
+}
+
+// With the other tests of the mouse, which take turns: two windows with a pressed button at once disturb each other.
+extension ShownListTests.AcrossWithTheMouseTests {
+    /// The example of the README, dragged with the mouse: the field of the item that went has the keyboard again, with
+    /// all of its text selected.
+    @Test func anAppGivesTheFocusBackInAnotherList() async throws {
+        let turn = try await FocusTurn.take()
+        defer { turn.done() }
+        let window = EventWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 500, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let view = NSHostingView(rootView: Readme.More.FocusAcross())
+        view.sizingOptions = []
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer { window.contentView = nil; window.orderOut(nil) }
+        #expect(window.screen == nil)
+        func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
+        /// Those that are seen, from the top, each with its place. SwiftUI may keep an old one, hidden.
+        func seen() -> [(field: NSTextField, place: CGRect)] {
+            fields(view).filter { !$0.isHiddenOrHasHiddenAncestor }.map { ($0, view.convert($0.bounds, from: $0)) }.sorted { $0.place.minY < $1.place.minY }
+        }
+        func focused() -> NSView? { (window.firstResponder as? NSTextView)?.delegate as? NSView }
+        func wait(_ what: Comment, until isTrue: () -> Bool) async throws {
+            try await sleepUntil(what, still: 5, seen: { seen().map(\.place) }, isSo: isTrue, turn: view.layoutSubtreeIfNeeded)
+        }
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) async throws {
+            window.sendEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: point.x, y: 400 - point.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            )))
+            try await wait("the list did not stand still after the event", until: { true })
+        }
+        // Items 1 and 2 in the left list, none in the right one.
+        try await wait("the two fields of the left list are not there", until: { seen().count == 2 && seen().allSatisfy { $0.place.midX < 250 } })
+        let old = try #require(seen().first)
+        #expect(window.makeFirstResponder(old.field))
+        try await wait("the field did not get the focus", until: { focused() === old.field })
+        // By the number left of the field, to the right list.
+        let grab = CGPoint(x: old.place.minX - 25, y: old.place.midY), end = CGPoint(x: 400, y: 100)
+        try await mouse(.leftMouseDown, grab)
+        try await mouse(.leftMouseDragged, CGPoint(x: (grab.x + end.x) / 2, y: (grab.y + end.y) / 2))
+        try await mouse(.leftMouseDragged, end)
+        try await mouse(.leftMouseDragged, end)
+        try await mouse(.leftMouseUp, end)
+        var new: NSTextField? { seen().first { $0.place.midX > 250 }?.field }
+        try await wait("the item did not come to the right list", until: { new != nil })
+        try await wait("the field of the item in the right list does not have the keyboard", until: { focused() === new })
+        #expect(new !== old.field)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        #expect(editor.string == "Title" && editor.selectedRange() == NSRange(location: 0, length: 5))
     }
 }

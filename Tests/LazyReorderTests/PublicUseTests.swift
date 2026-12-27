@@ -76,7 +76,7 @@ struct PublicUseTests {
         for view in [
             NSHostingView(rootView: PlainUse()), NSHostingView(rootView: FullUse()), NSHostingView(rootView: Readme.ItemList()), NSHostingView(rootView: Readme.StoreList()),
             NSHostingView(rootView: Readme.More.Groups()), NSHostingView(rootView: Readme.More.Columns()), NSHostingView(rootView: Readme.More.Locks()),
-            NSHostingView(rootView: Readme.More.OwnPicture()),
+            NSHostingView(rootView: Readme.More.OwnPicture()), NSHostingView(rootView: Readme.More.FocusAcross()),
             NSHostingView(rootView: Readme.More.PinnedHeadings()), NSHostingView(rootView: Readme.More.PinnedHeading()),
             NSHostingView(rootView: Readme.More.ClosedGroups()), NSHostingView(rootView: ChosenUse()),
         ] as [NSView] {
@@ -96,7 +96,7 @@ struct PublicUseTests {
         let manifest = lines(try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8))
         let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
         let examples = readme.components(separatedBy: "```swift\n").dropFirst().map { lines($0.components(separatedBy: "\n```")[0]) }
-        #expect(examples.count == 12)
+        #expect(examples.count == 13)
         for example in examples {
             // Two lines for the manifest of an app. The names in them are those of this package.
             if example.hasPrefix(".package(") || example.hasPrefix(".product(") {

@@ -191,6 +191,34 @@ extension Readme {
             }
         }
 
+        struct FocusAcross: View {
+            @State private var columns = parts
+            @FocusState private var focus: Item.ID?
+
+            var body: some View {
+                HStack {
+                    ForEach(columns) { column in
+                        ScrollView {
+                            LazyVStack {
+                                LazyReorderForEach(column.items, in: column.id) { item in
+                                    // A drag that starts on the field belongs to the field.
+                                    HStack {
+                                        Text("\(item.id)").frame(width: 40)
+                                        TextField("", text: .constant(item.title)).focused($focus, equals: item.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+                    let was = focus
+                    move.apply(to: &columns, items: \.items)
+                    Task { focus = was }
+                }
+            }
+        }
+
         struct Locks: View {
             @State private var items = parts[0].items
             var isReadOnly = false

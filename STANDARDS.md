@@ -37,8 +37,9 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
   opened by the drag close in that same first frame, with no slide.
 - The next drag can start at once, also while the pulse of the last drop still runs.
 - The app is told once for each drop, never while the item is held.
-- Scroll place, selection and keyboard focus stay as they are. One exception: when the item would land out of
-  sight, the list scrolls in that same frame, by the least that shows it.
+- Scroll place, selection and keyboard focus stay as they are. Two exceptions. When the item would land out of
+  sight, the list scrolls in that same frame, by the least that shows it. When the item goes to another list, a field in
+  its row loses the keyboard focus: SwiftUI builds a new row there, as it does without this library.
 - A pulse shows where the item was dropped: one band in the accent color around the item, at its new
   place, that grows outward from its border and fades away. It lies around the item: only its round
   corners touch the corners of the item. It is only drawn on top: no item moves for it, clicks and

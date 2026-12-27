@@ -311,6 +311,20 @@ pulse, one band in the accent color that goes once around the item:
 - There is nothing to write for the scrolling at the edges. The wheel and the trackpad scroll while an item is held, too.
 - The place beside a row that is cut off at an edge of the list can be out of sight. The list then scrolls on the drop, by
   the least that shows the item.
+- In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must
+  stay belongs in your data. Within one list, also from group to group, both stay.
+
+To give the focus back after a move to another list, set your own `@FocusState` in a `Task` in the move. Here `focus` is
+`@FocusState private var focus: Item.ID?`, and the field in the row has `.focused($focus, equals: item.id)`. All of the
+field's text is selected then, so the next key replaces it.
+
+```swift
+.lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+    let was = focus
+    move.apply(to: &columns, items: \.items)
+    Task { focus = was }
+}
+```
 
 ## What it does not do
 
@@ -353,8 +367,6 @@ What is not right yet:
   `DispatchQueue.main.async { proxy.scrollTo(move.item) }` or `Task { proxy.scrollTo(move.item) }`. The library turns
   animations off until the drop is drawn, so for an animated scroll wait a moment first:
   `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.item) } }`.
-- In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must
-  stay belongs in your data. Within one list, also from group to group, both stay.
 - When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the
   rest of that press can drag the row. From further away nothing is dragged.
 - A row with a long press whose `maximumDistance` is above 12 points can't be dragged slowly. SwiftUI's own default is fine.
