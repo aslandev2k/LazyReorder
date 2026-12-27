@@ -8,6 +8,7 @@ extension View {
     ///
     /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
     /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
+    /// `disabled`, too, goes after this: directly on the `ScrollView` it does not stop a drag.
     ///
     /// No list, group or row may be turned or mirrored inside this view, with `rotationEffect` or a negative
     /// `scaleEffect`. What is inside a row may be, a handle too.
@@ -17,8 +18,9 @@ extension View {
     ///     item that is held is let go, with no move.
     ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
-    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
-    ///     that update, so that the item is in its place at once.
+    ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once. To refuse the move, leave your data as it
+    ///     is: then there is no pulse.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
     public func lazyReorderContainer<Item: Identifiable>(
@@ -35,12 +37,15 @@ extension View {
     ///     item that is held is let go, with no move.
     ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
-    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
-    ///     that update, so that the item is in its place at once.
+    ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once. To refuse the move, leave your data as it
+    ///     is: then there is no pulse.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
     ///   - picture: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
-    ///     same part of it as the row was, and says nothing about where the item lands.
+    ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
+    ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
+    ///     does not reach it: set it here, or around this view.
     public func lazyReorderContainer<Item: Identifiable, Picture: View>(
         for item: Item.Type, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
@@ -61,6 +66,7 @@ extension View {
     ///
     /// To keep the list from scrolling at its edges while an item is held, put `scrollDisabled` after this: directly
     /// on the `ScrollView`, before this, it is not seen, and the list still scrolls.
+    /// `disabled`, too, goes after this: directly on the `ScrollView` it does not stop a drag.
     ///
     /// No list, group or row may be turned or mirrored inside this view, with `rotationEffect` or a negative
     /// `scaleEffect`. What is inside a row may be, a handle too.
@@ -89,8 +95,9 @@ extension View {
     ///     item that is held is let go, with no move.
     ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
-    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
-    ///     that update, so that the item is in its place at once.
+    ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once. To refuse the move, leave your data as it
+    ///     is: then there is no pulse.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
@@ -109,12 +116,15 @@ extension View {
     ///     item that is held is let go, with no move.
     ///   - pulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
-    ///     later: until then the item is shown in its old place. Nothing in the list is animated in
-    ///     that update, so that the item is in its place at once.
+    ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is animated in
+    ///     that update, so that the item is in its place at once. To refuse the move, leave your data as it
+    ///     is: then there is no pulse.
     ///     When you delete an item while it is held, the drop may come before the view is updated. Then the
     ///     id is not in your data any more, and `apply` changes nothing.
     ///   - picture: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
-    ///     same part of it as the row was, and says nothing about where the item lands.
+    ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
+    ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
+    ///     does not reach it: set it here, or around this view.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>(
         for item: Item.Type, in groups: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, pulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
@@ -212,16 +222,18 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
 private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>: View where Item.ID: Sendable {
     let state: DragState<Item.ID, GroupID>
     let picture: ((Item) -> Picture)?
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         // Overlays: whatever their size, they never change where the others stand.
         Stage { state.stage = $0 }
             // Under the picture: it is the background of a group.
             .background(alignment: .topLeading) { DropArea(state: state) }
-            .overlay(alignment: .topLeading) { if let picture { HeldItem(state: state, picture: picture) } }
+            .overlay(alignment: .topLeading) { if let picture { HeldItem(state: state, direction: direction, picture: picture) } }
             // Above the picture, which never hides it.
             .overlay(alignment: .topLeading) { DropLine(state: state) }
-        // Places are counted from the left, also where text runs from right to left.
+        // Places are counted from the left, also where text runs from right to left. What the app draws itself runs as
+        // the app does.
         .environment(\.layoutDirection, .leftToRight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -231,6 +243,8 @@ private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Pi
 /// The picture an app draws itself.
 private struct HeldItem<Item: Identifiable, GroupID: Hashable & Sendable, Picture: View>: View where Item.ID: Sendable {
     let state: DragState<Item.ID, GroupID>
+    /// The app's own.
+    let direction: LayoutDirection
     let picture: (Item) -> Picture
 
     var body: some View {
@@ -240,7 +254,7 @@ private struct HeldItem<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
                 .frame(width: size.width, height: size.height)
                 .overlay(alignment: .topLeading) {
                     // Of any size: held at the same part of it as the row was.
-                    picture(item).visualEffect { content, own in
+                    picture(item).environment(\.layoutDirection, direction).visualEffect { content, own in
                         content.offset(
                             x: grip.x - own.size.width * grip.x / max(size.width, 1),
                             y: grip.y - own.size.height * grip.y / max(size.height, 1)

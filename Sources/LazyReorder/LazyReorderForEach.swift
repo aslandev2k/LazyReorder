@@ -111,7 +111,8 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
 }
 
 extension LazyReorderForEach where GroupID == LazyReorderSingleGroup {
-    /// The rows of a list without groups.
+    /// The rows of a list without groups: the only `LazyReorderForEach` in its container. For two of them, such as pinned
+    /// items and others, give each a group.
     /// - Parameters:
     ///   - data: the items, in their order.
     ///   - canDrag: whether an item can be dragged. One that can't is locked: its clicks and its menu

@@ -166,6 +166,8 @@ struct HeldPicture {
     @ObservationIgnored private(set) var isToldOfUnknown = false
     /// Whether the app was told of a row that came into a group with rows of another type.
     @ObservationIgnored private(set) var isToldOfOtherRow = false
+    /// Whether the app was told of two `LazyReorderForEach` with one group.
+    @ObservationIgnored private(set) var isToldOfShared = false
     #endif
 
     // MARK: Rows and groups
@@ -225,6 +227,44 @@ struct HeldPicture {
         guard !isToldOfOtherRow else { return }
         isToldOfOtherRow = true
         print("LazyReorder: the row of \(id) shows what it was in its old group, because the rows of its new group are views of another type. Use one type of view in all groups of a list.")
+    }
+    #endif
+
+    #if DEBUG
+    /// How long two views of rows with one group are there before the app is told: while it changes from one list to another
+    /// with an animation, both are for a moment.
+    static var sharedTime: Duration { .seconds(1) }
+
+    /// Two `LazyReorderForEach` with one group: only what the last one tells is known, so the rows of the other can't be
+    /// dragged, nothing can be dropped beside them, and what is dropped on its empty space goes to the last one. Looked
+    /// at when that is tried.
+    /// - Parameter isShared: whether there are two now. Asked once more after a while.
+    private func tellIfShared(_ isShared: @escaping (DragState) -> Bool) {
+        guard !isToldOfShared, isShared(self) else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.sharedTime)
+            guard let self, !isToldOfShared, isShared(self) else { return }
+            isToldOfShared = true
+            print("LazyReorder: two LazyReorderForEach in one container have the same group, or both have none, so only the rows of one of them can be dragged. Give each a group of its own, and all of them to lazyReorderContainer(for:in:).")
+        }
+    }
+
+    /// - Parameter id: of a row that was pressed or dropped beside.
+    private func tellIfShared(row id: ItemID) {
+        guard let link = links[id] else { return }
+        tellIfShared { state in
+            guard state.links[id] === link, let group = link.group, let own = link.items, let known = state.groups[group], own !== known else { return false }
+            return own.items?.index(of: id, near: own.found) != nil && known.items?.index(of: id, near: known.found) == nil
+        }
+    }
+
+    /// - Parameter group: one whose empty space was dropped on.
+    private func tellIfShared(space group: GroupID) {
+        guard let space = spaces[group] else { return }
+        tellIfShared { state in
+            guard state.spaces[group] === space, let own = space.group, let known = state.groups[group], own !== known else { return false }
+            return own.items?.count == 0 && (known.items?.count ?? 0) > 0
+        }
     }
     #endif
 
@@ -609,6 +649,9 @@ struct HeldPicture {
             stage?.edges.stop()
             return isIgnored = true
         }
+        #if DEBUG
+        tellIfShared(row: id)
+        #endif
         let seen = allSeen(of: row, pressedAt: start)
         if takesPicture, let stage {
             let area = stage.onPixels(seen)
@@ -691,9 +734,13 @@ struct HeldPicture {
         pointer = point
         findList()
         let target = target
+        #if DEBUG
+        if case .emptyGroup(let group, _) = target { tellIfShared(space: group) }
+        #endif
         let isThere = isHeldThere(), made = target.flatMap { told(held, at: $0) }
-        var landing: Landing?
+        var landing: Landing?, old: OldPlace?
         if let target, made != nil, isThere {
+            old = oldPlace()
             // Before the update of the drop: it reads the rows as they stand. Not before `isHeldThere` and `told`: they
             // look for the item and for the row at its place, see `isFromAbove`.
             landing = self.landing(of: held, at: target)
@@ -715,14 +762,42 @@ struct HeldPicture {
             if let landing { self?.show(landing) }
             self?.dropped = nil
             // Not before the list was scrolled: that moves the row.
-            if hasPulse { self?.pulseSoon(around: held, since: release, in: landing?.stand) }
+            if hasPulse { self?.pulseSoon(around: held, from: old, since: release, in: landing?.stand) }
         }
     }
 
+    /// Where the held item was in its group right before the release, with those beside it.
+    private struct OldPlace {
+        let group: GroupID
+        let index: Int
+        /// The item before it, the item, and the one after it.
+        let ids: [ItemID?]
+    }
+
+    /// Only right after `isHeldThere`, which leaves where the item is.
+    private func oldPlace() -> OldPlace? {
+        guard let heldGroup, let heldIndex else { return nil }
+        return ids(around: heldIndex, in: heldGroup).map { OldPlace(group: heldGroup, index: heldIndex, ids: $0) }
+    }
+
+    private func ids(around index: Int, in group: GroupID) -> [ItemID?]? {
+        guard let items = items(of: group), index < items.count else { return nil }
+        return (index - 1...index + 1).map { $0 >= 0 && $0 < items.count ? items.id($0) : nil }
+    }
+
+    /// Whether the app has left the item where it was. Nothing is looked for: the same three items are there, or not. So
+    /// when the app refuses a move and adds or deletes an item above it or beside it in the same update, it counts as moved.
+    private func isStill(_ item: ItemID, at old: OldPlace) -> Bool {
+        // A group out of view may still list an item that has left it, so its row has to be in that group too.
+        links[item]?.group == old.group && ids(around: old.index, in: old.group) == old.ids
+    }
+
     /// A frame later: the new order is not to wait for it. It is over in time all the same.
-    private func pulseSoon(around item: ItemID, since release: CFTimeInterval, in stand: EdgeScroller.Stand?) {
+    /// - Parameter old: where the item was. Still there it has no pulse: the app has refused the move.
+    private func pulseSoon(around item: ItemID, from old: OldPlace?, since release: CFTimeInterval, in stand: EdgeScroller.Stand?) {
         Task {
             try? await Task.sleep(for: .milliseconds(8))
+            if let old, isStill(item, at: old) { return }
             pulse(around: item, since: release, in: stand)
         }
     }
@@ -1079,7 +1154,12 @@ struct HeldPicture {
         // A row on screen is near the held item, unless the list was scrolled far.
         guard let link = groups[place.group], let group = link.items,
               let index = group.index(of: place.row, near: heldIndex ?? 0, or: links[place.row]?.row.map { guesses($0, isFirst: false) } ?? [])
-        else { return nil }
+        else {
+            #if DEBUG
+            tellIfShared(row: place.row)
+            #endif
+            return nil
+        }
         // The rows that follow their items next are beside these two.
         if let heldGroup, let heldIndex { groups[heldGroup]?.found = heldIndex }
         link.found = index

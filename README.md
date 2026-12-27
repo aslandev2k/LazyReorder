@@ -72,7 +72,7 @@ struct ItemList: View {
 ```
 
 `move` is called once for each drop that changes the order. Change your data right there, not later: until then the
-item is shown in its old place.
+item is shown in its old place, and the drop has no pulse. To refuse a move, leave your data as it is.
 
 When your data is not an array, move the item in your own store. `before` is the item it now stands before, or `nil`
 when it is the last one of its group:
@@ -107,6 +107,8 @@ ScrollView {
 
 - Give the container the ids of all groups in the order they are shown, empty ones too. A group that
   is not among them takes no item and gives none away.
+- Two `LazyReorderForEach` in one container, such as pinned items and others, are two groups: give each an id of its
+  own. With the same one, or none, only the rows of one of them can be dragged. A debug build says so when it is tried.
 - `empty:` is what a group shows while it has no items. An item can be dropped on it, and its
   background changes then, as wide as the view is. Left out, or with nothing inside, it is a clear
   space 32 points high.
@@ -176,6 +178,12 @@ pulse, one band in the accent color that goes once around the item:
 }
 ```
 
+- Your picture may have any size. It is offered the size of what is seen of the row, so `.frame(maxWidth: .infinity)` makes
+  it as wide.
+- What you set on the rows, such as a font, does not reach your picture. Set it in `picture:`, or around the container.
+- The line, and the background of an empty group while an item is over it, have the color of `.tint` on the container. The
+  pulse has the accent color that macOS gives your app, not your `.tint`.
+
 ## Good to know
 
 - Clicks, double clicks, buttons, text fields and context menus in a row work as before: a drag starts
@@ -190,10 +198,11 @@ pulse, one band in the accent color that goes once around the item:
 ## What it does not do
 
 Not in the first version: horizontal lists, grids, iOS, dragging several items at once, moving
-items with the keyboard.
+items with the keyboard or with VoiceOver.
 
 What a list has to keep to:
 
+- **A `LazyVStack` in a `ScrollView`, not a `List`.** In a `List` nothing can be dragged.
 - **One `ScrollView` for each list**, and lists that do not overlap, as a drawer over a list would.
 - **One type of view for the rows of all groups.** Put what differs from group to group inside the closure of the row,
   not around the `LazyReorderForEach`.
@@ -201,6 +210,7 @@ What a list has to keep to:
   Use `onTapGesture` for a row that is clicked.
 - **`scrollDisabled` after `lazyReorderContainer`.** Directly on the `ScrollView` it is not seen by the library, and the
   list still scrolls at its edges.
+- **`disabled` after `lazyReorderContainer`**, or `isEnabled: false`. Directly on the `ScrollView` it does not stop a drag.
 - **No list, group or row that is turned or mirrored inside the container**, with `rotationEffect` or a negative
   `scaleEffect`. What is inside a row may be, a handle too.
 - **No padding around the stack of a list that may be empty.** With padding only the space of the empty group takes an
@@ -210,6 +220,8 @@ What is not right yet:
 
 - Headings that stay in view (`pinnedViews: .sectionHeaders`) are not supported: a press or a drop on one means the row
   under it.
+- With the container around a whole `NavigationSplitView` that has a toolbar, a list may not scroll at its edges. Put the
+  container on the `ScrollView` inside it.
 - With `contentMargins`, in a list wider than about 1,000 points, a small button that floats over the margin can be in the
   picture of an item taken there.
 - Between rows of very different heights SwiftUI can lose its place in a long list when an item leaves from above the
@@ -231,6 +243,8 @@ What is not right yet:
 - A row with a long press whose `maximumDistance` is above 12 points can't be dragged slowly. SwiftUI's own default is fine.
 - When your app moves its window while an item is held and the mouse stands still, the line can be off until the mouse
   moves again. When it resizes the window, or moves the lists inside it, the line is right at once.
+- On a Mac with nothing else to do, the system may run your app on its slow cores. There one frame can come late right
+  after a drop. The item is in its new place all the same.
 
 ## Try the demo
 
