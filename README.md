@@ -362,6 +362,10 @@ What is not right yet:
   - when your move adds or removes other items too,
   - when the list now stands at its very start or end,
   - when only the headings are very tall (1,000 points, say) and all rows have one height.
+
+  SwiftUI does not lose its place each time, so one drop can end in two ways. Where the place was lost and then found,
+  the rows after the line stay where they were. Where SwiftUI keeps those before it still instead, the item lands at the
+  line, and the list moves by the least that shows it.
 - When rows in any list of the container had different heights since it was shown, a far scroll that your app makes
   directly in the move, or directly in `onChange` of your data, can be taken back. Queue it in the move instead, with
   `DispatchQueue.main.async { proxy.scrollTo(move.item) }` or `Task { proxy.scrollTo(move.item) }`. The library turns

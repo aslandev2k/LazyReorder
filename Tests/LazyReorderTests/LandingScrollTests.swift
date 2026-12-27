@@ -543,7 +543,7 @@ extension ShownListTests {
     }
 }
 
-private extension ShownList {
+extension ShownList {
     func isRow(_ id: Int, at top: CGFloat) -> Bool { state.links[id]?.row.map { abs($0.frame.minY - top) <= 0.5 } ?? false }
 
     /// Scrolls until a row starts at `top`, in a list as `Model.long` makes it, with headings of 36. SwiftUI guesses the

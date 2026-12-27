@@ -294,13 +294,17 @@ extension ShownListTests {
         }
 
         /// What is wrong with the list after a drop, if the list is to stand. `nil`: nothing.
-        private func wrong(_ list: ShownList, _ item: Int, before: [Int: CGRect], height: CGFloat) throws -> String? {
+        /// - Parameters:
+        ///   - edges: from where to where the list is seen: a bar of the app takes from that.
+        ///   - mayGoFurther: whether the item may be at one of them, the rows gone further to show all of it. The bar test
+        ///     says no for a list that was lost and found: none of its drops has to go further from where it stood.
+        private func wrong(_ list: ShownList, _ item: Int, before: [Int: CGRect], height: CGFloat, edges: ClosedRange<CGFloat> = 0...400, mayGoFurther: Bool = true) throws -> String? {
             let after = rows(list), row = after[item]
-            if row.map({ min($0.maxY, 400) - max($0.minY, 0) < min($0.height, 8) - 0.01 }) ?? true { return "the item is not seen: \(row as Any)" }
+            if row.map({ min($0.maxY, edges.upperBound) - max($0.minY, edges.lowerBound) < min($0.height, 8) - 0.01 }) ?? true { return "the item is not seen: \(row as Any)" }
             let shifts = before.compactMap { id, old in after[id].map { $0.minY - old.minY } }
             let others = shifts.filter { shift in ![0, -height, height].contains { abs(shift - $0) <= 1 } }
             // Unless the list had to go further to show all of the item.
-            let isAtEdge = row.map { abs($0.minY) <= 1 || abs($0.maxY - 400) <= 1 } ?? false
+            let isAtEdge = mayGoFurther && row.map { abs($0.minY - edges.lowerBound) <= 1 || abs($0.maxY - edges.upperBound) <= 1 } ?? false
             if shifts.isEmpty || (!others.isEmpty && !isAtEdge) { return "item \(row as Any), others by \(Set(others)) of \(shifts.count)" }
             // The row of the place, the one above the line or the one below it, stands where it stood.
             let order = list.model.parts.flatMap { $0.items.map(\.id) }, index = try #require(order.firstIndex(of: item))
@@ -316,7 +320,9 @@ extension ShownListTests {
         }
 
         /// The app shows a bar in its move, which leaves less of the view to see the list in. The rows say so from then on,
-        /// and the list is searched by them as before.
+        /// and the list is searched by them as before. SwiftUI does not lose its place each time: where it keeps the row of
+        /// the place still, nothing is searched, and an item behind the bar is shown by the least scroll, so it ends at the
+        /// bar. Seed 14 at 3 ends there now and then, see the test below.
         @Test(arguments: [VerticalEdge.top, .bottom]) func aBarTheAppShowsInItsMoveDoesNotHideTheRows(edge: VerticalEdge) throws {
             var searched = 0, wrong: [String] = []
             for (seed, y) in [(14, 3), (14, 200), (62, 3), (110, 3), (154, 3)] as [(UInt64, CGFloat)] {
@@ -334,9 +340,46 @@ extension ShownListTests {
                 list.turn()
                 if list.state.stepsBack > 0 { searched += 1 }
                 if list.state.givenUp > 0 { wrong.append("seed \(seed) at \(y): not found in \(list.state.stepsBack) steps") }
-                else if let why = try self.wrong(list, item, before: before, height: height) { wrong.append("seed \(seed) at \(y): \(why)") }
+                else if let why = try self.wrong(list, item, before: before, height: height, edges: edge == .top ? 60...400 : 0...340, mayGoFurther: list.state.stepsBack == 0) {
+                    wrong.append("seed \(seed) at \(y), \(list.state.stepsBack) steps: \(why)")
+                }
             }
             #expect(searched > 0 && wrong.isEmpty, "\(searched) searched, \(wrong)")
+        }
+
+        /// The drop of seed 14 at 3 as it goes when SwiftUI does not lose its place, here in rows it guesses well: an item
+        /// from above the view goes after a row of 1,226 that ends at 321.5. SwiftUI keeps that row still, so the item lands
+        /// at the line, cut off by the lower edge or behind the bar the app shows there, and the list moves by the least
+        /// that shows all of it: 78.5 or 18.5 from where it stands once it was lost and found.
+        @Test(arguments: [VerticalEdge?.none, .bottom]) func theDropOfSeed14At3IsShownByTheLeastWhenNotLost(bar: VerticalEdge?) throws {
+            let app = AppSide()
+            app.hasBar = true
+            let heights: [Int: CGFloat] = [238: 95, 245: 1_226, 246: 46, 247: 78]
+            let list = list(Shape(), height: { heights[$0] ?? 40 }, app: app)
+            defer { list.close() }
+            // Taken where it is seen, then the list goes on until its row is above the view.
+            list.bring(238, to: 100, spacing: 0)
+            let from = CGPoint(x: 40, y: 147), point = CGPoint(x: 40, y: 3)
+            list.drag(from, point)
+            #expect(list.state.held == 238)
+            list.bring(245, to: -904.5, spacing: 0)
+            list.drag(from, point)
+            list.model.onMove = { model, move in
+                move.apply(to: &model.parts, items: \.items)
+                app.barEdge = bar
+            }
+            let before = seen(rows(list), but: 238)
+            list.drop(point)
+            list.turn()
+            let edge: CGFloat = bar == nil ? 400 : 340, after = rows(list), row = try #require(after[238], "not built")
+            #expect(list.state.stepsBack == 0 && abs(row.maxY - edge) <= 0.5, "\(list.state.stepsBack) steps, the item at \(row)")
+            // The rows above the place gave way by what the item lacked, those below it by the rest of its height.
+            for (id, shift) in [(245, edge - 416.5), (246, edge - 321.5)] {
+                let moved = (after[id]?.minY ?? .infinity) - (before[id]?.minY ?? 0)
+                #expect(abs(moved - shift) <= 0.5, "row \(id) moved by \(moved), not \(shift)")
+            }
+            let why = try wrong(list, 238, before: before, height: 95, edges: 0...edge)
+            #expect(why == nil, "\(why ?? "")")
         }
 
         /// The seeds are some at which a list with no library jumps. The limit is wide here, so that a slow Mac does not
