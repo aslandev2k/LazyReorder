@@ -19,6 +19,8 @@ final class RunApp: NSObject, NSApplicationDelegate {
         var limit: Double {
             switch self {
             case .probe: 60
+            // Each drop of a run of closing waits for its group to open.
+            case .measure(let measure) where measure.isClosing: 60 + 12 * Double(measure.drops + MeasureRun.spareDrops)
             case .measure(let measure): 15 + 4 * Double(MeasureRun.series(of: measure.way).count * (measure.drops + MeasureRun.spareDrops))
             case .check(let name): name.limit
             // Up to 20 s of it to wait for a click.
@@ -65,7 +67,9 @@ final class RunApp: NSObject, NSApplicationDelegate {
             do {
                 switch work {
                 case .probe: try await SendProbe().run()
-                case .measure(let measure): code = DropSummary.exitCode(for: try await MeasureRun(measure).run())
+                case .measure(let measure):
+                    let run = MeasureRun(measure)
+                    code = DropSummary.exitCode(for: try await measure.isClosing ? run.runClosing() : run.run())
                 case .check(let name): if try await !CheckRun().run(name) { code = 1 }
                 case .firstPress(let heights): try await MeasureRun(.init(way: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
                 case .scroll(let drops):

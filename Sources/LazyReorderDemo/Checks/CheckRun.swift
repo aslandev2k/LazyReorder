@@ -9,7 +9,7 @@ final class CheckRun {
     private var failed = 0
     private var open: CheckList?
     /// For a test: beside every screen and without the keyboard.
-    private let isOffScreen: Bool
+    let isOffScreen: Bool
     /// For a test: there no display says when a frame is due, so the test does the work of one. The view is that of the list.
     private let frame: ((NSView) -> Void)?
     /// The app in front now if it is not this one, and all that were since the last check.
@@ -52,6 +52,12 @@ final class CheckRun {
                 try? await Task.sleep(for: .milliseconds(8))
             }
         }
+    }
+
+    /// For a check with a window of its own.
+    func closeList() {
+        open?.close()
+        open = nil
     }
 
     /// - Returns: whether all was right.

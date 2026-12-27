@@ -27,6 +27,8 @@ final class EdgeScroller: NSObject {
     private var growth: (any NSObjectProtocol)?
     /// Told after it, for the one who has to look for the place again.
     var sizeChanged: (() -> Void)?
+    /// Told when the list has stopped scrolling by itself.
+    var rested: (() -> Void)?
     /// Where the headings of all lists stand now: what lies under one is not seen after a drop.
     var headings: () -> [HeadingFrame] = { [] }
     /// The list the item was taken from. It is looked for once in each drag, with the first point.
@@ -54,6 +56,9 @@ final class EdgeScroller: NSObject {
     init(_ stage: NSView) { self.stage = stage }
 
     var isRunning: Bool { link != nil }
+
+    /// The list under the pointer.
+    var current: NSScrollView? { list }
 
     /// An item is taken here. The first point of a drag calls it too, if nobody did.
     func start(at start: CGPoint, areas: () -> [CGRect]) {
@@ -253,11 +258,13 @@ final class EdgeScroller: NSObject {
     }
 
     private func rest() {
+        let ran = link != nil
         link?.invalidate()
         link = nil
         lastFrame = nil
         idleSteps = 0
         rule = EdgeScroll()
+        if ran { rested?() }
     }
 
     @objc private func tick(_ link: CADisplayLink) {
@@ -342,8 +349,11 @@ final class EdgeScroller: NSObject {
     }
 
     /// The list under the pointer.
-    var stand: Stand? {
-        list.flatMap { list in visible(list).map { Stand(list: list, start: list.contentView.bounds.minY, visible: $0) } }
+    var stand: Stand? { list.flatMap(stand(of:)) }
+
+    /// `nil`: it is not in the window any more.
+    func stand(of list: NSScrollView) -> Stand? {
+        visible(list).map { Stand(list: list, start: list.contentView.bounds.minY, visible: $0) }
     }
 
     /// Scrolls the list of a drop by about so far, to a whole pixel and not past its start or end. No row need be built
@@ -385,10 +395,11 @@ final class EdgeScroller: NSObject {
     }
 
     /// Scrolls so that the item of a drop is seen, as ``LandingScroll`` says, and not past the start or end of the list.
+    /// - Parameter own: what is shown, when it is a heading: it does not lie over itself.
     /// - Returns: whether it scrolled.
-    @discardableResult func show(_ item: CGRect, place: CGFloat?, in stand: Stand) -> Bool {
+    @discardableResult func show(_ item: CGRect, place: CGFloat?, in stand: Stand, without own: CGRect? = nil) -> Bool {
         guard let whole = visible(stand.list), let all = seen(stand.list) else { return false }
-        let headings = headings()
+        let headings = headings().filter { $0.frame != own }
         let visible = HeadingCover.cut(whole, of: whole, under: headings), seen = HeadingCover.cut(all, of: whole, under: headings)
         let way = LandingScroll.way(item: item, visible: visible, seen: seen, place: place), clip = stand.list.contentView
         // Nearly every drop: the list is not even asked where it ends.

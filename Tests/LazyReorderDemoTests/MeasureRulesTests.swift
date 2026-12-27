@@ -271,7 +271,7 @@ struct DropRecordTests {
     ///   - heldFor: how long the screen goes on showing the item as held, in its old place and at the pointer.
     private func record(wanted: Int? = 2, landed: Int = 2, calls: Int = 1, work: Double = 0.003, still: Double = 0.1,
                         old: Bool = true, top: Int = 80, order: [Int] = [1, 2, 5], hole: Bool = false, flaw: String? = nil,
-                        pulse: Bool = false, over: Double? = 0.62, heldFor: Double? = nil, flashesOld: Bool = false) -> DropRecord {
+                        pulse: Bool = false, over: Double? = 0.62, heldFor: Double? = nil, flashesOld: Bool = false, isCancel: Bool = false) -> DropRecord {
         let period = 1.0 / 120, times = (-3...80).map { 10 + Double($0) * period }
         let held = heldFor.map { end in times.filter { $0 < 10 + end }.map { frame($0, [200...239, 97...136], 1) } }
         let call = MoveCall(item: 5, group: 0, before: 7, changed: true, at: 10.01, work: 0.0005)
@@ -283,8 +283,17 @@ struct DropRecordTests {
             old: old ? [PixelRange(top: 200, bottom: 239)] : [], place: PixelRange(top: 80, bottom: 119),
             turns: [Turn(start: 8, end: 8.5, work: 1), Turn(start: 9.2, end: 9.206, work: 0.002), Turn(start: 10.01, end: 10.021, work: work), Turn(start: 10.7, end: 10.8, work: 1)],
             ticks: times.map { Tick(frame: $0, served: $0 + 0.0001) }, calls: Array(repeating: call, count: calls), builtRows: 17, keptRows: 90,
-            evaluations: [9.5, 10.01, 10.02], hasPulse: pulse, order: order, expectedOrder: [1, 2, 5], flaw: flaw
+            evaluations: [9.5, 10.01, 10.02], hasPulse: pulse, order: order, expectedOrder: [1, 2, 5], flaw: flaw, isCancel: isCancel
         ))
+    }
+
+    @Test func aCancelIsRightWithoutAMoveAndItsFramesCount() {
+        let cancel = record(calls: 0, isCancel: true)
+        #expect(cancel.outcome == .landed && cancel.values[.moveAt] == nil)
+        #expect(cancel.line.hasPrefix("cancel 1 to 2: landed | move: none"), "\(cancel.line)")
+        #expect(record(calls: 1, isCancel: true).outcome == .movedTimes(1))
+        let summary = DropSummary([cancel], conditions: RunConditions(way: "library", items: 10_000, heights: "same", mouse: "queue", isRelease: true, framesPerSecond: 120))
+        #expect(summary.onTarget == 1 && summary.rows.contains { $0.metric == .dropWork && $0.drops == 1 })
     }
 
     @Test func makesTheNumbersOfOneDrop() throws {
@@ -667,6 +676,7 @@ struct OptionsTests {
         #expect(try Options.parse(["--probe"]) == .probe)
         #expect(try Options.parse(["--measure", "system"]) == .measure(.init()))
         #expect(try Options.parse(["--measure", "library"]) == .measure(.init(way: .library, mouse: .queue)))
+        #expect(try Options.parse(["--measure", "closing", "--drops", "3"]) == .measure(.init(way: .library, drops: 3, mouse: .queue, isClosing: true)))
         #expect(try Options.parse(["--measure", "library", "--mouse", "pointer"]) == .measure(.init(way: .library, mouse: .pointer)))
         #expect(try Options.parse(["--measure", "library", "--whole-screen"]) == .measure(.init(way: .library, mouse: .queue, wholeScreen: true)))
         #expect(try Options.parse(["--scroll"]) == .scroll(drops: 20) && Options.parse(["--scroll", "--drops", "3"]) == .scroll(drops: 3))

@@ -29,7 +29,7 @@ nonisolated enum CheckName: String, CaseIterable, Sendable {
     var limit: Double {
         switch self {
         case .edges: 90
-        case .groups: 60
+        case .groups: 90
         case .lists: 60
         case .controls: 60
         case .cancel: 60
@@ -50,6 +50,8 @@ nonisolated enum Options: Equatable, Sendable {
         var file: String?
         /// Also records the whole screen, to tell where a late change of the picture comes from.
         var wholeScreen = false
+        /// `--measure closing`: drops and cancels that close a group of 500 above the item, which the held item had opened.
+        var isClosing = false
     }
 
     case window
@@ -69,6 +71,9 @@ nonisolated enum Options: Equatable, Sendable {
         LazyReorderDemo --probe         finds out whether mouse events sent to the app alone drive a drag
         LazyReorderDemo --measure WAY   drags by itself and prints how smooth it was; WAY: system, library
                                         ends with code 2 when a limit is missed or not proven, 1 when it could not run
+        LazyReorderDemo --measure closing
+                                        as above with the library, for drops and cancels that close a group of 500 above the
+                                        item, which the held item had opened
             --drops N                   how many drops, 20 if not given; for library as many
                                         again with the pulse turned off
             --mouse pointer|queue|process
@@ -100,7 +105,12 @@ nonisolated enum Options: Equatable, Sendable {
             return .probe
         case "--measure":
             var measure = Measure()
-            measure.way = try value(first, &rest, DragWay.init)
+            if rest.first == "closing" {
+                rest.removeFirst()
+                (measure.way, measure.isClosing) = (.library, true)
+            } else {
+                measure.way = try value(first, &rest, DragWay.init)
+            }
             guard measure.way != .none else { throw Wrong(message: "--measure needs a way to drag") }
             if measure.way == .library { measure.mouse = .queue }
             while let name = rest.popFirst() {

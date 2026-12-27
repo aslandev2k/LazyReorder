@@ -22,6 +22,8 @@ final class Recorder {
     private var pressed = 0.0
     private var release = 0.0
     private var old: [PixelRange] = []
+    /// Where the item belongs after a drop, for a run whose list does not stand at its start. Not given: by the heights.
+    var expected: PixelRange?
 
     /// - Parameters:
     ///   - hasBeat: whether a `Beat` is in the picture.
@@ -81,6 +83,9 @@ final class Recorder {
         pressed = time
     }
 
+    /// The work while the item is held counts from here on: what was done until now is not the drag's.
+    func countHeld(from time: Double = CACurrentMediaTime()) { pressed = time }
+
     /// - Parameter time: when the button went up. Not when it was noticed: the drop's own work may lie in between.
     func letGo(at time: Double = CACurrentMediaTime()) { release = time }
 
@@ -120,6 +125,7 @@ final class Recorder {
     /// A run drags in the first group, with the list at its start. There the place follows from the heights.
     private func place(isRun: Bool) -> PixelRange? {
         if !model.calls.contains(where: \.changed) { return old.first }
+        if let expected { return expected }
         let lists = model.lists
         guard isRun, let item = model.calls.first?.item, let place = lists.place(of: item),
               place.list == \DemoLists.long, place.group == 0, place.index < 60
@@ -161,8 +167,10 @@ final class Recorder {
     }
 
     /// Call it after `finish`.
-    /// - Parameter flaw: why the drop is to be left out of the summary.
-    func record(number: Int, aim: Aim? = nil, flaw: String? = nil) -> DropRecord {
+    /// - Parameters:
+    ///   - flaw: why the drop is to be left out of the summary.
+    ///   - isCancel: the drag was meant to end with no move.
+    func record(number: Int, aim: Aim? = nil, flaw: String? = nil, isCancel: Bool = false) -> DropRecord {
         let item = model.calls.first?.item ?? model.markedItem
         let lists = model.lists
         let place = item.flatMap { lists.place(of: $0) }
@@ -173,7 +181,7 @@ final class Recorder {
             old: item == model.markedItem ? old : [], place: self.place(isRun: aim != nil),
             turns: watch.turns, ticks: watch.ticks, calls: model.calls,
             builtRows: model.built.inList.highest, keptRows: model.built.kept.highest, evaluations: model.built.evaluations, hasPulse: hasPulse,
-            order: rows.prefix(Self.orderLength).map(\.id), expectedOrder: aim?.order, flaw: flaw
+            order: rows.prefix(Self.orderLength).map(\.id), expectedOrder: aim?.order, flaw: flaw, isCancel: isCancel
         ))
     }
 }

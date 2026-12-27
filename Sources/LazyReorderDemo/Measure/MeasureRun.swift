@@ -1,4 +1,6 @@
 import AppKit
+import LazyReorder
+import SwiftUI
 
 /// Drags one item of the long list again and again, and prints how smooth it was.
 final class MeasureRun {
@@ -6,18 +8,18 @@ final class MeasureRun {
     private var heldPictures: [Bool] = []
     let options: Options.Measure
     /// Kept here: nothing else is sure to hold it until the run is over.
-    private var window: NSWindow?
+    var window: NSWindow?
     /// Drops that may be done again.
     nonisolated static let spareDrops = 5
-    private let item = 5
-    private let size = CGSize(width: 760, height: 640)
+    let item = 5
+    let size = CGSize(width: 760, height: 640)
     /// Closer to an edge a list may scroll by itself.
     private let edge: CGFloat = 70
     /// Points between where the item is let go and its place there: enough to see it go to its place,
     /// and far from the edges of the gap.
     private let offset: CGFloat = 6
     /// Where a drag is pressed, from the left.
-    private var pressX: CGFloat { isLibrary ? 40 : size.width / 4 }
+    var pressX: CGFloat { isLibrary ? 40 : size.width / 4 }
 
     private var isLibrary: Bool { options.way == .library }
 
@@ -28,7 +30,7 @@ final class MeasureRun {
     init(_ options: Options.Measure) { self.options = options }
 
     /// All that is there before the first press.
-    private struct Stage {
+    struct Stage {
         let model: DemoModel
         let recorder: Recorder
         let hand: MouseHand
@@ -44,12 +46,13 @@ final class MeasureRun {
     }
 
     /// Opens the window and waits until its picture stands still.
-    private func begin() async throws -> Stage {
-        let model = DemoModel(lists: .sample(heights: options.heights), way: options.way, markedItem: item)
+    /// - Parameter given: the lists and their look, in place of the usual long and short one.
+    func begin(_ given: DemoModel? = nil, openAfter: Duration = .seconds(1)) async throws -> Stage {
+        let model = given ?? DemoModel(lists: .sample(heights: options.heights), way: options.way, markedItem: item)
         model.showsScrollers = false
         let isPointerMoved = options.mouse == .pointer
         let (window, view) = try RunApp.window(
-            DemoListsView(model: model).overlay(alignment: .topTrailing) { Beat() }, size: size,
+            DemoListsView(model: model).lazyReorderHeadings(openAfter: openAfter).overlay(alignment: .topTrailing) { Beat() }, size: size,
             holding: isPointerMoved ? nil : NSEvent.mouseLocation, at: CGPoint(x: size.width / 4, y: size.height / 2)
         )
         self.window = window

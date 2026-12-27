@@ -48,6 +48,29 @@ private struct FullUse: View {
     }
 }
 
+/// What an app that places the item of a heading itself, and sets the times, can write.
+private struct ChosenUse: View {
+    @State private var groups = [Part(id: 1, items: [Item(id: 1)]), Part(id: 2, items: [])]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack {
+                ForEach(groups) { group in
+                    LazyReorderHeading(of: group.id) { (heading: LazyReorderHeadingState) in
+                        Text(heading.isTargeted ? "Drop" : "Group \(group.id)")
+                    }
+                    LazyReorderForEach(group.items, in: group.id, isOpen: false) { item in Text("Item \(item.id)") }
+                }
+            }
+        }
+        .lazyReorderHeadings(openAfter: nil, close: .after(.seconds(1)), takesDrop: false)
+        .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+            if !move.isOnHeading { move.apply(to: &groups, items: \.items) }
+        }
+        .lazyReorderHeadings(close: LazyReorderClosing.onLeave)
+    }
+}
+
 struct PublicUseTests {
     @Test func theExamplesOfTheReadmeShow() {
         for view in [
@@ -55,6 +78,7 @@ struct PublicUseTests {
             NSHostingView(rootView: Readme.More.Groups()), NSHostingView(rootView: Readme.More.Columns()), NSHostingView(rootView: Readme.More.Locks()),
             NSHostingView(rootView: Readme.More.OwnPicture()),
             NSHostingView(rootView: Readme.More.PinnedHeadings()), NSHostingView(rootView: Readme.More.PinnedHeading()),
+            NSHostingView(rootView: Readme.More.ClosedGroups()), NSHostingView(rootView: ChosenUse()),
         ] as [NSView] {
             view.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
             view.layoutSubtreeIfNeeded()
@@ -72,7 +96,7 @@ struct PublicUseTests {
         let manifest = lines(try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8))
         let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
         let examples = readme.components(separatedBy: "```swift\n").dropFirst().map { lines($0.components(separatedBy: "\n```")[0]) }
-        #expect(examples.count == 11)
+        #expect(examples.count == 12)
         for example in examples {
             // Two lines for the manifest of an app. The names in them are those of this package.
             if example.hasPrefix(".package(") || example.hasPrefix(".product(") {

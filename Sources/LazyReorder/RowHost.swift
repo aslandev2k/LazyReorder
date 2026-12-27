@@ -45,6 +45,8 @@ final class GroupLink<ItemID: Hashable> {
     var items: GroupItems<ItemID>?
     /// Which group it was last. In sections by their place it may be another one after each update.
     var group: AnyHashable?
+    /// Whether the app has the group open. `nil`: it did not opt in.
+    var isOpen: Bool?
     /// Gives a row that came from another group its content: a `RowContent`, the item, and its place in this group.
     /// - Returns: `false` when the rows of this group are of another type.
     var show: ((AnyObject, ItemID, Int) -> Bool)?

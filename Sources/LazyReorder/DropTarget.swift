@@ -42,16 +42,19 @@ nonisolated struct SpaceFrame<GroupID: Hashable & Sendable>: Equatable, Sendable
     }
 }
 
-/// What the pointer means: a place beside a row, or a group that has no rows.
+/// What the pointer means: a place beside a row, a group that has no rows, or the heading of a group.
 nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Equatable, Sendable {
     case beside(DropPlace<ItemID, GroupID>)
     /// - Parameter area: what is painted, for there is nothing a line could be beside. Never empty.
     case emptyGroup(GroupID, area: CGRect)
+    /// A group that shows no rows takes an item by its heading.
+    /// - Parameter area: what is seen of the heading.
+    case heading(GroupID, area: CGRect)
 
     var group: GroupID {
         switch self {
         case .beside(let place): place.group
-        case .emptyGroup(let group, _): group
+        case .emptyGroup(let group, _), .heading(let group, _): group
         }
     }
 
@@ -60,7 +63,10 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
     }
 
     var area: CGRect? {
-        if case .emptyGroup(_, let area) = self { area } else { nil }
+        switch self {
+        case .beside: nil
+        case .emptyGroup(_, let area), .heading(_, let area): area
+        }
     }
 
     /// The nearest row or empty group counts, also over a heading: so its upper half means the group
@@ -69,18 +75,22 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
     /// Each list has its own part of the container, so only the one under the pointer counts. One that holds
     /// nothing but an empty group is painted as far as it is seen, with its margins.
     ///
-    /// Over a heading that lies over rows the pointer means what is seen right below it, see ``HeadingCover``.
+    /// Over a heading that lies over rows the pointer means what is seen right below it, see ``HeadingCover``. Not so
+    /// over one that takes items: all of it means its group. Such a heading also counts as a row does, where it is the
+    /// nearest.
     ///
     /// Only looks at what it is given, that on screen: no work here grows with the list.
     /// - Parameters:
     ///   - list: where the list under the pointer is seen with its margins, if that is known.
     ///   - headings: those of all lists.
+    ///   - taking: those of them that take items, each with its group.
     /// - Returns: `nil` when the pointer is not over the part of a list that can be seen.
     static func find(
         at pointer: CGPoint, in container: CGRect?, list whole: CGRect? = nil, rows: some Collection<RowFrame<ItemID, GroupID>>, spaces: some Collection<SpaceFrame<GroupID>>,
-        headings: [HeadingFrame] = []
+        headings: [HeadingFrame] = [], taking: [(group: GroupID, heading: HeadingFrame)] = []
     ) -> Self? {
         guard container?.contains(pointer) ?? true else { return nil }
+        if let on = taking.first(where: { $0.heading.seen.contains(pointer) }) { return .heading(on.group, area: on.heading.seen) }
         // What no heading lies over, of the list under the pointer: the smallest that holds it, where a list is in another.
         let under = headings.compactMap(\.visible).filter { $0.contains(pointer) }.min { $0.width * $0.height < $1.width * $1.height }
         let open = under.map { HeadingCover.cut($0, of: $0, under: headings) }
@@ -99,6 +109,11 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
         if let space, let visible = space.visible, list.isEmpty, empty.count == 1, space.isWholeList {
             let area = whole ?? visible
             return .emptyGroup(space.group, area: container.map(area.intersection) ?? area)
+        }
+        let near = taking.filter { $0.heading.visible?.contains(pointer) ?? true && $0.heading.seen.height >= min($0.heading.frame.height, 8) }
+        if let near = near.min(by: { isNearer($0.heading.frame, $1.heading.frame) }),
+           row.map({ isNearer(near.heading.frame, $0.frame) }) ?? true, space.map({ isNearer(near.heading.frame, $0.frame) }) ?? true {
+            return .heading(near.group, area: near.heading.seen)
         }
         // At the same place the row counts: the space of a group that just got an item may still be known.
         if let space, row.map({ isNearer(space.frame, $0.frame) }) ?? true { return .emptyGroup(space.group, area: seen(space)) }

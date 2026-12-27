@@ -5,6 +5,9 @@ nonisolated struct HeadingFrame: Equatable, Sendable {
     let frame: CGRect
     /// The part of the container in which its list can be seen. `nil`: the list does not scroll.
     let visible: CGRect?
+
+    /// The part of the heading that can be seen.
+    var seen: CGRect { visible.map(frame.intersection) ?? frame }
 }
 
 /// What the headings of a list lie over. Nothing says that one stays in view, so it is told by where it stands: one that

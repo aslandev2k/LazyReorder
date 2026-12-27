@@ -13,8 +13,10 @@ own instead, so that it decides how an item lands.
 
 - Stays lazy: only items in or near the visible area are built, in a list of 10,000 too.
 - Drops with no wait: the first frame the app draws after the release has the item in its new place, and nothing slides.
-- Shows where the item would land with a line. No other item moves while one is held.
+- Shows where the item would land with a line. No other item moves while one is held, but as a group opens or closes
+  for the drag.
 - Moves items between groups of a list, and between lists of a window, empty ones too.
+- Takes an item into a closed or empty group by its heading, and opens a group the item is held on.
 - Takes items of any height, also when a height changes on screen or while an item is held.
 - Scrolls at the edges, to the very start and end of the list.
 - Cancels with Esc, with a drop outside, and when the window or the app loses the keyboard.
@@ -116,7 +118,8 @@ ScrollView {
   background changes then, as wide as the view is. Left out, or with nothing inside, it is a clear
   space 32 points high.
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
-  one below. A heading that lies over rows is another matter, see below.
+  one below. A heading that lies over rows is another matter, see below, and so is that of a group that is closed or
+  empty and [takes the item](#closed-and-empty-groups).
 - `move.group` is the group the item was dropped into.
 
 ## Headings
@@ -170,6 +173,63 @@ ScrollView {
 - The id of the group is of the same type as those you give to the container.
 - A heading that scrolls with the list can be wrapped too. A press on it starts no drag either, and in the middle of the
   view a drop on its halves means what is said under [Groups](#groups).
+
+## Closed and empty groups
+
+A group that can be closed, or that should not keep a space while it is empty, takes a held item by its heading. Give
+its `LazyReorderForEach` `isOpen:`, and wrap its heading in `LazyReorderHeading`:
+
+```swift
+ScrollView {
+    LazyVStack(alignment: .leading) {
+        ForEach($groups) { $group in
+            LazyReorderHeading(of: group.id) { heading in
+                Button {
+                    group.isOpen.toggle()
+                } label: {
+                    Label(group.title, systemImage: group.isOpen || heading.isOpenedByDrag ? "chevron.down" : "chevron.right")
+                        .bold(heading.isTargeted)
+                }
+                .buttonStyle(.plain)
+            }
+            LazyReorderForEach(group.items, in: group.id, isOpen: group.isOpen) { item in
+                Row(item: item)
+            }
+        }
+    }
+}
+.lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+    move.apply(to: &groups, items: \.items)
+    // Dropped on the heading: open that group, to show where the item went.
+    if move.isOnHeading, let index = groups.firstIndex(where: { $0.id == move.group }) {
+        groups[index].isOpen = true
+    }
+}
+.lazyReorderHeadings(openAfter: .seconds(1), close: .atEnd, takesDrop: true)
+```
+
+- Give all items of the group, also while it is closed. The library shows the rows while `isOpen` is true or the held
+  item has opened the group, and never writes to your data.
+- While a group shows no rows, all of its heading takes the item, and its background changes then. A group that is
+  empty has no space of its own. An open group with rows is as any other.
+- A drop on the heading puts the item into the group. `move.isOnHeading` says so, for an app that places it itself;
+  `move.apply` puts it at the end.
+- An item that is held on the heading for a second opens the group for the time of the drag, and can be dropped between
+  its rows, or in the space of an empty one. `heading.isOpenedByDrag` says so, for your arrow.
+- `heading.isTargeted` says that the item is over the heading of a closed or empty group. A drop there moves nothing
+  with `takesDrop: false`, or when the item is in that group already.
+- `lazyReorderHeadings(openAfter:close:takesDrop:)` goes around the headings and sets it, both on by default:
+  `openAfter: nil` opens no group, and `takesDrop: false` takes no drop. `close:` says when an opened group closes:
+  `.atEnd` at the end of the drag, `.onLeave` as soon as the pointer leaves it, `.after(_:)` so long after it left.
+  The last two can move rows under the pointer.
+- At the end of a drag every group is as your app says. To keep one open, set that in `move`: set later, a frame shows
+  it closed.
+- After the drop the list stays where it was, though a group above has closed. Near the start of a list there is nothing
+  to scroll back, and then what is below the closed group moves up. When the item is not shown, the pulse goes around
+  the heading of its group.
+- A group that refuses the item with `canDrop` does not change its background and does not open.
+- A closed group needs its heading wrapped: without one it takes nothing, and a debug build says so. A group without
+  `isOpen:` behaves as described above.
 
 ## Two lists and more
 
@@ -238,8 +298,8 @@ pulse, one band in the accent color that goes once around the item:
 - Your picture may have any size. It is offered the size of what is seen of the row, so `.frame(maxWidth: .infinity)` makes
   it as wide.
 - What you set on the rows, such as a font, does not reach your picture. Set it in `picture:`, or around the container.
-- The line, and the background of an empty group while an item is over it, have the color of `.tint` on the container. The
-  pulse has the accent color that macOS gives your app, not your `.tint`.
+- The line, and the background of an empty group or a heading while an item is over it, have the color of `.tint` on the
+  container. The pulse has the accent color that macOS gives your app, not your `.tint`.
 
 ## Good to know
 
@@ -284,6 +344,7 @@ What is not right yet:
   found in that time, the list shows another part of itself, as it does without this library, and that drop can take
   0.1 s or more. The library does not look for it:
   - after a drop into an empty group, or of the only item of its group,
+  - after a drop on a heading when no group closes,
   - when your move adds or removes other items too,
   - when the list now stands at its very start or end,
   - when only the headings are very tall (1,000 points, say) and all rows have one height.
@@ -301,6 +362,10 @@ What is not right yet:
   moves again. When it resizes the window, or moves the lists inside it, the line is right at once.
 - On a Mac with nothing else to do, the system may run your app on its slow cores. There one frame can come late right
   after a drop. The item is in its new place all the same.
+- When the held item has opened a long group above the place where you let go, it closes again at the release. With 500
+  rows in that group the release then takes about 40 ms in one turn of the main thread, 16 of them SwiftUI's own, and one
+  frame comes late. This is so after a drop, and after a drag that is cancelled.
+- A hold that opens a group of 500 rows takes about 23 ms in one turn of the main thread, 17 of them SwiftUI's own.
 
 ## Try the demo
 
@@ -309,7 +374,7 @@ swift run LazyReorderDemo
 ```
 
 The sidebar has a case for each thing that can be tried by hand: long lists, very different heights,
-empty groups, two lists, locked items and more. Each one says what to try and what to expect,
+empty and closed groups, two lists, locked items and more. Each one says what to try and what to expect,
 and shows the moves the app was told of. Command-R puts it back as it was at the start.
 
 Every case is dragged with the library. On macOS 27 the picker below the lists changes to SwiftUI's own
@@ -317,10 +382,12 @@ Every case is dragged with the library. On macOS 27 the picker below the lists c
 drop did.
 
 The demo can also drag by itself and print how smooth it was, from a release build. It ends with code 2 when a limit of
-[STANDARDS.md](STANDARDS.md) is missed or not proven:
+[STANDARDS.md](STANDARDS.md) is missed or not proven. `closing` drops into a list in which a group of 500 rows, which
+the held item had opened above it, closes again:
 
 ```sh
 swift run -c release LazyReorderDemo --measure library
+swift run -c release LazyReorderDemo --measure closing
 swift run -c release LazyReorderDemo --help
 ```
 

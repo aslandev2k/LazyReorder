@@ -93,7 +93,7 @@ struct TwoListsStateTests {
         /// From the first item of a.
         func drag(_ x: CGFloat, _ y: CGFloat) { state.drag(from: CGPoint(x: 10, y: 10), to: CGPoint(x: x, y: y), takesPicture: true) }
         func hold() { for _ in 0..<2 { drag(10, 12) } }
-        func drop(_ x: CGFloat, _ y: CGFloat) { state.drop(at: CGPoint(x: x, y: y)) { moves.append($0) } }
+        func drop(_ x: CGFloat, _ y: CGFloat) { state.drop(at: CGPoint(x: x, y: y)) { self.moves.append($0) } }
         var isClean: Bool { state.held == nil && state.line == nil && state.area == nil && state.picture == nil && links.allSatisfy { $0.isDimmed != true } }
     }
 
@@ -323,7 +323,7 @@ final class ShownBoard {
 
     /// Two movements: with the second one the row is dimmed and the line there.
     func drag(_ from: CGPoint, _ to: CGPoint) { for _ in 0..<2 { state.drag(from: from, to: to, takesPicture: true) } }
-    func drop(_ point: CGPoint) { state.drop(at: point) { model.moves.append($0); $0.apply(to: &model.parts, items: \.items) } }
+    func drop(_ point: CGPoint) { state.drop(at: point) { self.model.moves.append($0); $0.apply(to: &self.model.parts, items: \.items) } }
     var order: [[Int]] { model.parts.map { $0.items.map(\.id) } }
 
     /// The scroll views from the left.

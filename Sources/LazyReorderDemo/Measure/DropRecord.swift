@@ -140,6 +140,8 @@ nonisolated struct DropRecord: Codable, Sendable {
         var expectedOrder: [Int]?
         /// Why this drop says nothing, if it does not.
         var flaw: String?
+        /// The drag was meant to end with no move: it is right when none ran and the item is where it was.
+        var isCancel = false
     }
 
     struct TurnNote: Codable, Equatable, Sendable {
@@ -151,6 +153,7 @@ nonisolated struct DropRecord: Codable, Sendable {
 
     let number: Int
     let hasPulse: Bool
+    let isCancel: Bool
     let wanted: Int?
     let landed: Int
     let outcome: DropOutcome
@@ -178,10 +181,11 @@ nonisolated struct DropRecord: Codable, Sendable {
         let late = MainThreadStops.find(turns: raw.turns, ticks: raw.ticks, from: release, to: end, until: raw.until, period: raw.framePeriod)
         self.number = number
         hasPulse = raw.hasPulse
+        isCancel = raw.isCancel
         self.wanted = wanted
         self.landed = landed
-        outcome = DropOutcome(
-            calls: raw.calls.count, wanted: wanted, landed: landed,
+        outcome = raw.isCancel && !raw.calls.isEmpty ? .movedTimes(raw.calls.count) : DropOutcome(
+            calls: raw.isCancel ? 1 : raw.calls.count, wanted: wanted, landed: landed,
             isOrderRight: raw.expectedOrder.map { $0 == raw.order } ?? true, isShown: raw.old.isEmpty ? nil : shown.isInPlace
         )
         // Something changed long after the item stood still, and later than anything but a pulse may.
@@ -253,7 +257,7 @@ nonisolated struct DropRecord: Codable, Sendable {
         }
         let aim = wanted.map { " to \($0)" } ?? ""
         let left = flaw.map { " | \($0 == Self.noPulse ? "proves nothing" : "left out"): \($0)" } ?? ""
-        return "drop \(number)\(aim): \(outcome.text) | move: \(moves.isEmpty ? "none" : moves.joined(separator: "; ")) | \(numbers.joined(separator: ", "))\(left)"
+        return "\(isCancel ? "cancel" : "drop") \(number)\(aim): \(outcome.text) | move: \(moves.isEmpty ? "none" : moves.joined(separator: "; ")) | \(numbers.joined(separator: ", "))\(left)"
     }
 
     static func short(_ value: Double) -> String {
@@ -348,7 +352,8 @@ nonisolated struct DropSummary: Codable, Sendable {
         let plain = Self.lowerMiddle(plainMoves)
         rows = Metric.allCases.compactMap { metric in
             let counted = told.filter {
-                (!metric.needsMove || !$0.calls.isEmpty) && metric.isTold(byDropWithPulse: $0.hasPulse, inRunWithPulse: isPulsing)
+                // A cancel has no move to run: its frames say what they should.
+                (!metric.needsMove || !$0.calls.isEmpty || $0.isCancel) && metric.isTold(byDropWithPulse: $0.hasPulse, inRunWithPulse: isPulsing)
             }
             let proving = counted.filter { $0.flaw == nil && metric.isProven(byDropWithPulse: $0.hasPulse, inRunWithPulse: isPulsing) }
             func values(_ records: [DropRecord]) -> [Double] {

@@ -9,11 +9,16 @@ nonisolated public struct LazyReorderMove<ItemID: Hashable & Sendable, GroupID: 
     public let group: GroupID
     /// The item it now stands before. `nil`: it is the last one of the group.
     public let before: ItemID?
+    /// It was dropped on the heading of a group that is closed or empty, see ``LazyReorderHeading``. So no place in the
+    /// group was chosen: `before` is `nil`, as after the last row, and ``apply(to:items:)`` puts the item at the end. An
+    /// app that keeps its groups in an order of its own places the item itself.
+    public let isOnHeading: Bool
 
-    init(item: ItemID, group: GroupID, before: ItemID?) {
+    init(item: ItemID, group: GroupID, before: ItemID?, isOnHeading: Bool = false) {
         self.item = item
         self.group = group
         self.before = before
+        self.isOnHeading = isOnHeading
     }
 }
 

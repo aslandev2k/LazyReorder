@@ -28,6 +28,8 @@ nonisolated struct FrameNote: Codable, Equatable, Sendable {
     let place: ItemPlace?
     /// First row of pixels of the item. None when it is missing.
     let top: Int?
+    /// The picture is neither the one that was held at the release nor the last one.
+    var isThird = false
 }
 
 /// What the pictures show from a release on.
@@ -67,7 +69,8 @@ nonisolated struct DropFrames: Equatable, Sendable {
             return FrameNote(
                 ms: (frame.at - release) * 1000,
                 place: old.isEmpty ? nil : isHeld && seen == .twice ? .held : seen,
-                top: old.isEmpty ? nil : frame.content.marked.first?.top
+                top: old.isEmpty ? nil : frame.content.marked.first?.top,
+                isThird: frame.content.fingerprint != atRelease?.content.fingerprint && frame.content.fingerprint != final?.fingerprint
             )
         }
         // The frame after the last one that differs from the end. The picture on screen at the release counts as 0 ms.

@@ -51,6 +51,12 @@ About 1 minute. Items in groups, empty ones too, rows that go from one to anothe
 
     swift test --filter '^LazyReorderTests\..*(ShownGroupsTests/|HeadingTests/)'
 
+### closed-groups
+
+About 1 minute. Groups that are closed or empty and take an item by their heading.
+
+    swift test --filter '^LazyReorderTests\..*(ClosedGroupTests/)'
+
 ### groups-at-edges
 
 About 1 minute. Groups while the list scrolls, and a drop far from where the item was taken.
@@ -128,7 +134,8 @@ About 1 minute. What an app can choose and is told, and the examples of the READ
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
 | `DropRule.swift`, `DropTarget.swift`, `LazyReorderMove.swift` | rules, groups, two-lists |
 | `EmptySpace.swift` | rules, groups, two-lists, moving-rows |
-| `HeadingCover.swift`, `LazyReorderHeading.swift` | groups |
+| `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups |
+| `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadings.swift` | closed-groups |
 | `EdgeScroll.swift` | rules, edge-drops, edge-scroll |
 | `FarStep.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
 | `GroupItems.swift` | rules, locks, groups, two-lists |
@@ -200,7 +207,7 @@ About 1 minute. The rules and tools that measure.
 | `DemoApp.swift`, `DemoDesk.swift`, `DemoWindow.swift` | demo-pages |
 | `Measure/DropPlan.swift` | demo-pages, demo-measuring |
 | `Options.swift` | demo-checks, demo-measuring |
-| `Main.swift`, `Measure/Beat.swift`, `Measure/Clock.swift`, `Measure/DropFrames.swift`, `Measure/DropRecord.swift`, `Measure/FirstPress.swift`, `Measure/LateChanges.swift`, `Measure/MainThread.swift`, `Measure/MeasureRun.swift`, `Measure/Recorder.swift`, `Measure/ScreenEye.swift`, `Measure/ScrollCosts.swift`, `Measure/ScrollRun.swift`, `Measure/SendProbe.swift`, `Measure/Shortfalls.swift` | demo-measuring |
+| `Main.swift`, `Measure/Beat.swift`, `Measure/Clock.swift`, `Measure/ClosingRun.swift`, `Measure/DropFrames.swift`, `Measure/DropRecord.swift`, `Measure/FirstPress.swift`, `Measure/LateChanges.swift`, `Measure/MainThread.swift`, `Measure/MeasureRun.swift`, `Measure/Recorder.swift`, `Measure/ScreenEye.swift`, `Measure/ScrollCosts.swift`, `Measure/ScrollRun.swift`, `Measure/SendProbe.swift`, `Measure/Shortfalls.swift` | demo-measuring |
 
 ## Other files
 

@@ -15,6 +15,8 @@ nonisolated struct DemoGroup: Identifiable, Equatable, Sendable {
     var items: [DemoItem]
     /// Whether items of other groups may be dropped here.
     var takesItems = true
+    /// Whether the group is open, in a list whose groups open and close.
+    var isOpen = true
     var title: String { items.isEmpty ? "\(name), empty" : name }
 }
 

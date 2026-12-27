@@ -22,6 +22,8 @@ public struct LazyReorderForEach<Data: RandomAccessCollection, GroupID: Hashable
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let data: Data
     private let group: GroupID
+    /// Whether the app has the group open. `nil`: the group did not opt in.
+    private let isOpen: Bool?
     private let canDrag: ((Data.Element) -> Bool)?
     private let canDrop: ((Data.Element) -> Bool)?
     private let row: (Data.Element) -> Row
@@ -34,6 +36,11 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///   - data: the items of the group, in their order.
     ///   - group: says which group it is when an item is dropped into it. No two groups in one
     ///     container share one, and no two items share an id.
+    ///   - isOpen: whether your app has the group open. Given, the group takes a held item by its heading too, which
+    ///     must be a ``LazyReorderHeading``, and its rows are shown while it is open or the held item has opened it. Give
+    ///     all items of the group all the same, also while it is closed. While it has no rows to show it takes an item by
+    ///     its heading alone, with no space of its own. See `lazyReorderHeadings(openAfter:close:takesDrop:)`. Left out:
+    ///     the rows are always shown, and the heading takes nothing.
     ///   - canDrag: whether an item can be dragged. One that can't is locked: its clicks and its menu
     ///     work, and others can still be moved past it. If left out, every item can be dragged. An item
     ///     that is locked while it is held is let go, with no move: at once if the lock is in the items or
@@ -54,11 +61,12 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     alignment: .leading)` for the full width. Left out, or with nothing inside: a clear space 32
     ///     points high.
     public init(
-        _ data: Data, in group: GroupID, canDrag: ((Data.Element) -> Bool)? = nil, canDrop: ((Data.Element) -> Bool)? = nil,
+        _ data: Data, in group: GroupID, isOpen: Bool? = nil, canDrag: ((Data.Element) -> Bool)? = nil, canDrop: ((Data.Element) -> Bool)? = nil,
         @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }
     ) {
         self.data = data
         self.group = group
+        self.isOpen = isOpen
         self.canDrag = canDrag
         self.canDrop = canDrop
         self.row = row
@@ -73,17 +81,26 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         let _ = link.items = items
         let _ = link.show = Self.show(data, read: items, row)
         let _ = link.turn += 1
+        let _ = link.isOpen = isOpen
         let _ = state?.note(link, for: group)
+        // Only a group that opted in asks, and is evaluated when the held item opens or closes it.
+        let headed = isOpen == nil ? nil : state?.headings.group(group)
+        let _ = headed?.rows = link
+        let isOpened = headed?.isOpenedByDrag == true
         let turn = link.turn
         #if DEBUG
         let _ = MissingContainer.tell(state == nil)
         #endif
-        ForEach(data) { item in
-            RowHost(id: item.id, group: group, items: link, canDrag: canDrag?(item) ?? true, state: state, row: row(item))
-                // In this same update, when all groups were evaluated: nothing observed may be written before.
-                .onChange(of: turn) { state?.follow() }
+        // One branch while it is shown for one reason or the other, so an app that opens it in its move keeps the rows.
+        if isOpen.map({ $0 || isOpened }) ?? true {
+            ForEach(data) { item in
+                RowHost(id: item.id, group: group, items: link, canDrag: canDrag?(item) ?? true, state: state, row: row(item))
+                    // In this same update, when all groups were evaluated: nothing observed may be written before.
+                    .onChange(of: turn) { state?.follow() }
+            }
         }
-        if data.isEmpty {
+        // A group that opted in has no space of its own: its heading takes the item, and once it has opened it, the space.
+        if data.isEmpty, isOpen == nil || isOpened {
             // Another group in the same place is another space, though nothing that is seen changes.
             EmptySpace(group: group, items: link, state: state, content: empty).id(SpaceID(group: group))
         }

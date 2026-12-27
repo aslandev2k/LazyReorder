@@ -36,6 +36,7 @@ struct DropTargetTests {
         switch target {
         case .beside(let place): "\(place.isAfter ? "after" : "before") \(place.row) in \(place.group)"
         case .emptyGroup(let group, _): "into \(group)"
+        case .heading(let group, _): "onto \(group)"
         case nil: "nowhere"
         }
     }
@@ -198,7 +199,7 @@ struct GroupStateTests {
         func takeDown(_ id: Int) { if let link = links[id] { state.disappeared(id, link) } }
         func takeDown(space group: GroupID) { if let link = spaces[group] { state.disappeared(group, link) } }
         func drag(_ from: CGFloat, _ to: CGFloat) { for _ in 0..<2 { state.drag(from: CGPoint(x: 10, y: from), to: CGPoint(x: 10, y: to), takesPicture: true) } }
-        func drop(_ y: CGFloat) { state.drop(at: CGPoint(x: 10, y: y)) { moves.append($0) } }
+        func drop(_ y: CGFloat) { state.drop(at: CGPoint(x: 10, y: y)) { self.moves.append($0) } }
         var isClean: Bool { state.held == nil && state.line == nil && state.area == nil && state.picture == nil && links.values.allSatisfy { $0.isDimmed != true } }
     }
 

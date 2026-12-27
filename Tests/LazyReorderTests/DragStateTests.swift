@@ -38,7 +38,7 @@ struct DragStateTests {
         func move(_ from: CGFloat, _ to: CGFloat) { state.drag(from: CGPoint(x: 10, y: from), to: CGPoint(x: 10, y: to), takesPicture: true) }
         /// Two movements: with the second one the row is dimmed and the line there.
         func drag(_ from: CGFloat, _ to: CGFloat) { for _ in 0..<2 { move(from, to) } }
-        func drop(_ y: CGFloat, x: CGFloat = 10) { state.drop(at: CGPoint(x: x, y: y)) { moves.append($0) } }
+        func drop(_ y: CGFloat, x: CGFloat = 10) { state.drop(at: CGPoint(x: x, y: y)) { self.moves.append($0) } }
 
         var isClean: Bool { state.held == nil && state.line == nil && state.picture == nil && links.values.allSatisfy { $0.isDimmed != true } }
     }

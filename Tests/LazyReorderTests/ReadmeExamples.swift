@@ -59,6 +59,7 @@ extension Readme {
             let id: Int
             var title = "Part"
             var items: [Item]
+            var isOpen = true
         }
 
         struct Row: View {
@@ -87,6 +88,39 @@ extension Readme {
                 .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
                     move.apply(to: &groups, items: \.items)
                 }
+            }
+        }
+
+        struct ClosedGroups: View {
+            @State private var groups = parts
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack(alignment: .leading) {
+                        ForEach($groups) { $group in
+                            LazyReorderHeading(of: group.id) { heading in
+                                Button {
+                                    group.isOpen.toggle()
+                                } label: {
+                                    Label(group.title, systemImage: group.isOpen || heading.isOpenedByDrag ? "chevron.down" : "chevron.right")
+                                        .bold(heading.isTargeted)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            LazyReorderForEach(group.items, in: group.id, isOpen: group.isOpen) { item in
+                                Row(item: item)
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+                    move.apply(to: &groups, items: \.items)
+                    // Dropped on the heading: open that group, to show where the item went.
+                    if move.isOnHeading, let index = groups.firstIndex(where: { $0.id == move.group }) {
+                        groups[index].isOpen = true
+                    }
+                }
+                .lazyReorderHeadings(openAfter: .seconds(1), close: .atEnd, takesDrop: true)
             }
         }
 

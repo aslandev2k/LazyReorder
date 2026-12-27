@@ -304,7 +304,7 @@ final class ShownList {
         for _ in 0..<2 { state.drag(from: from, to: to, takesPicture: takesPicture) }
     }
     func drop(_ point: CGPoint) {
-        state.drop(at: point) { steps.append(.move($0)); model.moves.append($0); model.onMove(model, $0) }
+        state.drop(at: point) { self.steps.append(.move($0)); self.model.moves.append($0); self.model.onMove(self.model, $0) }
     }
 
     /// What is shown now, one pixel for a point.

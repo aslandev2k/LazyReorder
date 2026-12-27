@@ -23,6 +23,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var hasEmptyText = false
     /// The headings stay in view while their rows scroll below them.
     var hasPinnedHeadings = false
+    /// A click on a heading opens and closes its group, and the heading takes an item while its group shows no rows.
+    var foldsGroups = false
 }
 
 /// Something that happens to the list while an item is held.
@@ -203,6 +205,22 @@ extension DemoCase {
                 lists: .one(rows(0..<30, group: 0), rows(30..<60, group: 1), rows(60..<90, group: 2)),
                 look: DemoLook(hasSecondList: false, hasPinnedHeadings: true)
             ),
+            DemoCase(
+                id: "closed-groups", title: "Closed groups",
+                toTry: "Drop an item on the heading of Group 2. Hold another one on the heading of Group 4 until it opens, and drop it between two rows. Click a heading to open or close its group.",
+                toExpect: "The heading changes its background, the item goes to the end of the group, which stays closed, and a band pulses around the heading. A group that opened for the drag is closed again after it.",
+                standards: ["3.6", "5.1"], issue: 30, worksWithSystem: false,
+                lists: .one(rows(0..<3, group: 0), rows(3..<200, group: 1, isOpen: false), rows(200..<203, group: 2), rows(203..<208, group: 3, isOpen: false)),
+                look: DemoLook(hasSecondList: false, foldsGroups: true)
+            ),
+            DemoCase(
+                id: "empty-headings", title: "Empty groups with only a heading",
+                toTry: "Drop an item on the heading of Group 2. Then hold one on the heading of Group 3, and drop it in the space that opens.",
+                toExpect: "An empty group has no space of its own. Its heading takes the item and changes its background. Held on it, a space opens that takes the item too.",
+                standards: ["5.1", "5.3"], issue: 30, worksWithSystem: false,
+                lists: .one(rows(0..<5, group: 0), rows(5..<5, group: 1), rows(5..<5, group: 2), rows(5..<10, group: 3)),
+                look: DemoLook(hasSecondList: false, foldsGroups: true)
+            ),
         ]),
         DemoCaseSection(title: "Between Lists", cases: [
             DemoCase(
@@ -254,11 +272,12 @@ extension DemoCase {
 
     /// A group of rows, plain ones if no height is given.
     private nonisolated static func rows(
-        _ ids: Range<Int>, group: Int = 0, name: String? = nil, takesItems: Bool = true, locked: Set<Int> = [], height: (Int) -> CGFloat = { DemoHeights.same.height(of: $0) }
+        _ ids: Range<Int>, group: Int = 0, name: String? = nil, takesItems: Bool = true, isOpen: Bool = true, locked: Set<Int> = [],
+        height: (Int) -> CGFloat = { DemoHeights.same.height(of: $0) }
     ) -> DemoGroup {
         DemoGroup(id: group, name: name ?? "Group \(group + 1)", items: ids.map { id in
             DemoItem(id: id, height: height(id), hue: DemoItem.hue(of: id), isLocked: locked.contains(id))
-        }, takesItems: takesItems)
+        }, takesItems: takesItems, isOpen: isOpen)
     }
 }
 

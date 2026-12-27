@@ -212,7 +212,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
                 // item is moved, as nobody saw one held. Or when the button is taken away or disabled under it: then
                 // it is refused only if the pointer was already more than 12 points away, and nearer the item is held
                 // as in any drag. A row's own gesture that gives the press up later than that is refused as well.
-                guard state.held != nil || !isLetGo && !wasFar && !otherCameUp else { return }
+                guard state.isHolding || !isLetGo && !wasFar && !otherCameUp else { return }
                 state.drag(from: $0.startLocation, to: $0.location, takesPicture: picture == nil)
             }
             .onEnded { state.drop(at: $0.location, move: move) }

@@ -23,8 +23,9 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
 - Esc, a drop outside, and the window or app losing the keyboard cancel the drag: the
   picture and the line are gone at once, no item moves, and the app is not told of any move.
 - A drop on the item's own place is not a move either.
-- While an item is held no other item moves. Its own row stays where it is, dimmed to 40 %, and a
-  line shows where it would land. The line is drawn above the picture, which never hides it.
+- While an item is held no other item moves, except when a group opens or closes for the drag. Its
+  own row stays where it is, dimmed to 40 %, and a line shows where it would land. The line is drawn
+  above the picture, which never hides it.
 - The place depends on the pointer alone: over the upper half of a row it is before that row, over
   the lower half after it. The size of the item and of its picture changes nothing.
 
@@ -32,7 +33,8 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
 
 - **The first frame after the release shows the new order.** No frame shows the item back in its
   old place, missing, or twice.
-- Nothing slides: in that same frame the picture is gone and every item stands in its place.
+- Nothing slides: in that same frame the picture is gone and every item stands in its place. Groups
+  opened by the drag close in that same first frame, with no slide.
 - The next drag can start at once, also while the pulse of the last drop still runs.
 - The app is told once for each drop, never while the item is held.
 - Scroll place, selection and keyboard focus stay as they are. One exception: when the item would land out of
@@ -40,7 +42,8 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
 - A pulse shows where the item was dropped: one band in the accent color around the item, at its new
   place, that grows outward from its border and fades away. It lies around the item: only its round
   corners touch the corners of the item. It is only drawn on top: no item moves for it, clicks and
-  drags go through it, and it is over 0.7 s after the release.
+  drags go through it, and it is over 0.7 s after the release. When the item is in a closed group, the
+  pulse is around the heading.
 
 ## 4. Smooth
 
@@ -72,7 +75,8 @@ each of three runs; the library's part of it is not known.
 ## 5. Groups
 
 - An item can be dropped into another group of the same list, also an empty one. An empty group has
-  no line: its background changes while the item is over it.
+  no line: its background changes while the item is over it. An empty group: its heading takes the
+  item too, and changes its background.
 - An item can be dropped into another list in the same window, also an empty one. While it
   crosses, it is drawn above both lists and is never cut off at an edge.
 - Headings stay where they are. On either side of a heading it is clear which group gets the item.

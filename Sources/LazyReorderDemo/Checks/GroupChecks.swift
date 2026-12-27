@@ -9,6 +9,10 @@ extension CheckRun {
         try await checkEmptied()
         try await checkMovedOn()
         try await checkPinnedHeading()
+        try await checkClosedGroups()
+        try await checkEmptyHeadings()
+        // Only the screen itself shows what is drawn between two turns of the main thread.
+        if !isOffScreen { try await checkScrolledPast() }
     }
 
     private static let x: CGFloat = 40
@@ -149,6 +153,109 @@ extension CheckRun {
         return list
     }
 
+    // MARK: Groups that take an item by their heading
+
+    /// A heading of 36, rows of 40: Group 2 and Group 4 are closed.
+    private func checkClosedGroups() async throws {
+        let name = "a closed group", list = try await show("closed-groups", marked: 1), hand = list.hand
+        guard let start = list.row(of: 1) else { throw RunFailure("the list is another one") }
+        list.model.calls = []
+        // The heading of Group 2, at 156 to 191, low so that most of it is above the picture.
+        let onHeading = CGPoint(x: Self.x, y: 189)
+        try await hand.drag(from: Self.grab(start), to: onHeading)
+        try await checkArea("\(name), over its heading", list, PixelRange(top: 156, bottom: 191), at: onHeading)
+        try await letGoUnseen(list, 1, at: onHeading, group: 1, before: nil, name)
+
+        // Item 200, at 188 to 227 by now, is held on the heading of Group 4 at 308 to 343.
+        let held = "a closed group that is held on"
+        list.model.calls = []
+        let height = list.scroller?.documentView?.frame.height ?? 0
+        try await hand.drag(from: CGPoint(x: Self.x, y: 191), to: CGPoint(x: Self.x, y: 340))
+        func isOpen() -> Bool { list.model.built.itemsInList[203] != nil && (list.scroller?.documentView?.frame.height ?? 0) >= height + 5 * 40 - 1 }
+        guard try await check("\(held): it opens", within: 3, wanted: "its rows", isOpen, seen: { "\(list.scroller?.documentView?.frame.height ?? 0) high" }) else {
+            return await hand.abort()
+        }
+        // Over the upper half of Item 205, at 424 to 463.
+        let between = CGPoint(x: Self.x, y: 434)
+        try await hand.move(to: between)
+        _ = try await list.isStill()
+        // The item that is held now is not the marked one, so nothing says where its picture is.
+        let look = try await list.look()
+        check(
+            "\(held): the line is between its rows", look.line.map { abs($0 - 424) <= 1.5 } ?? false && look.areas.isEmpty,
+            seen: "line \(look.line.map { "\($0)" } ?? "none")", wanted: "line 424"
+        )
+        try await letGoUnseen(list, 200, at: between, group: 3, before: 205, held)
+        check("\(held): it is closed again", list.model.built.itemsInList[203] == nil, seen: "Item 203 in \(list.model.built.itemsInList[203] ?? 0) rows", wanted: "none")
+    }
+
+    /// Group 2 and Group 3 are empty, and open as far as the app says.
+    private func checkEmptyHeadings() async throws {
+        let name = "an empty group with only a heading", list = try await show("empty-headings", marked: 1), hand = list.hand
+        guard let start = list.row(of: 1) else { throw RunFailure("the list is another one") }
+        check("\(name): it has no space of its own", list.row(of: 5)?.top == 344 && list.scroller?.documentView?.frame.height == 544, seen: "\(list.scroller?.documentView?.frame.height ?? 0) high", wanted: "544 high")
+        list.model.calls = []
+        // The heading of Group 2, at 236 to 271.
+        let onHeading = CGPoint(x: Self.x, y: 269)
+        try await hand.drag(from: Self.grab(start), to: onHeading)
+        try await checkArea("\(name), over its heading", list, PixelRange(top: 236, bottom: 271), at: onHeading)
+        try await letGo(list, 1, at: onHeading, group: 1, before: nil, "\(name), dropped on it")
+
+        // Item 1, at 232 to 271 by now, is held on the heading of Group 3 at 272 to 307.
+        let held = "\(name) that is held on"
+        list.model.calls = []
+        let height = list.scroller?.documentView?.frame.height ?? 0
+        try await hand.drag(from: CGPoint(x: Self.x, y: 235), to: CGPoint(x: Self.x, y: 305))
+        func isOpen() -> Bool { (list.scroller?.documentView?.frame.height ?? 0) >= height + CGFloat(GroupLayout.clearHeight) - 1 }
+        guard try await check("\(held): a space opens", within: 3, wanted: "\(GroupLayout.clearHeight) more", isOpen, seen: { "\(list.scroller?.documentView?.frame.height ?? 0) high" }) else {
+            return await hand.abort()
+        }
+        let space = PixelRange(top: 308, bottom: 339), inSpace = CGPoint(x: Self.x, y: 336)
+        try await hand.move(to: inSpace)
+        _ = try await list.isStill()
+        try await checkArea("\(held), over the space", list, space, at: inSpace)
+        try await letGo(list, 1, at: inSpace, group: 2, before: nil, held)
+    }
+
+    /// A group of 500 that a hold has opened closes above the item at the release, or in view: every frame of the screen
+    /// from there to 0.5 s after shows the picture that was held or the one that stays, and nothing between the two.
+    private func checkScrolledPast() async throws {
+        closeList()
+        let drops = 4
+        let records = try await MeasureRun(Options.Measure(way: .library, drops: drops, mouse: .queue)).closings(drops: drops)
+        for (number, record) in records.enumerated() {
+            let name = number < drops ? "drop \(number + 1) that closes 500 rows above" : number == drops ? "a cancel that closes 500 rows above" : "a cancel that closes 500 rows in view"
+            check("\(name): the item is in its place at the end", record.outcome == .landed && record.flaw == nil, seen: record.flaw ?? record.outcome.text, wanted: "in its place")
+            let wrong = [Metric.missingFrames, .twiceFrames, .oldPlaceFrames].map { record.values[$0].map { Int($0) } ?? -1 } + [record.frames.count { $0.isThird }]
+            // Each place the item was seen at, with the time of the first frame that shows it there.
+            var places: [String] = [], last: (ItemPlace?, Int?, Bool)?
+            for frame in record.frames where last == nil || last! != (frame.place, frame.top, frame.isThird) {
+                last = (frame.place, frame.top, frame.isThird)
+                places.append("\(frame.isThird ? "a third picture, " : "")\(frame.place?.rawValue ?? "?") \(frame.top.map(String.init) ?? "-") at \(DropRecord.short(frame.ms))")
+            }
+            check(
+                "\(name): no frame without the item, with it twice or in its old place, nor a third picture", wrong == [0, 0, 0, 0],
+                seen: "\(wrong.map(String.init).joined(separator: ", ")) of \(record.frames.count) frames: \(places.joined(separator: ", "))", wanted: "0, 0, 0, 0"
+            )
+        }
+    }
+
+    /// As `letGo`, for an item that its group does not show after the drop.
+    private func letGoUnseen(_ list: CheckList, _ item: Int, at point: CGPoint, group: Int, before: Int?, _ name: String) async throws {
+        _ = try await list.hand.letGo(at: point)
+        guard try await check("\(name): the app is told once", within: 2, wanted: "1", { list.model.calls.count == 1 }, seen: { "\(list.model.calls.count)" }) else { return }
+        let call = list.model.calls[0]
+        func said(_ group: Int, _ before: Int?) -> String { "Group \(group + 1), \(before.map { "before Item \($0)" } ?? "at the end")" }
+        check("\(name): it goes there", call.item == item && call.group == group && call.before == before, seen: said(call.group, call.before), wanted: said(group, before))
+        try await RunApp.wait("the first frame after the drop is read", limit: 2) { list.landing != nil }
+        func isGone(_ look: CheckList.Look?) -> Bool { look.map { $0.marked.isEmpty && $0.line == nil && $0.areas.isEmpty && $0.dimmed.isEmpty } ?? false }
+        func seen(_ look: CheckList.Look?) -> String { look.map { "\($0.marked.map(words)), line \($0.line.map { "\($0)" } ?? "none"), background \($0.areas.map(words))" } ?? "nothing" }
+        check("\(name): the first frame shows nothing of it", isGone(list.landing), seen: seen(list.landing), wanted: "nothing")
+        _ = try await list.isStill()
+        let look = try await list.look()
+        check("\(name): and nothing after that", isGone(look) && list.model.calls.count == 1, seen: seen(look), wanted: "nothing")
+    }
+
     // MARK: Drops
 
     private enum Place {
@@ -245,13 +352,14 @@ nonisolated struct GroupLayout {
     private(set) var rows: [Int: PixelRange] = [:]
     private(set) var spaces: [Int: PixelRange] = [:]
 
-    init(_ groups: [DemoGroup], emptyHeight: Int) {
+    /// - Parameter folds: whether the groups open and close: then a closed one shows no rows, and an empty one no space.
+    init(_ groups: [DemoGroup], emptyHeight: Int, folds: Bool = false) {
         var y = 0
         func range(_ height: Int) -> PixelRange { PixelRange(top: y, bottom: y + height - 1) }
         for group in groups {
             y += Int(DemoGroup.headingHeight)
-            if group.items.isEmpty { spaces[group.id] = range(emptyHeight); y += emptyHeight }
-            for item in group.items { rows[item.id] = range(Int(item.height)); y += Int(item.height) }
+            if group.items.isEmpty, !folds { spaces[group.id] = range(emptyHeight); y += emptyHeight }
+            for item in folds && !group.isOpen ? [] : group.items { rows[item.id] = range(Int(item.height)); y += Int(item.height) }
         }
     }
 }
@@ -260,7 +368,9 @@ extension CheckList {
     /// The text of the demo, 16 high with a space of 12 above and below.
     private static let textHeight = 40
 
-    private var layout: GroupLayout { GroupLayout(model.long, emptyHeight: model.look.hasEmptyText ? Self.textHeight : GroupLayout.clearHeight) }
+    private var layout: GroupLayout {
+        GroupLayout(model.long, emptyHeight: model.look.hasEmptyText ? Self.textHeight : GroupLayout.clearHeight, folds: model.look.foldsGroups)
+    }
     func row(of item: Int) -> PixelRange? { layout.rows[item] }
     /// `nil`: the group has items.
     func space(of group: Int) -> PixelRange? { layout.spaces[group] }

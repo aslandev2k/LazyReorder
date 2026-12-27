@@ -121,6 +121,14 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
         if lists.short != short { short = lists.short }
     }
 
+    /// Opens a closed group, or closes an open one.
+    func toggle(_ group: Int) {
+        var lists = lists
+        for index in lists.long.indices where lists.long[index].id == group { lists.long[index].isOpen.toggle() }
+        for index in lists.short.indices where lists.short[index].id == group { lists.short[index].isOpen.toggle() }
+        write(lists)
+    }
+
     func move(_ id: Int, toGroup group: Int, before next: Int?) {
         let at = CACurrentMediaTime(), start = Clock.threadWork()
         var lists = lists

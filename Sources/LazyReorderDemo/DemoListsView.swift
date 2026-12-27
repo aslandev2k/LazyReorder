@@ -37,7 +37,7 @@ struct DemoListView: View {
                             PinnedHeading(model: model, group: group)
                         }
                     } else {
-                        if hasHeadings { heading(group) }
+                        if model.look.foldsGroups { FoldingHeading(model: model, group: group) } else if hasHeadings { heading(group) }
                         DemoGroupRows(model: model, group: group)
                     }
                 }
@@ -76,13 +76,44 @@ private struct PinnedHeading: View {
     }
 }
 
+/// A heading that opens and closes its group. The library is told of it, so that it can take an item.
+private struct FoldingHeading: View {
+    let model: DemoModel
+    let group: DemoGroup
+
+    var body: some View {
+        if model.way == .library {
+            LazyReorderHeading(of: group.id) { title(isOpen: group.isOpen || $0.isOpenedByDrag) }
+        } else {
+            title(isOpen: group.isOpen)
+        }
+    }
+
+    private func title(isOpen: Bool) -> some View {
+        Button { model.toggle(group.id) } label: {
+            HStack {
+                Image(systemName: isOpen ? "chevron.down" : "chevron.right").frame(width: 12)
+                Text(group.title)
+            }
+            .font(.headline)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: DemoGroup.headingHeight, maxHeight: DemoGroup.headingHeight, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct DemoGroupRows: View {
     let model: DemoModel
     let group: DemoGroup
 
     var body: some View {
         if model.way == .library {
-            LazyReorderForEach(group.items, in: group.id, canDrag: { !$0.isLocked }, canDrop: group.takesItems ? nil : { _ in false }, row: row) {
+            LazyReorderForEach(
+                group.items, in: group.id, isOpen: model.look.foldsGroups ? group.isOpen : nil, canDrag: { !$0.isLocked },
+                canDrop: group.takesItems ? nil : { _ in false }, row: row
+            ) {
                 if model.look.hasEmptyText {
                     Text("Drop an item here")
                         .foregroundStyle(.secondary)
@@ -100,7 +131,7 @@ private struct DemoGroupRows: View {
     }
 
     @ViewBuilder private var otherRows: some View {
-        let rows = ForEach(group.items, content: row)
+        let rows = ForEach(model.look.foldsGroups && !group.isOpen ? [] : group.items, content: row)
         #if compiler(>=6.4)
         if #available(macOS 27.0, *), model.way == .system {
             rows.reorderable(collectionID: group.id)

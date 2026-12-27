@@ -25,7 +25,7 @@ import SwiftUI
     /// It was out of view and was not told of its place since: `row` may be from before its list moved. One that comes
     /// back to the same place is not told of it, and keeps this: in doubt it is in the same list. So it can't be told
     /// by `isOld`, which ends as soon as the row was looked at.
-    @ObservationIgnored fileprivate var hasOldPlace = false
+    @ObservationIgnored fileprivate(set) var hasOldPlace = false
     /// How many updates there had been when it was made ready, if it is not in view yet.
     @ObservationIgnored fileprivate var readyAt: Int?
     /// Its item was in no group that was looked through. It may be in one that is told of later.
@@ -83,7 +83,7 @@ struct HeldPicture {
     @ObservationIgnored private(set) var held: ItemID? {
         didSet { if (held == nil) != (oldValue == nil) { stage?.otherButtons.keep(held != nil, in: stage?.window) } }
     }
-    @ObservationIgnored private var heldGroup: GroupID?
+    @ObservationIgnored private(set) var heldGroup: GroupID?
     /// Where the button went down.
     @ObservationIgnored private var pressed = CGPoint.zero
     /// Where the held item was in its group when it was last looked for. `nil`: not looked for yet.
@@ -93,7 +93,7 @@ struct HeldPicture {
     /// Whether the groups the pointer came to take the held item. Each is asked once for each drag.
     @ObservationIgnored private var answers: [GroupID: Bool] = [:]
     /// Every row of the held item that was built since the press: SwiftUI may keep one that is scrolled away.
-    @ObservationIgnored private var dimmed: [Link] = []
+    @ObservationIgnored private(set) var dimmed: [Link] = []
     /// A press that holds nothing, or no longer: the rest of its drag is let go by.
     @ObservationIgnored private var isIgnored = false
     /// Counts the presses, so that the end of one never ends the next.
@@ -105,6 +105,17 @@ struct HeldPicture {
     @ObservationIgnored private(set) var spaces: [GroupID: SpaceLink<ItemID, GroupID>] = [:]
     /// Where the headings tell of themselves.
     @ObservationIgnored let headings = HeadingDesk<GroupID>()
+    /// The groups the held item has opened.
+    @ObservationIgnored var opened: [GroupID: Opened] = [:]
+    /// What the last release has left to do, see `drop`.
+    @ObservationIgnored private var leftToDo: Once?
+    /// The group whose heading was told that the item is over it.
+    @ObservationIgnored var targeted: GroupID?
+    /// How long the item has been on a heading, and what looks again when a pointer stands still there long enough.
+    @ObservationIgnored var hold = HeadingHold<GroupID>()
+    @ObservationIgnored var holding: Task<Void, Never>?
+    /// The pulse around the heading of a group that does not show the item, with its size and the margins of its list.
+    @ObservationIgnored var headingPulse: (band: StageView.Pulse, link: HeadingLink<GroupID>, group: GroupID, size: CGSize, margins: EdgeScroller.Margins)?
     @ObservationIgnored private(set) var groups: [GroupID: GroupLink<ItemID>] = [:]
     /// The groups that were told of since the rows last followed their items.
     @ObservationIgnored private var changed: Set<GroupID> = []
@@ -123,6 +134,8 @@ struct HeldPicture {
         didSet {
             stage?.edges.sizeChanged = { [weak self] in self?.lookSoon(isResized: true) }
             stage?.edges.headings = { [weak self] in self?.headings.places ?? [] }
+            // A heading may be held on while the list scrolls, and no group opens then.
+            stage?.edges.rested = { [weak self] in self?.findPlace() }
             stage?.windowResized = { [weak self] in
                 guard let self, held != nil else { return }
                 // SwiftUI lays out a turn later, and an event before that would already count from the new layout: the
@@ -176,6 +189,8 @@ struct HeldPicture {
     @ObservationIgnored private(set) var isToldOfOtherRow = false
     /// Whether the app was told of two `LazyReorderForEach` with one group.
     @ObservationIgnored private(set) var isToldOfShared = false
+    /// Whether the app was told of a closed group with no heading.
+    @ObservationIgnored var isToldOfNoHeading = false
     #endif
 
     init() {
@@ -220,6 +235,11 @@ struct HeldPicture {
         groups = groups.filter { order.contains($0.key) }
         for link in links.values { if let group = link.group { knowAgain(group, link.items) } }
         for (group, link) in spaces { knowAgain(group, link.group) }
+        for (group, headed) in headings.groups { knowAgain(group, headed.rows as? GroupLink<ItemID>) }
+        headings.keep(where: order.contains)
+        // A group whose heading is still told of stays open until the drag is over, and is closed then, also when it has
+        // come back by then. Nothing observed is written here: this is a view update.
+        opened = opened.filter { headings.groups[$0.key] != nil }
         if held != nil {
             Task {
                 letGoIfDeleted()
@@ -280,7 +300,7 @@ struct HeldPicture {
     }
     #endif
 
-    private func items(of id: GroupID) -> Group? { groups[id]?.items }
+    func items(of id: GroupID) -> Group? { groups[id]?.items }
 
     /// The rows follow their items as soon as SwiftUI is done with its update: with the first thing it tells of
     /// a row, or in the next turn when it tells nothing.
@@ -345,6 +365,12 @@ struct HeldPicture {
                     link.isLost = true
                     continue
                 }
+                // Into a group that is closed: this row is soon gone too.
+                if !isShowingRows(next) {
+                    link.isOld = false
+                    link.isLost = true
+                    continue
+                }
                 link.index = index
                 link.enter(next, items)
                 (hasMoved, hasLeft) = (true, true)
@@ -403,7 +429,7 @@ struct HeldPicture {
         guard let count = items(of: row.group)?.count else { return [] }
         let rows = links.values.compactMap(\.row).map { SpaceFrame(group: $0.group, frame: $0.frame, visible: $0.visible) }
         return PlaceGuess.indexes(
-            of: row, among: rows + spaces.values.compactMap(\.space), count: count, groups: { order.ids.map { ($0, items(of: $0)?.count) } },
+            of: row, among: rows + spaces.values.compactMap(\.space), count: count, groups: { order.ids.map { ($0, shownCount(of: $0)) } },
             at: stage?.edges.depth(of: row.frame.midY, isFirst: isFirst)
         )
     }
@@ -419,7 +445,8 @@ struct HeldPicture {
     /// Called when the held item's row is taken down, too. From then on no row asks for its lock, so this
     /// listens to what the app looked at to say it.
     func letGoIfDeleted() {
-        guard held != nil else { return }
+        // Not one that is let go: what is left of that is done as it was let go.
+        guard isHolding else { return }
         looks += 1
         let look = looks
         let isThere = withObservationTracking { isHeldThere() } onChange: { [weak self] in
@@ -456,15 +483,17 @@ struct HeldPicture {
         link.space = new
     }
 
-    private func countFromContainer(_ link: HeadingLink) {
+    private func countFromContainer(_ link: HeadingLink<GroupID>) {
         guard let told = link.inWindow, let containerPlace else { return }
         link.place = HeadingFrame(frame: containerPlace.inside(told.frame), visible: told.visible.map(containerPlace.inside))
     }
 
     /// A heading came, went or moved: it may lie over another part of its list now.
-    private func headingChanged(_ link: HeadingLink) {
+    private func headingChanged(_ link: HeadingLink<GroupID>) {
         countFromContainer(link)
+        if let group = link.group { knowAgain(group, headings.groups[group]?.rows as? GroupLink<ItemID>) }
         for id in pulses.keys { followPulse(of: id) }
+        followHeadingPulse()
         listChanged()
     }
 
@@ -582,8 +611,11 @@ struct HeldPicture {
     ///   - start: where the button went down.
     ///   - takesPicture: whether the app draws no picture of its own.
     func drag(from start: CGPoint, to point: CGPoint, takesPicture: Bool) {
+        // What is left of a drag that was cancelled changes nothing, also while that is still to be carried out.
+        guard !isIgnored else { return }
+        finishLeft()
         let isFirst = held == nil
-        if isFirst, !isIgnored { take(at: start, takesPicture: takesPicture) }
+        if isFirst { take(at: start, takesPicture: takesPicture) }
         guard held != nil else { return }
         windowCorner = corner ?? windowCorner
         movePointer(to: point)
@@ -641,13 +673,14 @@ struct HeldPicture {
         defer {
             if isCounted {
                 for id in pulses.keys { followPulse(of: id) }
+                followHeadingPulse()
                 listChanged()
             }
         }
         windowCorner = corner ?? lastCorner
         // As if the window had stood still, and the container had gone the way of its corner too.
         let now = place.moved(to: CGPoint(x: place.frame.minX + windowCorner.x - lastCorner.x, y: place.frame.minY + windowCorner.y - lastCorner.y))
-        guard held != nil, let new = last?.point(pointer, stayingAsItGoesTo: now),
+        guard isHolding, let new = last?.point(pointer, stayingAsItGoesTo: now),
               // Not by what is left of the sums: then nothing has moved.
               abs(new.x - pointer.x) > 0.001 || abs(new.y - pointer.y) > 0.001
         else { return }
@@ -669,8 +702,11 @@ struct HeldPicture {
         stage?.edges.follow(pointer, from: pressed, areas: areas)
     }
 
-    /// Where the lists are seen, as their rows say.
-    private func areas() -> [CGRect] { links.values.compactMap(\.row?.visible) + spaces.values.compactMap(\.space?.visible) }
+    /// Where the lists are seen, as their rows and headings say.
+    func areas() -> [CGRect] {
+        // A list whose groups are all closed has neither rows nor spaces.
+        links.values.compactMap(\.row?.visible) + spaces.values.compactMap(\.space?.visible) + headings.places.compactMap(\.visible)
+    }
 
     /// The row is dimmed and the line shown a frame after the picture, so that no turn has the work of
     /// both: with the next movement, or without one when the pointer stands still.
@@ -685,9 +721,12 @@ struct HeldPicture {
     }
 
     private func settle() {
-        guard !isSettled else { return }
+        guard !isSettled, !isLeft else { return }
         isSettled = true
         for link in dimmed { link.isDimmed = true }
+        #if DEBUG
+        tellIfHeadless()
+        #endif
     }
 
     /// The row under a press in a margin of its list: it is seen there, but does not say so. The window is asked for the
@@ -725,6 +764,8 @@ struct HeldPicture {
     }
 
     private func take(at start: CGPoint, takesPicture: Bool) {
+        // A press that comes before the last release is all done.
+        leftToDo?.run()
         press += 1
         guard bounds?.contains(start) ?? true, stage?.otherButtons.isAnyDown != true, !isHeading(at: start),
               let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }) ?? inMargin(start), let row = link.row,
@@ -768,7 +809,7 @@ struct HeldPicture {
         let edges = stage?.edges, size = edges?.contentSize
         let target = ownPlace() ?? Target.find(
             at: edges?.inList(pointer) ?? pointer, in: bounds, list: edges?.seenList, rows: links.values.compactMap(\.row),
-            spaces: spaces.values.compactMap(\.space).map { $0.holding(size) }, headings: headings.places
+            spaces: spaces.values.compactMap(\.space).map { $0.holding(size) }, headings: headings.places, taking: takingHeadings()
         )
         return target.flatMap { order.contains($0.group) && takesHeld($0.group) ? $0 : nil }
     }
@@ -785,7 +826,8 @@ struct HeldPicture {
         let list = links.values.compactMap(\.row).filter { $0.visible == area }
         func distance(to frame: CGRect) -> CGFloat { max(frame.minY - pointer.y, pointer.y - frame.maxY, 0) }
         let own = distance(to: row.frame), empty = spaces.values.compactMap(\.space).filter { $0.visible == area }
-        guard (list.map(\.frame) + empty.map(\.frame)).allSatisfy({ distance(to: $0) >= own }) else { return nil }
+        let taking = takingHeadings().filter { $0.heading.visible == area }
+        guard (list.map(\.frame) + empty.map(\.frame) + taking.map(\.heading.frame)).allSatisfy({ distance(to: $0) >= own }) else { return nil }
         // With all that is seen of the list, so that the line is not held back at the margin. Never under a heading: below
         // the ones at the upper edge, or above them for a row that is seen only there, in the margin.
         let below = HeadingCover.cut(seen, of: area, under: headings.places)
@@ -807,22 +849,41 @@ struct HeldPicture {
         return answer
     }
 
-    private func findPlace() {
+    /// Whether the drag is over, and what that does is still to be done, see `drop`.
+    private var isLeft: Bool { held != nil && leftToDo?.act != nil }
+
+    /// Whether an item is held by a drag that goes on.
+    var isHolding: Bool { held != nil && !isLeft }
+
+    private func finishLeft() {
+        if isLeft { leftToDo?.run() }
+    }
+
+    func findPlace() {
         guard held != nil, isSettled else { return }
         let new = target
         if line != new?.line { line = new?.line }
-        if area != new?.area { area = new?.area }
+        var painted = new?.area
+        if case .heading(let group, _) = new, !headings.group(group).settings.takesDrop { painted = nil }
+        if area != painted { area = painted }
+        aim(at: new)
     }
 
     /// The button went up. The order, the picture, the line and the row change in one update, with
     /// nothing animated.
+    ///
+    /// Where the drag has opened groups that close now, none of this is done in the turn of the release: a list that is made
+    /// shorter in the update of the gesture can be drawn before it is put back, as its rows do not say there where they
+    /// stand. So all stays as it was held, and right after it, before anything is drawn, the move, the closing and the put
+    /// back are one go.
     /// - Parameter move: the app's own. Called at most once.
-    func drop(at point: CGPoint, move: (Move) -> Void) {
+    func drop(at point: CGPoint, move: @escaping (Move) -> Void) {
         // Before all else, also the app's move, which may be slow: the pulse is over in time all the same.
         let release = CACurrentMediaTime()
         defer { isIgnored = false }
         stage?.lookForCancel()
-        guard let held else { return }
+        // One that is over already is not dropped as well.
+        guard let held, !isLeft else { return }
         pointer = point
         findList()
         let target = target
@@ -831,49 +892,108 @@ struct HeldPicture {
         #endif
         let isThere = isHeldThere(), made = target.flatMap { told(held, at: $0) }
         var landing: Landing?, old: OldPlace?
+        // Also when nothing is moved: what closes must not take the list from where it is.
+        let stands = takeStands(dropOn: made != nil && isThere ? target : nil)
         if let target, made != nil, isThere {
             old = oldPlace()
             // Before the update of the drop: it reads the rows as they stand. Not before `isHeldThere` and `told`: they
             // look for the item and for the row at its place, see `isFromAbove`.
             landing = self.landing(of: held, at: target)
-            land()
-            // It leaves the place that one shows.
-            endPulse(of: held)
         }
-        // What is left to do after the move, by whoever comes first: what is queued here, or what runs right before the frame.
-        let after = Once()
-        // Queued ahead of what the app queues in its move, and the main queue is first in, first out: so the list is looked
-        // at first, and the app's own scroll has the last word.
-        if let landing {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, after.act != nil else { return }
-                stage?.window?.contentView?.layoutSubtreeIfNeeded()
-                // Not there yet: the app may change its data later in this turn.
-                guard indexNow(landing) != nil else { return }
-                after.run()
+        let isLater = stands?.opened.isEmpty == false
+        let carryOut = { [self] in
+            if stands != nil || made != nil && isThere { land() }
+            if made != nil, isThere {
+                // It leaves the place that one shows.
+                endPulse(of: held)
+                endHeadingPulse()
             }
+            // What is left to do after the move, by whoever comes first: what is queued here, or what runs right before the frame.
+            let after = Once()
+            // Queued ahead of what the app queues in its move, and the main queue is first in, first out: so the list is looked
+            // at first, and the app's own scroll has the last word.
+            if landing != nil || stands != nil {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, after.act != nil else { return }
+                    stage?.window?.contentView?.layoutSubtreeIfNeeded()
+                    // Not there yet: the app may change its data later in this turn.
+                    guard isMoved(held, landing, made) else { return }
+                    after.run()
+                }
+            }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) {
+                clear()
+                guard let made, isThere else { return }
+                dropped = (held, made.group, groups[made.group]?.found ?? 0)
+                move(made)
+            }
+            guard let made, isThere else {
+                if let stands { _ = putBack(stands) }
+                return
+            }
+            let hasPulse = showsPulse
+            after.act = { [weak self] in
+                // A drop on a heading where nothing closes leaves the list where it is, as any drop does.
+                if let stands, self?.putBack(stands) == true || stands.isOnHeading {
+                    self?.showDrop(of: held, in: made.group, stands)
+                } else if let landing {
+                    self?.show(landing)
+                }
+                self?.dropped = nil
+                // Not before the list was scrolled: that moves the row.
+                guard hasPulse, let self else { return }
+                let stand = landing?.stand ?? stands?.drop
+                if isShowingRows(made.group) {
+                    pulseSoon(around: held, from: old, since: release, in: stand)
+                } else {
+                    pulseHeading(of: made.group, holding: held, from: old, since: release, in: stand)
+                }
+            }
+            if stands != nil { leftToDo = after }
+            // Closed and laid out in this go, so that the system can only draw the list as it then stands.
+            if isLater, let stands {
+                _ = putBack(stands)
+                if isMoved(held, landing, made) { return after.run() }
+                // Behind what the app has queued in its move, and then as for any drop.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, after.act != nil else { return }
+                    stage?.window?.contentView?.layoutSubtreeIfNeeded()
+                    if isMoved(held, landing, made) { after.run() } else { beforeDrawing { after.run() } }
+                }
+                return
+            }
+            beforeDrawing { after.run() }
         }
-        var still = Transaction(animation: nil)
-        still.disablesAnimations = true
-        withTransaction(still) {
-            clear()
-            guard let made, isThere else { return }
-            dropped = (held, made.group, groups[made.group]?.found ?? 0)
-            move(made)
-        }
-        guard made != nil, isThere else { return }
-        let hasPulse = showsPulse
-        after.act = { [weak self] in
-            if let landing { self?.show(landing) }
-            self?.dropped = nil
-            // Not before the list was scrolled: that moves the row.
-            if hasPulse { self?.pulseSoon(around: held, from: old, since: release, in: landing?.stand) }
-        }
-        beforeDrawing { after.run() }
+        if isLater { leave(carryOut) } else { carryOut() }
+    }
+
+    /// Whether the data says what the app's move was to make of it.
+    private func isMoved(_ item: ItemID, _ landing: Landing?, _ made: Move?) -> Bool {
+        if let landing { return indexNow(landing) != nil }
+        guard let made else { return true }
+        return items(of: made.group)?.index(of: item, near: items(of: made.group)?.count ?? 0, 0) != nil
+    }
+
+    /// Keeps what ends the drag for right after this, outside the update that is running: until then nothing changes.
+    private func leave(_ carryOut: @escaping () -> Void) {
+        isSettled = false
+        stage?.stopWatching()
+        stage?.edges.stop()
+        stopCounting()
+        let left = Once()
+        left.act = carryOut
+        leftToDo = left
+        // Whoever comes first. Both hold the drag, so that it is carried out when the container is gone too. The queued
+        // one is for a drag that SwiftUI ends while it is about to draw, as with `.disabled`: what is added before the
+        // frame then waits for the next event.
+        beforeDrawing { left.run() }
+        DispatchQueue.main.async { left.run() }
     }
 
     /// Where the held item was in its group right before the release, with those beside it.
-    private struct OldPlace {
+    struct OldPlace {
         let group: GroupID
         let index: Int
         /// The item before it, the item, and the one after it.
@@ -886,7 +1006,7 @@ struct HeldPicture {
         return ids(around: heldIndex, in: heldGroup).map { OldPlace(group: heldGroup, index: heldIndex, ids: $0) }
     }
 
-    private func ids(around index: Int, in group: GroupID) -> [ItemID?]? {
+    func ids(around index: Int, in group: GroupID) -> [ItemID?]? {
         guard let items = items(of: group), index < items.count else { return nil }
         return (index - 1...index + 1).map { $0 >= 0 && $0 < items.count ? items.id($0) : nil }
     }
@@ -953,6 +1073,9 @@ struct HeldPicture {
         switch target {
         case .beside(let place): told(held, at: place)
         case .emptyGroup(let group, _): Move(item: held, group: group, before: nil)
+        // In its own group it is at the place already, as far as a heading says.
+        case .heading(let group, _):
+            group == heldGroup || !headings.group(group).settings.takesDrop ? nil : Move(item: held, group: group, before: nil, isOnHeading: true)
         }
     }
 
@@ -1002,6 +1125,8 @@ struct HeldPicture {
     }
 
     private func landing(of item: ItemID, at target: Target) -> Landing? {
+        // On a heading there is no row that says where the item would be.
+        if case .heading = target { return nil }
         // The last row it had: that one may be gone by now.
         guard let stand = stage?.edges.stand, let own = dimmed.last(where: { $0.row != nil })?.row?.frame, let from = heldGroup else { return nil }
         let isFromAbove = stage?.edges.isInFirstList == true ? isFromAbove(target) : nil
@@ -1160,9 +1285,9 @@ struct HeldPicture {
         var starts: [GroupID: Int] = [:], before = 0
         for id in order.ids {
             starts[id] = before
-            before += items(of: id)?.count ?? 0
+            before += shownCount(of: id) ?? 0
         }
-        let count = PlaceGuess.total(order.ids.map { items(of: $0)?.count })
+        let count = PlaceGuess.total(order.ids.map { shownCount(of: $0) })
         /// The rows of the list that are in view, from the upper one.
         func shown() -> [(id: ItemID, link: Link, row: RowFrame<ItemID, GroupID>)] {
             links.compactMap { id, link -> (id: ItemID, link: Link, row: RowFrame<ItemID, GroupID>)? in
@@ -1184,43 +1309,6 @@ struct HeldPicture {
             }
             return best
         }
-        /// Scrolls toward a place in the whole list.
-        /// - Returns: whether it is there. `false`: the rule said to stop.
-        func go(to wanted: Int, steps: Int, until isThere: () -> Bool) -> Bool {
-            let began = CACurrentMediaTime()
-            let isDown = CGFloat(wanted) / CGFloat(max(count, 1)) * stage.edges.height(of: landing.stand) > landing.stand.offset + visible.height / 2
-            var step = FarStep(isDown: isDown, time: searchTime, steps: steps), moved = true
-            while !isThere() {
-                let near = nearest(to: wanted)
-                let way: CGFloat
-                switch step.next(rows: near.map { wanted - $0.place }, moved: moved, seconds: CACurrentMediaTime() - began) {
-                case .far(let rows):
-                    way = rows * stage.edges.height(of: landing.stand) / CGFloat(max(count, 1))
-                case .byViews(let isDown):
-                    way = near.map { isDown ? $0.frame.maxY - visible.minY - 1 : $0.frame.minY - visible.maxY + 1 } ?? 0
-                case .onward(let isDown):
-                    way = (isDown ? 0.75 : -0.75) * visible.height
-                case .stop:
-                    return false
-                }
-                let offset = landing.stand.offset
-                // Far up in one step SwiftUI may walk the rows in between, one by one, as it changes its guess of their
-                // heights. When it comes from the start of the list it does so far less.
-                if way < -visible.height {
-                    stage.edges.scroll(landing.stand, by: -offset)
-                    content.layoutSubtreeIfNeeded()
-                    stage.edges.scroll(landing.stand, by: offset + way - landing.stand.offset)
-                } else {
-                    stage.edges.scroll(landing.stand, by: way)
-                }
-                moved = abs(landing.stand.offset - offset) >= 1
-                content.layoutSubtreeIfNeeded()
-                #if DEBUG
-                stepsBack += 1
-                #endif
-            }
-            return true
-        }
         // What SwiftUI shows now, to put it back if the place is not found.
         let left = landing.stand.offset, seen = shown().map { (id: $0.id, group: $0.row.group, minY: $0.row.frame.minY) }
         #if DEBUG
@@ -1229,7 +1317,10 @@ struct HeldPicture {
         let anchor = seen.first.flatMap { one in
             items(of: one.group)?.index(of: one.id, near: index, groups[one.group]?.found ?? 0).map { (id: one.id, place: (starts[one.group] ?? 0) + $0, minY: one.minY) }
         }
-        if go(to: (starts[place.group] ?? 0) + index, steps: searchSteps, until: { links[place.row]?.row != nil || links[landing.item]?.row != nil }) { return true }
+        if go(
+            to: (starts[place.group] ?? 0) + index, of: count, steps: searchSteps, in: landing.stand, seenAt: visible, stage, content, nearest: nearest(to:),
+            until: { links[place.row]?.row != nil || links[landing.item]?.row != nil }
+        ) { return true }
         #if DEBUG
         givenUp += 1
         #endif
@@ -1240,7 +1331,7 @@ struct HeldPicture {
         #if DEBUG
         wentBack += 1
         #endif
-        if go(to: anchor.place, steps: .max, until: { links[anchor.id]?.row != nil }) {
+        if go(to: anchor.place, of: count, steps: .max, in: landing.stand, seenAt: visible, stage, content, nearest: nearest(to:), until: { links[anchor.id]?.row != nil }) {
             // Twice: the rows built by the first may move it.
             for _ in 0..<2 {
                 guard let row = links[anchor.id]?.row?.frame else { break }
@@ -1252,6 +1343,52 @@ struct HeldPicture {
             content.layoutSubtreeIfNeeded()
         }
         return false
+    }
+
+    /// Scrolls a list toward a place in the whole of it, until what is looked for is there. All in this turn. See ``FarStep``.
+    /// - Parameters:
+    ///   - wanted: the place, counted from the start of the list.
+    ///   - count: how many places the whole list has.
+    ///   - visible: where the list is seen.
+    ///   - nearest: what is built and in view, nearest to a place: its own place, and where it is.
+    /// - Returns: whether it is there. `false`: the rule said to stop.
+    func go(
+        to wanted: Int, of count: Int, steps: Int, in stand: EdgeScroller.Stand, seenAt visible: CGRect, _ stage: StageView, _ content: NSView,
+        nearest: (Int) -> (place: Int, frame: CGRect)?, until isThere: () -> Bool
+    ) -> Bool {
+        let began = CACurrentMediaTime()
+        let isDown = CGFloat(wanted) / CGFloat(max(count, 1)) * stage.edges.height(of: stand) > stand.offset + visible.height / 2
+        var step = FarStep(isDown: isDown, time: searchTime, steps: steps), moved = true
+        while !isThere() {
+            let near = nearest(wanted)
+            let way: CGFloat
+            switch step.next(rows: near.map { wanted - $0.place }, moved: moved, seconds: CACurrentMediaTime() - began) {
+            case .far(let rows):
+                way = rows * stage.edges.height(of: stand) / CGFloat(max(count, 1))
+            case .byViews(let isDown):
+                way = near.map { isDown ? $0.frame.maxY - visible.minY - 1 : $0.frame.minY - visible.maxY + 1 } ?? 0
+            case .onward(let isDown):
+                way = (isDown ? 0.75 : -0.75) * visible.height
+            case .stop:
+                return false
+            }
+            let offset = stand.offset
+            // Far up in one step SwiftUI may walk the rows in between, one by one, as it changes its guess of their
+            // heights. When it comes from the start of the list it does so far less.
+            if way < -visible.height {
+                stage.edges.scroll(stand, by: -offset)
+                content.layoutSubtreeIfNeeded()
+                stage.edges.scroll(stand, by: offset + way - stand.offset)
+            } else {
+                stage.edges.scroll(stand, by: way)
+            }
+            moved = abs(stand.offset - offset) >= 1
+            content.layoutSubtreeIfNeeded()
+            #if DEBUG
+            stepsBack += 1
+            #endif
+        }
+        return true
     }
 
     /// Where the item's row is when it is not built, but right beside the row at its place. In another list its height
@@ -1301,11 +1438,20 @@ struct HeldPicture {
     /// Lets go of the item with no move, also while the app animates something, such as a sheet that opens.
     /// What is left of the same drag does nothing.
     func cancel() {
+        // A drag that was let go is not cancelled after all.
+        finishLeft()
         guard held != nil else { return }
         isIgnored = true
-        var still = Transaction(animation: nil)
-        still.disablesAnimations = true
-        withTransaction(still) { clear() }
+        let stands = takeStands(dropOn: nil)
+        let carryOut = { [self] in
+            if stands != nil { land() }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { clear() }
+            if let stands { _ = putBack(stands) }
+        }
+        // As in `drop`.
+        if stands != nil { leave(carryOut) } else { carryOut() }
     }
 
     /// The drag is over, also when no release was ever told.
@@ -1328,6 +1474,7 @@ struct HeldPicture {
         stage?.edges.stop()
         line = nil
         area = nil
+        closeAll()
         for link in dimmed where link.isDimmed != false { link.isDimmed = false }
         dimmed = []
     }
