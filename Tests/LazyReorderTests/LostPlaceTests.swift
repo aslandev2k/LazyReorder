@@ -594,12 +594,8 @@ extension ShownListTests {
                 }
                 list.turn()
                 // Until the list has gone far and stands.
-                var last = place(list)
-                for _ in 0..<50 {
-                    list.settle(6)
-                    if place(list) == last, abs(last - before) > 1_000 { break }
-                    last = place(list)
-                }
+                list.wait("\(how): the list did not go far from \(before)") { abs(place(list) - before) > 1_000 }
+                list.settle(6)
                 return (place(list), before, list.state.stepsBack, try #require(isDropped ? list.model.moves.first : move))
             }
             let ours = try ended(isDropped: true, nil), theirs = try ended(isDropped: false, ours.move)
@@ -630,7 +626,7 @@ extension ShownListTests {
                 RunLoop.main.add(release, forMode: .common)
                 // Nothing is laid out here until the app has scrolled: that would run the library's work early.
                 try await sleepUntil("the app has scrolled", every: .milliseconds(5), seen: { app.hasScrolled }, isSo: { app.hasScrolled })
-                for _ in 0..<100 where rows(list)[9_000].map({ abs($0.minY) > 1 }) ?? true { list.settle(2) }
+                list.wait("seed \(seed): row 9000 did not come to the top") { rows(list)[9_000].map { abs($0.minY) <= 1 } ?? false }
                 if list.state.stepsBack > 0 { searched += 1 }
                 let row = rows(list)[9_000]
                 #expect(row.map { abs($0.minY) <= 1 } ?? false, "seed \(seed): row 9000 at \(row as Any) after \(list.state.stepsBack) steps")
@@ -682,7 +678,7 @@ extension ShownListTests {
                 }
                 let first = try await released(list, at: point) { app.hasScrolled }
                 func isAtTop(_ rows: [Int: CGRect]) -> Bool { rows[9_000].map { abs($0.minY) <= 1 } ?? false }
-                for _ in 0..<100 where !isAtTop(rows(list)) { list.settle(2) }
+                list.wait("seed \(seed): row 9000 did not come to the top") { isAtTop(rows(list)) }
                 if list.state.stepsBack > 0 { searched += 1 }
                 #expect(list.model.moves.count == 1 && isAtTop(first) && isAtTop(rows(list)), "seed \(seed): row 9000 at \(first[9_000] as Any) in the first frame, then at \(rows(list)[9_000] as Any), after \(list.state.stepsBack) steps")
             }

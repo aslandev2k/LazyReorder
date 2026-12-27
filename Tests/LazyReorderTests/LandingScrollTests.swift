@@ -95,11 +95,12 @@ extension ShownListTests {
         /// Holds the row in the middle of the view at the pointer, with its own row where it is wanted, and lets go.
         /// - Parameter show: brings the list to where the drop happens. An item whose row is to be above or below the view
         ///   there is taken 1,200 points before or after it.
+        /// - Parameter atRelease: what to expect of the list right before the release.
         /// - Returns: the item, the rows that were seen right before the release, the rows that are built after it, how
         ///   many more rows were evaluated than the ones that came in need, the items of all that were evaluated, and
         ///   those whose rows came in.
         private func drop(
-            _ list: ShownList, at y: CGFloat, own: Own, from start: CGFloat = 204, show: () -> Void
+            _ list: ShownList, at y: CGFloat, own: Own, from start: CGFloat = 204, show: () -> Void, atRelease: () -> Void = {}
         ) throws -> (item: Int, before: [Int: CGRect], after: [Int: CGRect], extra: Int, evaluated: [Int], came: Set<Int>) {
             show()
             let there = place(list)
@@ -121,6 +122,7 @@ extension ShownListTests {
             let before = rows(list).filter { $0.key != item && seen($0.value) > 0 }, moves = list.model.moves.count
             list.model.evaluated = []
             let built = Set(rows(list).keys)
+            atRelease()
             list.drop(point)
             list.turn()
             let after = rows(list), came = Set(after.keys).subtracting(built)
@@ -197,15 +199,11 @@ extension ShownListTests {
                     let top = isLow ? 240 + cut : -cut
                     // Far from the edge that is tried, and not the tall one.
                     let drop = try drop(list, at: isLow ? 397 : 3, own: own, from: isLow ? 100 : 300) {
-                        list.scroll(to: 36 + 200 * (28 + spacing) - top)
-                        list.settle()
-                        // SwiftUI places a lazy list by a guess, so the row is not brought to `top` at every cut: the
-                        // drop is then tried where the list stands, and nothing fails for it.
-                        for _ in 0..<3 {
-                            guard let row = list.state.links[200]?.row?.frame, abs(row.minY - top) > 0.5 else { break }
-                            list.scroll(to: place(list) + row.minY - top)
-                            list.settle()
-                        }
+                        list.bring(200, to: top, spacing: spacing)
+                    } atRelease: {
+                        // A check of its own value: one that names the list prints all of it when it fails.
+                        let isThere = list.isRow(200, at: top)
+                        #expect(isThere, "cut \(cut): at the release \(list.state.links[200]?.row?.frame as Any), not at \(top)")
                     }
                     let row = try #require(drop.after[drop.item], "cut \(cut): not built")
                     // Whole, or as much as is enough where the list stands.
@@ -513,18 +511,7 @@ extension ShownListTests {
                 // The row beside which it is dropped, and where that is to start. With the tall one's own row above or
                 // below the view it is 40 rows further on.
                 let row = (isLow ? 203 : 197) + (own == .above ? 40 : own == .below ? -40 : 0), top: CGFloat = isLow ? 382 : -10, x: CGFloat = 40
-                func show(_ row: Int = row, top: CGFloat = top) {
-                    // Below the tall one all rows are 132 further down.
-                    list.scroll(to: 36 + CGFloat(row) * (28 + spacing) + (row > 200 ? 132 : 0) - top)
-                    list.settle()
-                    // Not brought to `top` in every case, as SwiftUI places a lazy list by a guess: then the drop is tried
-                    // where the list stands, and nothing fails for it.
-                    for _ in 0..<3 {
-                        guard let frame = list.state.links[row]?.row?.frame, abs(frame.minY - top) > 0.5 else { break }
-                        list.scroll(to: place(list) + frame.minY - top)
-                        list.settle()
-                    }
-                }
+                func show(_ row: Int = row, top: CGFloat = top) { list.bring(row, to: top, spacing: spacing) }
                 // Where it is taken: three rows from the cut row toward the other edge.
                 show(isLow ? 203 : 197, top: top)
                 let tall = try #require(rows(list)[200]), start = CGPoint(x: x, y: tall.midY), point = CGPoint(x: x, y: isLow ? 397 : 3)
@@ -537,6 +524,8 @@ extension ShownListTests {
                     #expect(rows(list)[200].map { $0.maxY <= 0 || $0.minY >= 400 } ?? true, "its own row is out of sight")
                 }
                 let before = rows(list).filter { $0.key != 200 && $0.value.maxY > 0 && $0.value.minY < 400 }
+                let isThere = list.isRow(row, at: top)
+                #expect(isThere, "spacing \(spacing): at the release \(rows(list)[row] as Any), not at \(top)")
                 list.drop(point)
                 list.turn()
                 let after = rows(list)
@@ -550,6 +539,33 @@ extension ShownListTests {
                 list.settle(10)
                 #expect(list.state.links[200]?.row?.frame == now, "nothing moves later")
             }
+        }
+    }
+}
+
+private extension ShownList {
+    func isRow(_ id: Int, at top: CGFloat) -> Bool { state.links[id]?.row.map { abs($0.frame.minY - top) <= 0.5 } ?? false }
+
+    /// Scrolls until a row starts at `top`, in a list as `Model.long` makes it, with headings of 36. SwiftUI guesses the
+    /// heights of what it has not built, so where the heights of the rows put a row it may not even be built: the built
+    /// row that is nearest to it then says how far it is.
+    func bring(_ id: Int, to top: CGFloat, spacing: CGFloat) {
+        // Where each row would start if all were built. By the order of the model, which each drop changes.
+        var starts: [Int: CGFloat] = [:], y: CGFloat = 0
+        for part in model.parts {
+            y += 36 + spacing
+            for item in part.items { (starts[item.id], y) = (y, y + item.height + spacing) }
+        }
+        let start = starts[id, default: 0]
+        var place: CGFloat { scroller?.contentView.bounds.minY ?? -1 }
+        scroll(to: start - top)
+        settle()
+        turnUntil("row \(id) did not come to \(top)", seen: { place }, isSo: { isRow(id, at: top) }) {
+            let built = state.links.compactMap { id, link in link.row.flatMap { row in starts[id].map { (start: $0, top: row.frame.minY) } } }
+            if let near = built.min(by: { abs($0.start - start) < abs($1.start - start) }) {
+                scroll(to: place + near.top + start - near.start - top)
+            }
+            settle()
         }
     }
 }
