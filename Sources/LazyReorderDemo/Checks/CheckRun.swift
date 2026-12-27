@@ -1,12 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// Drags by itself and says of each thing whether it is right: one line for each.
+/// Drags by itself and says of each thing whether it is right, or that it could not be checked: one line for each.
 ///
 /// The checks of each name are in a file of their own.
 final class CheckRun {
     private(set) var lines: [String] = []
     private var failed = 0
+    private var unchecked = 0
+    /// Whether macOS hides the pointer now. Another one in a test, where nobody types.
+    var isPointerHidden: () -> Bool = HoverRule.isPointerHidden
+    /// Moves the pointer over the list, with no button down. Another one in a test, to have a hover that is not told.
+    var hover: (CheckList, CGPoint) throws -> Void = { try $0.hover(at: $1) }
     private var open: CheckList?
     /// For a test: beside every screen and without the keyboard.
     let isOffScreen: Bool
@@ -77,8 +82,15 @@ final class CheckRun {
             throw error
         }
         open?.close()
-        print("\(lines.count - failed) of \(lines.count) right")
+        print(summary)
         return failed == 0 && !lines.isEmpty
+    }
+
+    /// The last line of a run. It ends with "right": what reads the log looks for that.
+    var summary: String {
+        let checked = lines.count - unchecked
+        let not = unchecked == 0 ? "" : "\(unchecked) could not be checked (\(HoverRule.whyNotChecked)), "
+        return "\(not)\(checked - failed) of \(checked) right"
     }
 
     /// - Parameters:
@@ -99,6 +111,26 @@ final class CheckRun {
     @discardableResult func check(_ name: String, within limit: Double, wanted: String, _ isTrue: () -> Bool, seen: () -> String) async throws -> Bool {
         do { try await RunApp.wait(name, limit: limit, until: isTrue) } catch is RunFailure {}
         return check(name, isTrue(), seen: seen(), wanted: "\(wanted) within \(limit) s")
+    }
+
+    /// As `check` within a time, for a hover: one that is not told while the pointer is hidden is neither right nor wrong.
+    /// - Returns: `false` when it failed. One that could not be checked is no failure, so what comes after it is checked.
+    @discardableResult func checkTold(_ name: String, within limit: Double, wanted: String, _ isTold: () -> Bool, seen: () -> String) async throws -> Bool {
+        do { try await RunApp.wait(name, limit: limit, until: isTold) } catch is RunFailure {}
+        let result = HoverRule.of(isTold: isTold(), isPointerHidden: isPointerHidden())
+        guard result != .notChecked else {
+            notChecked(name)
+            return true
+        }
+        return check(name, result == .told, seen: seen(), wanted: "\(wanted) within \(limit) s")
+    }
+
+    /// For a check of a hover that can say nothing now, as the pointer is hidden.
+    func notChecked(_ name: String) {
+        let line = "NOT CHECKED \(name): the hover could not be checked, \(HoverRule.whyNotChecked)"
+        lines.append(line)
+        unchecked += 1
+        print(line)
     }
 
     /// Closes the last list. This one is closed in its place, or let go of if the run fails.

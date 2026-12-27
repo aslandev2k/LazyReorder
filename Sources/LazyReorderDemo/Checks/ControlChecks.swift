@@ -186,29 +186,35 @@ extension CheckRun {
 
     // MARK: Hover
 
-    private func checkHover(_ menus: MenuWatch) async throws {
+    func checkHover(_ menus: MenuWatch) async throws {
         let list = try await showControls(), hand = list.hand, log = list.model.controls
         // The user's own pointer over the window can only be told of here.
         func hovered() -> String { "\(log.hovered.sorted())" + (hand.isPointerInView ? ", the real pointer is over the window" : "") }
 
         try list.enter(at: CheckList.row(1))
         for row in [1, 4, 6, Self.item] {
-            try list.hover(at: CheckList.row(row))
-            guard try await check("the pointer over Item \(row) is told", within: 2, wanted: "[\(row)]", { log.hovered == [row] }, seen: hovered) else { return }
+            try hover(list, CheckList.row(row))
+            guard try await checkTold("the pointer over Item \(row) is told", within: 2, wanted: "[\(row)]", { log.hovered == [row] }, seen: hovered) else { return }
         }
         log.hoverChanges = []
+        let wasHidden = isPointerHidden()
         try await hand.drag(from: Self.name, to: Self.far)
         for point in [CheckList.row(12), CheckList.row(4), Self.far] { try await hand.move(to: point) }
         let (held, _) = try await list.look(heldAt: Self.far)
         check("an item is held over other rows", CheckList.isPicture(held, at: Self.far), seen: words(held), wanted: "the picture at \(Self.far.y)")
         let others = log.hoverChanges.filter { $0 != Self.item }
-        check("no other row changes meanwhile", others.isEmpty, seen: others.isEmpty ? "none" : "\(others), now \(hovered())", wanted: "none")
+        // With the pointer hidden no row would be told of, whatever the list did.
+        if others.isEmpty, wasHidden || isPointerHidden() {
+            notChecked("no other row changes meanwhile")
+        } else {
+            check("no other row changes meanwhile", others.isEmpty, seen: others.isEmpty ? "none" : "\(others), now \(hovered())", wanted: "none")
+        }
         _ = try await hand.letGo(at: Self.far)
         try await RunApp.wait("the item lands", limit: 2) { list.model.calls.count == 1 }
         // Below the place of the drop each row is where it was.
         for row in [12, 13] {
-            try list.hover(at: CheckList.row(row))
-            try await check("after the drop the pointer over Item \(row) is told", within: 2, wanted: "[\(row)]", { log.hovered == [row] }, seen: hovered)
+            try hover(list, CheckList.row(row))
+            try await checkTold("after the drop the pointer over Item \(row) is told", within: 2, wanted: "[\(row)]", { log.hovered == [row] }, seen: hovered)
         }
         try await checkCalmAfterDrop(list)
     }

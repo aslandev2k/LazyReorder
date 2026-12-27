@@ -47,16 +47,22 @@ extension MainThreadTests {
             #expect(posted.map(\.type) == [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp] && posted.map(\.buttonNumber) == [0, 0, 1, 1])
             #expect(posted.allSatisfy { $0.window === window && $0.locationInWindow == posted[0].locationInWindow && $0.clickCount == 1 })
 
-            // The first hover of a new window is sent once more at each look: on a busy Mac it is sometimes not told.
+            // The first hover of a new window is sent once more at each look. No hover is told while the pointer is hidden.
             for row in [1, 4, 2] {
                 if row != 1 { try list.hover(at: CheckList.row(row)) }
-                try await RunApp.wait("the pointer over Item \(row) is told", limit: 2) {
-                    if log.hovered == [row] { return true }
-                    if row == 1 {
-                        try? list.enter(at: CheckList.row(row))
-                        try? list.hover(at: CheckList.row(row))
+                do {
+                    try await RunApp.wait("the pointer over Item \(row) is told", limit: 2) {
+                        if log.hovered == [row] { return true }
+                        if row == 1 {
+                            try? list.enter(at: CheckList.row(row))
+                            try? list.hover(at: CheckList.row(row))
+                        }
+                        return false
                     }
-                    return false
+                } catch let late as RunFailure {
+                    guard HoverRule.of(isTold: false, isPointerHidden: HoverRule.isPointerHidden()) == .notChecked else { throw late }
+                    withKnownIssue("The hover could not be checked: \(HoverRule.whyNotChecked)") { throw late }
+                    return
                 }
             }
         }

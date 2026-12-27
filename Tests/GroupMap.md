@@ -178,7 +178,7 @@ About 3 minutes. The checks of two lists side by side in the demo.
 
 About 2 minutes. The checks of the held picture, of the ends of a drag, of locks and of heights.
 
-    swift test --filter '^LazyReorderDemoTests\..*(CancelRulesTests/|CancelCheckTests/|CheckRulesTests/|CheckListTests/|PictureRuleTests/|PictureCheckTests/|EdgeChecksTests/|HeightRowsTests/|HeightChecksTests/|LockCasesTests/|ControlRowTests/)'
+    swift test --filter '^LazyReorderDemoTests\..*(CancelRulesTests/|CancelCheckTests/|CheckRulesTests/|CheckListTests/|PictureRuleTests/|PictureCheckTests/|EdgeChecksTests/|HeightRowsTests/|HeightChecksTests/|LockCasesTests/|ControlRowTests/|ControlChecksTests/|HoverRuleTests/)'
 
 ### demo-pages
 
@@ -203,7 +203,7 @@ About 1 minute. The rules and tools that measure.
 | `Checks/CheckList.swift`, `Checks/CheckRun.swift` | demo-groups, demo-two-lists, demo-checks |
 | `Checks/GroupChecks.swift` | demo-groups |
 | `Checks/ListChecks.swift` | demo-two-lists |
-| `Checks/CancelChecks.swift`, `Checks/ControlChecks.swift`, `Checks/EdgeChecks.swift`, `Checks/HeightChecks.swift`, `Checks/LockChecks.swift`, `ControlLog.swift` | demo-checks |
+| `Checks/CancelChecks.swift`, `Checks/ControlChecks.swift`, `Checks/EdgeChecks.swift`, `Checks/HeightChecks.swift`, `Checks/HoverRule.swift`, `Checks/LockChecks.swift`, `ControlLog.swift` | demo-checks |
 | `DemoApp.swift`, `DemoDesk.swift`, `DemoWindow.swift` | demo-pages |
 | `Measure/DropPlan.swift` | demo-pages, demo-measuring |
 | `Options.swift` | demo-checks, demo-measuring |
@@ -214,5 +214,5 @@ About 1 minute. The rules and tools that measure.
 - `README.md`, `Package.swift`: rules, app-choices.
 - `STANDARDS.md`: demo-pages, demo-measuring (tests read it and hold its limits).
 
-No test runs what is in `Main.swift` and `DemoApp.swift`, nor the runs `checkControls` and `checkLocks`: their groups only show
-that they still build.
+No test runs what is in `Main.swift` and `DemoApp.swift`, nor the runs `checkControls` and `checkLocks`, but for the hovers of
+the controls: their groups only show that they still build.
