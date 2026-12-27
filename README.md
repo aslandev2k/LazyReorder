@@ -116,8 +116,60 @@ ScrollView {
   background changes then, as wide as the view is. Left out, or with nothing inside, it is a clear
   space 32 points high.
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
-  one below.
+  one below. A heading that lies over rows is another matter, see below.
 - `move.group` is the group the item was dropped into.
+
+## Headings
+
+Wrap your heading in `LazyReorderHeading`, above all one that stays in view. SwiftUI tells nobody where a heading is,
+so without it the library can't know that a row lies under one:
+
+```swift
+ScrollView {
+    LazyVStack(pinnedViews: .sectionHeaders) {
+        ForEach(groups) { group in
+            Section {
+                LazyReorderForEach(group.items, in: group.id) { item in
+                    Row(item: item)
+                }
+            } header: {
+                LazyReorderHeading(of: group.id) {
+                    Text(group.title).frame(maxWidth: .infinity, alignment: .leading).background(.background)
+                }
+            }
+        }
+    }
+}
+.lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+    move.apply(to: &groups, items: \.items)
+}
+```
+
+In a list without groups it takes no id:
+
+```swift
+ScrollView {
+    LazyVStack(pinnedViews: .sectionHeaders) {
+        Section {
+            LazyReorderForEach(items) { item in
+                Row(item: item)
+            }
+        } header: {
+            LazyReorderHeading {
+                Text("All items").frame(maxWidth: .infinity, alignment: .leading).background(.background)
+            }
+        }
+    }
+}
+.lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+```
+
+- A press on the heading starts no drag. Its clicks, buttons and menu work as before, and it looks as you made it.
+- An item that is dropped on a heading that lies over rows goes to the first place that is seen right below it, and the
+  line is there while the item is over the heading. The list still scrolls while the item is held near its top.
+- The id of the group is of the same type as those you give to the container.
+- A heading that scrolls with the list can be wrapped too. A press on it starts no drag either, and in the middle of the
+  view a drop on its halves means what is said under [Groups](#groups).
 
 ## Two lists and more
 
@@ -223,8 +275,8 @@ What a list has to keep to:
 
 What is not right yet:
 
-- Headings that stay in view (`pinnedViews: .sectionHeaders`) are not supported: a press or a drop on one means the row
-  under it.
+- Footers that stay in view (`pinnedViews: .sectionFooters`) are not known to the library, nor is a heading that is not
+  wrapped in `LazyReorderHeading`: a press or a drop on one means the row under it.
 - With `contentMargins`, in a list wider than about 1,000 points, a small button that floats over the margin can be in the
   picture of an item taken there.
 - Between rows of very different heights SwiftUI can lose its place in a long list when an item leaves from above the

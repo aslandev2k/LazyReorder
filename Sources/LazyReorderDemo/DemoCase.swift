@@ -21,6 +21,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var hasPulse = true
     /// An empty group says so in a view of the app's own.
     var hasEmptyText = false
+    /// The headings stay in view while their rows scroll below them.
+    var hasPinnedHeadings = false
 }
 
 /// Something that happens to the list while an item is held.
@@ -192,6 +194,14 @@ extension DemoCase {
                 toExpect: "Only the group under the pointer changes its background, and that one gets the item.",
                 standards: ["5.1", "5.3"], issue: 6,
                 lists: .one(rows(0..<5, group: 0), rows(5..<5, group: 1), rows(5..<5, group: 2), rows(5..<10, group: 3))
+            ),
+            DemoCase(
+                id: "pinned-headings", title: "Headings that stay in view",
+                toTry: "Scroll until a heading lies over rows. Press on it and move. Then drag an item from further down and drop it on the heading.",
+                toExpect: "The press on the heading takes nothing. The line is right below the heading, and the item lands there, where it is seen.",
+                standards: ["3.5", "5.3"], issue: 13, worksWithSystem: false,
+                lists: .one(rows(0..<30, group: 0), rows(30..<60, group: 1), rows(60..<90, group: 2)),
+                look: DemoLook(hasSecondList: false, hasPinnedHeadings: true)
             ),
         ]),
         DemoCaseSection(title: "Between Lists", cases: [

@@ -16,7 +16,7 @@ extension MainThreadTests {
         @Test func theChecksOfGroupsAreRight() async throws {
             let run = CheckRun(isOffScreen: true)
             let isRight = try await run.run(.groups)
-            #expect(isRight && run.lines.count == 64, "\(run.lines.count): \(run.lines.filter { !$0.hasPrefix("PASS") })")
+            #expect(isRight && run.lines.count == 72, "\(run.lines.count): \(run.lines.filter { !$0.hasPrefix("PASS") })")
         }
     }
 }

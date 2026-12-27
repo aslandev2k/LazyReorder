@@ -28,19 +28,51 @@ struct DemoListView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: model.look.hasPinnedHeadings ? .sectionHeaders : []) {
                 ForEach(groups) { group in
-                    if hasHeadings {
-                        Text(group.title)
-                            .font(.headline)
-                            .padding(.horizontal, 12)
-                            .frame(height: DemoGroup.headingHeight)
+                    if model.look.hasPinnedHeadings {
+                        Section {
+                            DemoGroupRows(model: model, group: group)
+                        } header: {
+                            PinnedHeading(model: model, group: group)
+                        }
+                    } else {
+                        if hasHeadings { heading(group) }
+                        DemoGroupRows(model: model, group: group)
                     }
-                    DemoGroupRows(model: model, group: group)
                 }
             }
         }
         .scrollIndicators(model.showsScrollers ? .automatic : .never)
+    }
+
+    private func heading(_ group: DemoGroup) -> some View {
+        Text(group.title)
+            .font(.headline)
+            .padding(.horizontal, 12)
+            .frame(height: DemoGroup.headingHeight)
+    }
+}
+
+/// A heading that stays in view, over the rows: so it hides them. The library is told of it.
+private struct PinnedHeading: View {
+    let model: DemoModel
+    let group: DemoGroup
+
+    var body: some View {
+        if model.way == .library {
+            LazyReorderHeading(of: group.id) { title }
+        } else {
+            title
+        }
+    }
+
+    private var title: some View {
+        Text(group.title)
+            .font(.headline)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: DemoGroup.headingHeight, maxHeight: DemoGroup.headingHeight, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

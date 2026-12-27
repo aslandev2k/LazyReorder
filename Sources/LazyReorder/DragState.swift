@@ -103,6 +103,8 @@ struct HeldPicture {
 
     @ObservationIgnored private(set) var links: [ItemID: Link] = [:]
     @ObservationIgnored private(set) var spaces: [GroupID: SpaceLink<ItemID, GroupID>] = [:]
+    /// Where the headings tell of themselves.
+    @ObservationIgnored let headings = HeadingDesk<GroupID>()
     @ObservationIgnored private(set) var groups: [GroupID: GroupLink<ItemID>] = [:]
     /// The groups that were told of since the rows last followed their items.
     @ObservationIgnored private var changed: Set<GroupID> = []
@@ -120,6 +122,7 @@ struct HeldPicture {
     @ObservationIgnored weak var stage: StageView? {
         didSet {
             stage?.edges.sizeChanged = { [weak self] in self?.lookSoon(isResized: true) }
+            stage?.edges.headings = { [weak self] in self?.headings.places ?? [] }
             stage?.windowResized = { [weak self] in
                 guard let self, held != nil else { return }
                 // SwiftUI lays out a turn later, and an event before that would already count from the new layout: the
@@ -174,6 +177,10 @@ struct HeldPicture {
     /// Whether the app was told of two `LazyReorderForEach` with one group.
     @ObservationIgnored private(set) var isToldOfShared = false
     #endif
+
+    init() {
+        headings.changed = { [weak self] in self?.headingChanged($0) }
+    }
 
     // MARK: Rows and groups
 
@@ -449,6 +456,18 @@ struct HeldPicture {
         link.space = new
     }
 
+    private func countFromContainer(_ link: HeadingLink) {
+        guard let told = link.inWindow, let containerPlace else { return }
+        link.place = HeadingFrame(frame: containerPlace.inside(told.frame), visible: told.visible.map(containerPlace.inside))
+    }
+
+    /// A heading came, went or moved: it may lie over another part of its list now.
+    private func headingChanged(_ link: HeadingLink) {
+        countFromContainer(link)
+        for id in pulses.keys { followPulse(of: id) }
+        listChanged()
+    }
+
     func appeared(_ id: ItemID, _ link: Link) {
         links[id] = link
         // The container may have moved while the row was out of view, and SwiftUI may tell it nothing now.
@@ -612,6 +631,10 @@ struct HeldPicture {
                 countFromContainer(link)
                 isCounted = true
             }
+            for link in headings.links.values where link.inWindow != nil {
+                countFromContainer(link)
+                isCounted = true
+            }
         }
         // After the pointer is moved. Some of them may have been told before the container was, and counted from where it
         // stood: the line and a pulse are not left there.
@@ -689,9 +712,21 @@ struct HeldPicture {
         return edges.part(of: row.frame, around: start, in: visible, areas: areas) ?? row.seen
     }
 
+    /// Whether a press is on a heading, also on one that is seen in a margin of its list. What lies under it is not
+    /// taken. A click or a button in it works as before: the library only takes nothing there.
+    private func isHeading(at point: CGPoint) -> Bool {
+        headings.places.contains { heading in
+            guard heading.frame.contains(point) else { return false }
+            // Beside the part without margins only a heading of the list that is on top there counts.
+            guard let visible = heading.visible, !visible.contains(point), let edges = stage?.edges else { return true }
+            edges.start(at: point, areas: areas)
+            return edges.isList(of: visible)
+        }
+    }
+
     private func take(at start: CGPoint, takesPicture: Bool) {
         press += 1
-        guard bounds?.contains(start) ?? true, stage?.otherButtons.isAnyDown != true,
+        guard bounds?.contains(start) ?? true, stage?.otherButtons.isAnyDown != true, !isHeading(at: start),
               let (id, link) = links.first(where: { $0.value.row?.isUnder(start) == true }) ?? inMargin(start), let row = link.row,
               order.contains(row.group), link.canBeTaken(at: start)
         else {
@@ -702,7 +737,9 @@ struct HeldPicture {
         #if DEBUG
         tellIfShared(row: id)
         #endif
-        let seen = allSeen(of: row, pressedAt: start)
+        let all = allSeen(of: row, pressedAt: start)
+        // Without what a heading lies over, which would be in the picture.
+        let seen = row.visible.map { HeadingCover.part(of: all, around: start.y, of: $0, without: headings.places) } ?? all
         if takesPicture, let stage {
             let area = stage.onPixels(seen)
             if let image = stage.picture(of: area) { stage.show(image, at: area) }
@@ -731,7 +768,7 @@ struct HeldPicture {
         let edges = stage?.edges, size = edges?.contentSize
         let target = ownPlace() ?? Target.find(
             at: edges?.inList(pointer) ?? pointer, in: bounds, list: edges?.seenList, rows: links.values.compactMap(\.row),
-            spaces: spaces.values.compactMap(\.space).map { $0.holding(size) }
+            spaces: spaces.values.compactMap(\.space).map { $0.holding(size) }, headings: headings.places
         )
         return target.flatMap { order.contains($0.group) && takesHeld($0.group) ? $0 : nil }
     }
@@ -742,14 +779,19 @@ struct HeldPicture {
     /// empty group, it is as at the edge of the rows between the margins.
     private func ownPlace() -> Target? {
         guard let held, let row = links[held]?.row, let area = row.visible, !area.contains(pointer),
-              bounds?.contains(pointer) ?? true, let edges = stage?.edges, edges.isList(of: area), let seen = edges.seenList, seen.contains(pointer)
+              bounds?.contains(pointer) ?? true, let edges = stage?.edges, edges.isList(of: area), let seen = edges.seenList, seen.contains(pointer),
+              !isHeading(at: pointer)
         else { return nil }
         let list = links.values.compactMap(\.row).filter { $0.visible == area }
         func distance(to frame: CGRect) -> CGFloat { max(frame.minY - pointer.y, pointer.y - frame.maxY, 0) }
         let own = distance(to: row.frame), empty = spaces.values.compactMap(\.space).filter { $0.visible == area }
         guard (list.map(\.frame) + empty.map(\.frame)).allSatisfy({ distance(to: $0) >= own }) else { return nil }
-        // With all that is seen of the list, so that the line is not held back at the margin.
-        return .beside(Place(beside: RowFrame(id: row.id, group: row.group, frame: row.frame, visible: seen), at: pointer, in: list))
+        // With all that is seen of the list, so that the line is not held back at the margin. Never under a heading: below
+        // the ones at the upper edge, or above them for a row that is seen only there, in the margin.
+        let below = HeadingCover.cut(seen, of: area, under: headings.places)
+        let isAbove = pointer.y < area.minY && row.frame.maxY <= below.minY
+        let open = isAbove ? HeadingCover.part(of: seen, around: pointer.y, of: area, without: headings.places) : below
+        return .beside(Place(beside: RowFrame(id: row.id, group: row.group, frame: row.frame, visible: open), at: pointer, in: list))
     }
 
     /// Within its own group an item can always be moved.
@@ -874,7 +916,7 @@ struct HeldPicture {
         let margins = row.visible.flatMap { area in
             stand.flatMap { stage?.edges.margins(for: area, in: $0, across: row.frame, areas: areas()) }
         } ?? EdgeScroller.Margins()
-        let area = row.visible.map(margins.around)
+        let area = row.visible.map { pulseArea(of: $0, margins: margins) }
         guard !(area.map(row.frame.intersection) ?? row.frame).isEmpty else { return }
         endPulse(of: item)
         let band = stage?.pulse(around: row.frame, in: area ?? bounds, since: release) { [weak self] band in
@@ -884,6 +926,11 @@ struct HeldPicture {
         if let band { pulses[item] = (band, link, row, margins) }
     }
 
+    /// Where a pulse around a row may be seen: not over a heading at the upper edge of the list.
+    private func pulseArea(of visible: CGRect, margins: EdgeScroller.Margins) -> CGRect {
+        HeadingCover.cut(margins.around(visible), of: visible, under: headings.places)
+    }
+
     /// A pulse goes with its row: the list may scroll, or another item come in above. It is taken away when the row is
     /// gone, has another size, or is in another group.
     private func followPulse(of item: ItemID) {
@@ -891,7 +938,8 @@ struct HeldPicture {
         guard links[item] === link, !link.isLost, let row = link.row, row.group == last.group,
               abs(row.frame.width - last.frame.width) < 0.5, abs(row.frame.height - last.frame.height) < 0.5
         else { return endPulse(of: item) }
-        guard row != last, let area = row.visible.map(margins.around) ?? bounds ?? stage?.bounds else { return }
+        // Also when the row stands: a heading may have come over it.
+        guard let area = row.visible.map({ pulseArea(of: $0, margins: margins) }) ?? bounds ?? stage?.bounds else { return }
         band.follow(row.frame, in: area)
         // With the size it started with, so that many small changes add up.
         pulses[item]?.row = RowFrame(id: item, group: row.group, frame: CGRect(origin: row.frame.origin, size: last.frame.size), visible: row.visible)
@@ -1063,7 +1111,7 @@ struct HeldPicture {
         }
         // As the rows would have shifted without that step.
         let hasJumped = wasLost || LandingScroll.hasJumped(
-            line: landing.line, visible: landing.stand.visible, space: landing.space, moved: before - landing.stand.start,
+            line: landing.line, visible: HeadingCover.cut(landing.stand.visible, of: landing.stand.visible, under: headings.places), space: landing.space, moved: before - landing.stand.start,
             shifts: landing.seen.lazy.compactMap { id, y in self.links[id]?.row.map { $0.frame.minY + scrolled - y } },
             of: landing.seen.count, left: landing.height + landing.space, came: row.height + landing.space,
             isAllMoved: isAllMoved(landing)

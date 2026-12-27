@@ -29,7 +29,8 @@ nonisolated struct SpaceFrame<GroupID: Hashable & Sendable>: Equatable, Sendable
     var seen: CGRect { visible.map(frame.intersection) ?? frame }
 
     /// What can't be seen takes no item: enough of it has to be there to be painted, or all of a lower one.
-    var canTakeItem: Bool { !seen.isEmpty && seen.height >= min(frame.height, 8) }
+    /// - Parameter seen: what is seen of it.
+    func canTakeItem(seen: CGRect) -> Bool { !seen.isEmpty && seen.height >= min(frame.height, 8) }
 
     /// Whether the list holds nothing but this, with no heading and no padding, and does not scroll.
     var isWholeList: Bool {
@@ -68,13 +69,24 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
     /// Each list has its own part of the container, so only the one under the pointer counts. One that holds
     /// nothing but an empty group is painted as far as it is seen, with its margins.
     ///
+    /// Over a heading that lies over rows the pointer means what is seen right below it, see ``HeadingCover``.
+    ///
     /// Only looks at what it is given, that on screen: no work here grows with the list.
-    /// - Parameter list: where the list under the pointer is seen with its margins, if that is known.
+    /// - Parameters:
+    ///   - list: where the list under the pointer is seen with its margins, if that is known.
+    ///   - headings: those of all lists.
     /// - Returns: `nil` when the pointer is not over the part of a list that can be seen.
     static func find(
-        at pointer: CGPoint, in container: CGRect?, list whole: CGRect? = nil, rows: some Collection<RowFrame<ItemID, GroupID>>, spaces: some Collection<SpaceFrame<GroupID>>
+        at pointer: CGPoint, in container: CGRect?, list whole: CGRect? = nil, rows: some Collection<RowFrame<ItemID, GroupID>>, spaces: some Collection<SpaceFrame<GroupID>>,
+        headings: [HeadingFrame] = []
     ) -> Self? {
         guard container?.contains(pointer) ?? true else { return nil }
+        // What no heading lies over, of the list under the pointer: the smallest that holds it, where a list is in another.
+        let under = headings.compactMap(\.visible).filter { $0.contains(pointer) }.min { $0.width * $0.height < $1.width * $1.height }
+        let open = under.map { HeadingCover.cut($0, of: $0, under: headings) }
+        var pointer = pointer
+        if let open { pointer.y = max(pointer.y, open.minY) }
+        func seen(_ space: SpaceFrame<GroupID>) -> CGRect { open.map(space.seen.intersection) ?? space.seen }
         // As near to two, the lower one counts: which it is never depends on the order they come in.
         func isNearer(_ one: CGRect, _ other: CGRect) -> Bool {
             func distance(_ frame: CGRect) -> CGFloat { max(frame.minY - pointer.y, pointer.y - frame.maxY, 0) }
@@ -82,14 +94,14 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
         }
         let list = rows.filter { $0.visible?.contains(pointer) ?? true }
         let row = list.min { isNearer($0.frame, $1.frame) }
-        let empty = spaces.filter { $0.canTakeItem && $0.visible?.contains(pointer) ?? true }
+        let empty = spaces.filter { $0.visible?.contains(pointer) ?? true && $0.canTakeItem(seen: seen($0)) }
         let space = empty.min { isNearer($0.frame, $1.frame) }
         if let space, let visible = space.visible, list.isEmpty, empty.count == 1, space.isWholeList {
             let area = whole ?? visible
             return .emptyGroup(space.group, area: container.map(area.intersection) ?? area)
         }
         // At the same place the row counts: the space of a group that just got an item may still be known.
-        if let space, row.map({ isNearer(space.frame, $0.frame) }) ?? true { return .emptyGroup(space.group, area: space.seen) }
-        return row.map { .beside(DropPlace(beside: $0, at: pointer, in: list)) }
+        if let space, row.map({ isNearer(space.frame, $0.frame) }) ?? true { return .emptyGroup(space.group, area: seen(space)) }
+        return row.map { .beside(DropPlace(beside: $0, at: pointer, in: list, below: open?.minY)) }
     }
 }

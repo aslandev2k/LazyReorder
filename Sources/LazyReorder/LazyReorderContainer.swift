@@ -71,8 +71,8 @@ extension View {
     /// No list, group or row may be turned or mirrored inside this view, with `rotationEffect` or a negative
     /// `scaleEffect`. What is inside a row may be, a handle too.
     ///
-    /// Headings that stay at the top (`pinnedViews: .sectionHeaders`) are not supported yet: a press or a
-    /// drop on one means the row under it.
+    /// Wrap a heading that stays at the top (`pinnedViews: .sectionHeaders`) in ``LazyReorderHeading``: else a press
+    /// or a drop on it means the row under it. Footers that stay in view are not known.
     ///
     /// ```swift
     /// ScrollView {
@@ -166,6 +166,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Pictur
         let _ = state.note(order: groups)
         content
             .environment(state)
+            .environment(state.headings)
             // An animation of the app's own must not make a dropped item slide.
             .transaction {
                 guard state.isLanding else { return }

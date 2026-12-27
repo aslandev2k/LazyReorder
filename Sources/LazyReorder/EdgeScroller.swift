@@ -27,6 +27,8 @@ final class EdgeScroller: NSObject {
     private var growth: (any NSObjectProtocol)?
     /// Told after it, for the one who has to look for the place again.
     var sizeChanged: (() -> Void)?
+    /// Where the headings of all lists stand now: what lies under one is not seen after a drop.
+    var headings: () -> [HeadingFrame] = { [] }
     /// The list the item was taken from. It is looked for once in each drag, with the first point.
     private weak var firstList: NSScrollView?
     private var isStarted = false
@@ -363,13 +365,17 @@ final class EdgeScroller: NSObject {
     /// The height of all the list of a drop holds, as SwiftUI guesses it now.
     func height(of stand: Stand) -> CGFloat { stand.list.documentView?.frame.height ?? 0 }
 
+    /// Where the list of a drop can be seen, without its margins and below the headings at its upper edge. Asked for
+    /// each time: after a scroll another heading may be there.
+    private func open(_ list: NSScrollView) -> CGRect? { visible(list).map { HeadingCover.cut($0, of: $0, under: headings()) } }
+
     /// Scrolls back toward where the list stood, by the least that shows a row.
     /// - Parameters:
     ///   - height: the row's before the drop. The app may show the item taller or lower from then on.
     ///   - line: where a row of that height would end (down), or any row start (up), if the list stood as before. Never
     ///     further than that: a row that is there was not shifted.
     func show(_ row: CGRect, height: CGFloat, in stand: Stand, isDown: Bool, line: CGFloat) {
-        guard let visible = visible(stand.list) else { return }
+        guard let visible = open(stand.list) else { return }
         // Whole pixels, so that the rows stay as sharp as they are.
         func whole(_ way: CGFloat) -> CGFloat { max(0, (way / pixel).rounded(.up) * pixel) }
         let way = isDown
@@ -381,7 +387,9 @@ final class EdgeScroller: NSObject {
     /// Scrolls so that the item of a drop is seen, as ``LandingScroll`` says, and not past the start or end of the list.
     /// - Returns: whether it scrolled.
     @discardableResult func show(_ item: CGRect, place: CGFloat?, in stand: Stand) -> Bool {
-        guard let visible = visible(stand.list), let seen = seen(stand.list) else { return false }
+        guard let whole = visible(stand.list), let all = seen(stand.list) else { return false }
+        let headings = headings()
+        let visible = HeadingCover.cut(whole, of: whole, under: headings), seen = HeadingCover.cut(all, of: whole, under: headings)
         let way = LandingScroll.way(item: item, visible: visible, seen: seen, place: place), clip = stand.list.contentView
         // Nearly every drop: the list is not even asked where it ends.
         guard way != 0 else { return false }
@@ -394,7 +402,7 @@ final class EdgeScroller: NSObject {
 
     /// Scrolls by the least that shows all of a row, or the start of one that is higher than the list.
     func show(_ row: CGRect, in stand: Stand) {
-        guard let visible = visible(stand.list) else { return }
+        guard let visible = open(stand.list) else { return }
         let above = row.minY - visible.minY, below = row.maxY - visible.maxY
         if above < 0 { scroll(stand.list, by: (above / pixel).rounded(.down) * pixel) }
         else if below > 0 { scroll(stand.list, by: (min(above, below) / pixel).rounded(.up) * pixel) }

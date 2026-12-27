@@ -28,10 +28,12 @@ nonisolated struct DropPlace<ItemID: Hashable & Sendable, GroupID: Hashable & Se
 
     /// The upper half of a row is before it, the lower half after it. In a gap, or over something that
     /// is no row, it is given the nearest one: see ``DropTarget``.
-    /// - Parameter list: the rows on screen of the list the row is in.
-    init(beside row: RowFrame<ItemID, GroupID>, at pointer: CGPoint, in list: [RowFrame<ItemID, GroupID>]) {
+    /// - Parameters:
+    ///   - list: the rows on screen of the list the row is in.
+    ///   - top: the list is seen from here on only: a heading lies over what is above.
+    init(beside row: RowFrame<ItemID, GroupID>, at pointer: CGPoint, in list: [RowFrame<ItemID, GroupID>], below top: CGFloat? = nil) {
         let isAfter = pointer.y >= row.frame.midY
-        self.init(row: row.id, group: row.group, isAfter: isAfter, line: Self.line(isAfter: isAfter, of: row, in: list))
+        self.init(row: row.id, group: row.group, isAfter: isAfter, line: Self.line(isAfter: isAfter, of: row, in: list, below: top))
     }
 
     init(row: ItemID, group: GroupID, isAfter: Bool, line: CGRect) {
@@ -43,7 +45,7 @@ nonisolated struct DropPlace<ItemID: Hashable & Sendable, GroupID: Hashable & Se
 
     /// In the middle of the gap between two rows of a group, so that "after this one" and "before the
     /// next one" are the same line.
-    private static func line(isAfter: Bool, of row: RowFrame<ItemID, GroupID>, in list: [RowFrame<ItemID, GroupID>]) -> CGRect {
+    private static func line(isAfter: Bool, of row: RowFrame<ItemID, GroupID>, in list: [RowFrame<ItemID, GroupID>], below top: CGFloat?) -> CGRect {
         let others = list.lazy.filter { $0.group == row.group && $0.id != row.id }.map(\.frame)
         var y: CGFloat
         if isAfter {
@@ -53,9 +55,10 @@ nonisolated struct DropPlace<ItemID: Hashable & Sendable, GroupID: Hashable & Se
             let last = others.map(\.maxY).filter { $0 <= row.frame.minY + 0.5 }.max()
             y = ((last ?? row.frame.minY) + row.frame.minY) / 2
         }
-        // The whole line can be seen, also at the very start and end of the visible part.
-        if let visible = row.visible, visible.height > lineHeight {
-            y = min(max(y, visible.minY + lineHeight / 2), visible.maxY - lineHeight / 2)
+        // The whole line can be seen, also at the very start and end of the visible part, and never under a heading.
+        if let visible = row.visible {
+            let upper = max(visible.minY, top ?? visible.minY)
+            if visible.maxY - upper > lineHeight { y = min(max(y, upper + lineHeight / 2), visible.maxY - lineHeight / 2) }
         }
         // As wide as the row, as far as that is seen.
         let left = max(row.frame.minX, row.visible?.minX ?? -.infinity), right = min(row.frame.maxX, row.visible?.maxX ?? .infinity)

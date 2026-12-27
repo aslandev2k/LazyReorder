@@ -8,6 +8,7 @@ extension CheckRun {
         try await checkEmptyLastAndHeading()
         try await checkEmptied()
         try await checkMovedOn()
+        try await checkPinnedHeading()
     }
 
     private static let x: CGFloat = 40
@@ -95,6 +96,59 @@ extension CheckRun {
         check("no other row has the text", others.count == 8 && !others.contains(text), seen: "\(others.filter { $0 == text }.count) of \(others.count)", wanted: "0 of 8")
     }
 
+    // MARK: A heading that stays in view
+
+    /// Scrolled by 200 the first heading lies over item 4, and item 5 is right below it. The app has turned scrolling
+    /// off, so the list stands while the pointer is near its top.
+    private func checkPinnedHeading() async throws {
+        let name = "a heading that stays in view"
+        var list = try await showPinned(marked: 4)
+        let onHeading = CGPoint(x: Self.x, y: 12), below = CGPoint(x: Self.x, y: 250), row = CGPoint(x: Self.x, y: 70)
+        // First what shows that a press can take a row here at all.
+        try await list.hand.drag(from: row, to: below)
+        _ = try await list.isStill()
+        var look = try await list.look()
+        check("\(name): a press right below it takes the row", look.line != nil, seen: "line \(look.line.map { "\($0)" } ?? "none")", wanted: "a line")
+        try await list.hand.move(to: row)
+        _ = try await list.hand.letGo(at: row)
+        _ = try await list.isStill()
+        try await list.hand.drag(from: onHeading, to: below)
+        _ = try await list.isStill()
+        look = try await list.look()
+        check(
+            "\(name): a press on it takes nothing", look.line == nil && look.marked.isEmpty && look.dimmed.isEmpty,
+            seen: "line \(look.line.map { "\($0)" } ?? "none"), item 4 at \(look.marked.map(words)) in list at \(look.place)", wanted: "no line, item 4 hidden"
+        )
+        _ = try await list.hand.letGo(at: below)
+        _ = try await list.isStill()
+        check("\(name): and moves nothing", list.model.calls.isEmpty, seen: "\(list.model.calls.count)", wanted: "0")
+
+        // Item 10, at 236 to 275, onto the heading.
+        list = try await showPinned(marked: 10)
+        let line = Int(DemoGroup.headingHeight) + 1
+        try await list.hand.drag(from: Self.grab(PixelRange(top: 236, bottom: 275)), to: onHeading)
+        let (held, count) = try await list.look(heldAt: onHeading, grip: Self.grip)
+        check(
+            "\(name): over it the line is right below it", held.line.map { abs($0 - CGFloat(line)) <= 1.5 } ?? false,
+            seen: "line \(held.line.map { "\($0)" } ?? "none") in look \(count)", wanted: "line \(line)"
+        )
+        try await letGo(list, 10, at: onHeading, group: 0, before: 5, name, row: PixelRange(top: 36, bottom: 75))
+    }
+
+    private func showPinned(marked: Int) async throws -> CheckList {
+        guard let demoCase = DemoCase.all.first(where: { $0.id == "pinned-headings" }) else { throw RunFailure("there is no case pinned-headings") }
+        var look = demoCase.look
+        look.hasPulse = false
+        let model = DemoModel(lists: demoCase.lists, way: .library, markedItem: marked, look: look)
+        model.showsScrollers = false
+        let list = try await show(model) { CheckList.content($0).scrollDisabled(true) }
+        guard let scroller = list.scroller else { throw RunFailure("there is no list") }
+        scroller.contentView.scroll(to: CGPoint(x: 0, y: 200))
+        scroller.reflectScrolledClipView(scroller.contentView)
+        guard try await list.isStill(), list.place == 200 else { throw RunFailure("the list does not stand at 200") }
+        return list
+    }
+
     // MARK: Drops
 
     private enum Place {
@@ -159,14 +213,15 @@ extension CheckRun {
         )
     }
 
-    private func letGo(_ list: CheckList, _ item: Int, at point: CGPoint, group: Int, before: Int?, _ name: String) async throws {
+    /// - Parameter row: where the item is to be seen then. `nil`: where the heights of the list say.
+    private func letGo(_ list: CheckList, _ item: Int, at point: CGPoint, group: Int, before: Int?, _ name: String, row wanted: PixelRange? = nil) async throws {
         _ = try await list.hand.letGo(at: point)
         guard try await check("\(name): the app is told once", within: 2, wanted: "1", { list.model.calls.count == 1 }, seen: { "\(list.model.calls.count)" }) else { return }
         let call = list.model.calls[0]
         func words(_ group: Int, _ before: Int?) -> String { "Group \(group + 1), \(before.map { "before Item \($0)" } ?? "at the end")" }
         check("\(name): it goes there", call.item == item && call.group == group && call.before == before, seen: words(call.group, call.before), wanted: words(group, before))
         try await RunApp.wait("the first frame after the drop is read", limit: 2) { list.landing != nil }
-        guard let row = list.row(of: item) else { throw RunFailure("\(name): the item is gone") }
+        guard let row = wanted ?? list.row(of: item) else { throw RunFailure("\(name): the item is gone") }
         func isRight(_ look: CheckList.Look?) -> Bool {
             guard let look, let first = look.marked.first, let last = look.marked.last else { return false }
             // A control in the row may cut it in two.

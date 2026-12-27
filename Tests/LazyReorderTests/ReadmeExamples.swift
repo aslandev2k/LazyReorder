@@ -90,6 +90,52 @@ extension Readme {
             }
         }
 
+        struct PinnedHeadings: View {
+            @State private var groups = parts
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack(pinnedViews: .sectionHeaders) {
+                        ForEach(groups) { group in
+                            Section {
+                                LazyReorderForEach(group.items, in: group.id) { item in
+                                    Row(item: item)
+                                }
+                            } header: {
+                                LazyReorderHeading(of: group.id) {
+                                    Text(group.title).frame(maxWidth: .infinity, alignment: .leading).background(.background)
+                                }
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+                    move.apply(to: &groups, items: \.items)
+                }
+            }
+        }
+
+        struct PinnedHeading: View {
+            @State private var items = parts[0].items
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack(pinnedViews: .sectionHeaders) {
+                        Section {
+                            LazyReorderForEach(items) { item in
+                                Row(item: item)
+                            }
+                        } header: {
+                            LazyReorderHeading {
+                                Text("All items").frame(maxWidth: .infinity, alignment: .leading).background(.background)
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+            }
+        }
+
         struct Columns: View {
             @State private var columns = parts
 

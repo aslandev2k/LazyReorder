@@ -47,9 +47,9 @@ About 1 minute. A list that scrolls by itself while an item is held.
 
 ### groups
 
-About 1 minute. Items in groups, empty ones too, and rows that go from one to another.
+About 1 minute. Items in groups, empty ones too, rows that go from one to another, and headings that stay in view.
 
-    swift test --filter '^LazyReorderTests\..*(ShownGroupsTests/)'
+    swift test --filter '^LazyReorderTests\..*(ShownGroupsTests/|HeadingTests/)'
 
 ### groups-at-edges
 
@@ -128,6 +128,7 @@ About 1 minute. What an app can choose and is told, and the examples of the READ
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
 | `DropRule.swift`, `DropTarget.swift`, `LazyReorderMove.swift` | rules, groups, two-lists |
 | `EmptySpace.swift` | rules, groups, two-lists, moving-rows |
+| `HeadingCover.swift`, `LazyReorderHeading.swift` | groups |
 | `EdgeScroll.swift` | rules, edge-drops, edge-scroll |
 | `FarStep.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
 | `GroupItems.swift` | rules, locks, groups, two-lists |
