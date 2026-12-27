@@ -36,6 +36,9 @@ extension CheckRun {
         var isAtOnce = false
         /// Whether the button is up after it.
         var isRelease = false
+        /// Whether the app loses the keyboard. macOS does not always give it back, and then a drag that does not land
+        /// says nothing about the library.
+        var isAppLoss = false
         let act: () async throws -> Void
         /// What is left to do before the next drag, such as to let the key go.
         var after: () async throws -> Void = {}
@@ -75,6 +78,11 @@ extension CheckRun {
         }
 
         // The events come one after the other: when the next item is held, all of the last drag is over.
+        // What came in front before this press is over by now, unless it still is there.
+        watchKeyboard()
+        let notices = end.isAppLoss ? KeyboardNotices(list.window) : nil
+        defer { notices?.stop() }
+        let hadKeyboard = hasKeyboard(list.window)
         try await hand.drag(from: start, to: away)
         let (next, _) = try await list.look(heldAt: away)
         check(
@@ -83,7 +91,11 @@ extension CheckRun {
         )
         let rows = CheckList.rowsAbove(away.y, place: next.place, count: before.count), wanted = rows < before.count ? before[rows] : nil
         _ = try await hand.letGo(at: away)
-        try await RunApp.wait("the next drag lands", limit: 2) { !model.calls.isEmpty }
+        do { try await RunApp.wait("the next drag lands", limit: 2) { !model.calls.isEmpty } } catch is RunFailure where end.isAppLoss {}
+        if end.isAppLoss {
+            let kept = hadKeyboard && notices?.isLost == false && hasKeyboard(list.window)
+            if let failure = Self.failure(hasLanded: !model.calls.isEmpty, hadKeyboard: kept, front: front) { throw failure }
+        }
         let there = try await row(in: list), top = Int(CheckList.row(isDown ? rows - 1 : rows).y) - 20
         check(
             "\(end.name): the next drag starts at once and lands",
@@ -278,14 +290,33 @@ extension CheckRun {
     /// run. No window of another app is changed.
     private func checkAppLoss(_ list: CheckList) async throws {
         let window = list.window
-        try await checkEnd(End(name: "the app loses the keyboard") {
+        try await checkEnd(End(name: "the app loses the keyboard", isAppLoss: true) {
             NSApp.hide(nil)
             try await RunApp.wait("the demo is hidden and not active", limit: 3) { NSApp.isHidden && !NSApp.isActive }
             NSApp.unhideWithoutActivation()
             try await RunApp.wait("the demo is shown again", limit: 3) { !NSApp.isHidden && window.isVisible }
         } after: {
-            try await RunApp.takeKeyboard(window)
+            self.watchKeyboard()
+            do { try await RunApp.takeKeyboard(window) } catch let timeout as RunFailure {
+                throw Self.noKeyboard(front: self.front, timeout: timeout)
+            }
         }, in: list)
+    }
+
+    /// Why the step in which the app loses the keyboard fails, or `nil` if the next drag landed.
+    /// - Parameters:
+    ///   - hadKeyboard: whether the demo was active with its window the key one, from the press to the end of the wait.
+    ///   - front: the other apps that were in front meanwhile. With one of them the demo did not have the keyboard either.
+    static func failure(hasLanded: Bool, hadKeyboard: Bool, front: [String]) -> RunFailure? {
+        if hasLanded { return nil }
+        return hadKeyboard && front.isEmpty ? RunFailure("the next drag did not land") : noKeyboard(front: front)
+    }
+
+    /// - Parameter timeout: what was waited for in vain, when it was the keyboard itself.
+    static func noKeyboard(front: [String], timeout: RunFailure? = nil) -> RunFailure {
+        let apps = front.isEmpty ? "" : ". In front was: \(front.joined(separator: ", "))"
+        let wait = timeout.map { ". \($0.message)" } ?? ""
+        return RunFailure("macOS did not give the keyboard back, so it is not known whether the next drag lands\(apps)\(wait)")
     }
 
     // MARK: Words
@@ -295,6 +326,22 @@ extension CheckRun {
     }
     private func words(_ ranges: [PixelRange]) -> String { ranges.isEmpty ? "none" : ranges.map { "\($0.top)-\($0.bottom)" }.joined(separator: " and ") }
     private func words(_ before: Int?) -> String { before.map { "Item \($0)" } ?? "none" }
+}
+
+/// Notes a loss of the keyboard, also one that is over before anybody asks.
+private final class KeyboardNotices {
+    private(set) var isLost = false
+    private var notices: [any NSObjectProtocol] = []
+
+    init(_ window: NSWindow) {
+        notices = [(NSWindow.didResignKeyNotification, window), (NSApplication.didResignActiveNotification, NSApplication.shared)].map { name, sender in
+            NotificationCenter.default.addObserver(forName: name, object: sender, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.isLost = true }
+            }
+        }
+    }
+
+    func stop() { notices.forEach(NotificationCenter.default.removeObserver) }
 }
 
 /// Counts the keys that get as far as the app: what a drag takes for itself never does.

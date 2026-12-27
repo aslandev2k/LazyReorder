@@ -15,6 +15,15 @@ final class CheckRun {
     /// The app in front now if it is not this one, and all that were since the last check.
     private var other: String?
     private var others: [String] = []
+    /// All that were since the last `watchKeyboard()`: a `check` on the way does not empty these.
+    private var since: [String] = []
+    /// The apps that were in front of this one since then, and the one that is now.
+    var front: [String] { other.map { since.contains($0) ? since : since + [$0] } ?? since }
+
+    /// From here on `front` tells who else had the keyboard.
+    func watchKeyboard() { since = [] }
+    /// Whether the demo is active, with this window the key one. Another one in a test: that one takes the keyboard from nobody.
+    var hasKeyboard: (NSWindow) -> Bool = { NSApp.isActive && $0.isKeyWindow }
 
     init(isOffScreen: Bool = false, frame: ((NSView) -> Void)? = nil) {
         (self.isOffScreen, self.frame) = (isOffScreen, frame)
@@ -31,6 +40,7 @@ final class CheckRun {
     func cameToFront(_ app: String?) {
         other = app
         if let app, !others.contains(app) { others.append(app) }
+        if let app, !since.contains(app) { since.append(app) }
     }
 
     /// Beside the screen, frames come from here on until the task is canceled.
