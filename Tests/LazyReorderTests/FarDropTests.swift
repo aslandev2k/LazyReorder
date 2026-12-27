@@ -109,6 +109,7 @@ extension ShownListTests {
             try jump(list, 0.8)
             let place = try row(list, at: 300)
             list.model.parts[0].items.removeAll { $0.id != held && $0.id < place.id - 4_000 }
+            // Whether the list is drawn before the drop is what the two cases differ in.
             if isDrawn { list.settle(20) }
             _ = try dropLower(list, from: start)
         }

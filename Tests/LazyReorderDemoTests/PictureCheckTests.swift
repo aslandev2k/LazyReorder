@@ -107,6 +107,7 @@ extension MainThreadTests {
                     try await Task.sleep(for: .milliseconds(10))
                     now = try await list.look()
                 }
+                #expect(now.line == line, "waited 1 s in vain for the line at \(line), at last \(now)")
                 look(line, now, stage.heldLayer?.frame)
             }
             try mouse(.leftMouseUp, -50)

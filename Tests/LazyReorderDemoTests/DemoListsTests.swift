@@ -83,8 +83,8 @@ extension MainThreadTests {
             let view = NSHostingView(rootView: DemoListsView(model: model))
             view.sizingOptions = []
             window.contentView = view
-            view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
+            func areBuilt() -> Bool { view.layoutSubtreeIfNeeded(); return (14...20).contains(model.built.inList.now) }
+            try await RunApp.wait("14 to 20 rows are built", limit: 2, until: areBuilt)
             #expect((14...20).contains(model.built.inList.now))
 
             func scrollers(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollers) }
@@ -93,10 +93,12 @@ extension MainThreadTests {
                 long.contentView.scroll(to: CGPoint(x: 0, y: y))
                 long.reflectScrolledClipView(long.contentView)
                 view.layoutSubtreeIfNeeded()
+                // Not a wait for anything: a moment for SwiftUI between two steps, as between two frames.
                 try await Task.sleep(for: .milliseconds(2))
             }
             #expect(long.contentView.bounds.minY > 70_000)
             // Rows that are scrolled away are counted out again.
+            try await RunApp.wait("the rows that are scrolled away are counted out", limit: 2, until: areBuilt)
             #expect((14...20).contains(model.built.inList.now))
             #expect(model.built.inList.highest < 60)
             #expect(!window.isVisible)
@@ -115,9 +117,8 @@ extension MainThreadTests {
             view.sizingOptions = []
             window.contentView = view
 
-            func seen() async throws -> [PixelRange] {
+            func seen() throws -> [PixelRange] {
                 view.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(100))
                 let picture = try #require(NSBitmapImageRep(
                     bitmapDataPlanes: nil, pixelsWide: 760, pixelsHigh: 640, bitsPerSample: 8, samplesPerPixel: 4,
                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 760 * 4, bitsPerPixel: 32
@@ -133,7 +134,17 @@ extension MainThreadTests {
             }
             for next in [nil, 2, 8] as [Int?] {
                 if let next { model.move(5, toGroup: 0, before: next) }
-                let marked = try await seen(), slot = try planned()
+                let slot = try planned()
+                func isThere(_ marked: [PixelRange]) -> Bool {
+                    marked.count == 1 && abs(CGFloat(marked[0].top) - slot.lowerBound) <= 1 && abs(CGFloat(marked[0].bottom + 1) - slot.upperBound) <= 1
+                }
+                // Until it is drawn there, or 2 s: the lines below say what was drawn instead.
+                var marked = try seen()
+                let end = ContinuousClock.now + .seconds(2)
+                while !isThere(marked), .now < end {
+                    try await Task.sleep(for: .milliseconds(5))
+                    marked = try seen()
+                }
                 #expect(marked.count == 1)
                 #expect(abs(CGFloat(marked.first?.top ?? -99) - slot.lowerBound) <= 1)
                 #expect(abs(CGFloat((marked.first?.bottom ?? -99) + 1) - slot.upperBound) <= 1)

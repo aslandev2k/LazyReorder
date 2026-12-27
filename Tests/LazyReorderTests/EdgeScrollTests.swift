@@ -26,11 +26,14 @@ struct EdgeScrollTests {
     }
 
     /// The measuring run drops 70 points from an edge.
+    @Test func seventyPointsFromAnEdgeAreOutsideItsArea() {
+        #expect(EdgeScroll.pull(at: at(70), in: CGRect(x: 0, y: 0, width: 100, height: 640)) == 0)
+    }
+
     @Test(arguments: [0, 1, 40, 100, 128, 255, 256, 640, 4_000] as [CGFloat]) func theAreasNeverMeet(height: CGFloat) {
         let area = EdgeScroll.area(height: height), list = CGRect(x: 0, y: 0, width: 100, height: height)
         #expect(area <= 64 && area <= height / 4)
         #expect(EdgeScroll.pull(at: at(height / 2), in: list) == 0)
-        #expect(EdgeScroll.pull(at: at(70), in: CGRect(x: 0, y: 0, width: 100, height: 640)) == 0)
     }
 
     @Test func itStartsFromNothingAndGetsFasterLater() {

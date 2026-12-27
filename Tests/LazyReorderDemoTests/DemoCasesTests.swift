@@ -148,16 +148,23 @@ extension MainThreadTests {
             try await RunApp.wait("the item is deleted", limit: 2) { model.lists.itemCount == 3 }
 
             let short = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
+            /// Waits for the change of one that is held on: it starts now and its delay is longer, so when it has its
+            /// change, the time of those that were let go before is over too.
+            func waitForAHeldOne() async throws {
+                let held = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(40))
+                held.note(.active)
+                try await RunApp.wait("the item of the one held on is deleted", limit: 2) { held.lists.itemCount == 3 }
+            }
             short.note(.active)
             short.note(.ended(.cancel))
-            try await Task.sleep(for: .milliseconds(100))
+            try await waitForAHeldOne()
             #expect(short.lists == lists)
 
             // Let go when the time is over, before the change could run.
             let late = DemoModel(lists: lists, change: .delete(1), changeDelay: .zero)
             late.note(.active)
             late.note(.ended(.cancel))
-            try await Task.sleep(for: .milliseconds(50))
+            try await waitForAHeldOne()
             #expect(late.lists == lists)
         }
     }
@@ -204,6 +211,7 @@ extension MainThreadTests {
                 window.contentView = view
                 window.orderFrontRegardless()
                 #expect(window.screen == nil)
+                /// An event tells of no end of its work: these turns are its time, as between two frames of a pointer.
                 func settle(_ turns: Int = 5) async throws {
                     for _ in 0..<turns { try await Task.sleep(for: .milliseconds(8)); view.layoutSubtreeIfNeeded() }
                 }
@@ -214,7 +222,8 @@ extension MainThreadTests {
                     )))
                     try await settle()
                 }
-                try await settle(10)
+                try await RunApp.wait("the rows of \(demoCase.id) are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= min(demoCase.lists.itemCount, 5) }
+                try await settle()
                 // Item 0, over the lower half of Item 1 when there is one.
                 let start = DemoGroup.headingHeight + 10, items = demoCase.lists.long[0].items
                 let end = items.count > 1 ? DemoGroup.headingHeight + items[0].height + items[1].height * 0.75 : start + 20

@@ -49,7 +49,7 @@ struct DragStateTests {
     @Test func dimsAFrameAfterThePictureAlsoWhenThePointerStandsStill() async throws {
         list.move(50, 110)
         #expect(list.state.held == 2 && list.state.picture != nil && list.links[2]?.isDimmed != true && list.state.line == nil)
-        for _ in 0..<200 where list.state.line == nil { try await Task.sleep(for: .milliseconds(5)) }
+        try await sleepUntil("the row is dimmed and the line shown with no movement", every: .milliseconds(5), seen: { list.state.line }, isSo: { list.state.line != nil })
         #expect(list.links[2]?.isDimmed == true && list.state.line != nil)
         list.drop(110)
         #expect(list.isClean)
@@ -57,6 +57,7 @@ struct DragStateTests {
         list.move(50, 110)
         list.drop(110)
         #expect(list.moves.count == 2)
+        // Nothing tells that nothing comes, so this is its time: the library puts the dimming off by 8 ms.
         try await Task.sleep(for: .milliseconds(60))
         #expect(list.isClean)
     }

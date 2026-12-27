@@ -239,7 +239,7 @@ struct GroupStateTests {
     @Test func theHeldItemsGroupIsDeleted() async throws {
         list.drag(50, 160)
         list.state.note(order: ["b", "c"])
-        for _ in 0..<200 where list.state.held != nil { try await Task.sleep(for: .milliseconds(5)) }
+        try await sleepUntil("the item of the deleted group is let go", every: .milliseconds(5), seen: { list.state.held }, isSo: { list.state.held == nil })
         #expect(list.isClean)
         list.drop(160)
         #expect(list.moves.isEmpty)
@@ -250,7 +250,7 @@ struct GroupStateTests {
         list.drag(50, 225)
         list.state.note(order: ["b", "c"])
         #expect(Set(list.state.groups.keys) == ["b", "c"])
-        for _ in 0..<200 where list.state.held != nil { try await Task.sleep(for: .milliseconds(5)) }
+        try await sleepUntil("the item of the deleted group is let go", every: .milliseconds(5), seen: { list.state.held }, isSo: { list.state.held == nil })
         #expect(list.isClean)
         list.drop(225)
         #expect(list.moves.isEmpty)
@@ -279,7 +279,7 @@ struct GroupStateTests {
         list.space("b", 152)
         #expect(list.state.area != nil)
         list.state.note(order: ["a", "c"])
-        for _ in 0..<200 where list.state.area != nil { try await Task.sleep(for: .milliseconds(5)) }
+        try await sleepUntil("the background of the deleted group is gone", every: .milliseconds(5), seen: { list.state.area }, isSo: { list.state.area == nil })
         #expect(list.state.area == nil && list.state.line == nil && list.state.held == 1)
         list.drop(160)
         #expect(list.moves.isEmpty && list.isClean)
@@ -302,7 +302,7 @@ struct GroupStateTests {
         list.drag(50, 110)
         list.drop(110)
         #expect(list.moves.count == 1)
-        for _ in 0..<200 where !list.state.isToldOfUnknown { try await Task.sleep(for: .milliseconds(5)) }
+        try await sleepUntil("the app is told of the unknown group", every: .milliseconds(5), seen: { list.state.isToldOfUnknown }, isSo: { list.state.isToldOfUnknown })
         #expect(list.state.isToldOfUnknown)
     }
 
@@ -310,7 +310,10 @@ struct GroupStateTests {
     @Test func aGroupThatIsNamedInTheSameTurnIsNoMistake() async throws {
         list.items([7], in: "d")
         list.state.note(order: ["a", "b", "c", "d"])
-        try await Task.sleep(for: .milliseconds(40))
+        // Another list, whose new group is never named, is told of it later: so this one has had its turn to be told too.
+        let other = List(["a", "b", "c"], a: "a", b: "b", c: "c")
+        other.items([7], in: "d")
+        try await sleepUntil("the other list is told of its unknown group", every: .milliseconds(5), seen: { other.state.isToldOfUnknown }, isSo: { other.state.isToldOfUnknown })
         #expect(!list.state.isToldOfUnknown)
     }
 
@@ -446,6 +449,7 @@ struct GroupStateTests {
         defer { list.close() }
         list.drag(CGPoint(x: 40, y: 90), CGPoint(x: 40, y: 90))
         list.settle()
+        #expect(list.model.rowsEvaluated > 0 && list.state.rowsChecked > 0, "both counts go up in this list")
         list.model.rowsEvaluated = 0
         list.state.rowsChecked = 0
         for y in stride(from: 90.0, through: 300, by: 5) { list.drag(CGPoint(x: 40, y: 90), CGPoint(x: 40, y: y)); list.settle(1) }
@@ -473,12 +477,12 @@ struct GroupStateTests {
         #expect(list.state.area?.minY == 112)
         list.model.parts.remove(at: 1)
         list.settle()
-        try await list.rest()
+        try await list.waitForLater("the line is where the row of c now stands") { list.state.area == nil && list.state.line?.midY == 112 }
         // The row of c stands at 112 now.
         #expect(list.state.area == nil && list.state.line?.midY == 112 && list.state.held == 5)
         list.model.parts.remove(at: 0)
         list.settle()
-        try await list.rest()
+        try await list.waitForLater("the drag is over, as the group of the held item is gone") { list.state.held == nil }
         #expect(list.state.held == nil && list.state.picture == nil && list.state.line == nil && list.state.area == nil)
         list.drop(CGPoint(x: 40, y: 125))
         #expect(list.model.moves.isEmpty)
@@ -556,7 +560,7 @@ struct GroupStateTests {
     /// 5 at 36, 1 at 76, then an empty group at 152 and one at 220.
     private func byPlace() -> (model: Model, state: DragState<Int, Int>, window: NSWindow) {
         let model = Model([Part(id: 0, items: [Item(id: 5), Item(id: 1)]), Part(id: 1, items: []), Part(id: 2, items: [])]), state = DragState<Int, Int>()
-        return (model, state, window(ByPlace(model: model, state: state)))
+        return (model, state, window(ByPlace(model: model, state: state), state))
     }
 
     private func drop(_ from: CGFloat, _ to: CGFloat, _ model: Model, _ state: DragState<Int, Int>) {
@@ -569,7 +573,7 @@ struct GroupStateTests {
         defer { window.contentView = nil }
         #expect(Set(state.spaces.keys) == [1, 2])
         model.parts[1] = Part(id: 7, items: [])
-        settle(window)
+        settle(window, state)
         #expect(Set(state.spaces.keys) == [2, 7] && state.spaces[7]?.space?.frame.minY == 152)
         drop(50, 160, model, state)
         #expect(model.moves == [LazyReorderMove(item: 5, group: 7, before: nil)])
@@ -579,7 +583,7 @@ struct GroupStateTests {
         let (model, state, window) = byPlace()
         defer { window.contentView = nil }
         model.parts.swapAt(1, 2)
-        settle(window)
+        settle(window, state)
         #expect(state.spaces.mapValues { $0.space?.frame.minY } == [2: 152, 1: 220] && state.spaces.allSatisfy { $0.key == $0.value.space?.group })
         drop(50, 160, model, state)
         drop(50, 230, model, state)
@@ -590,7 +594,7 @@ struct GroupStateTests {
         let (model, state, window) = byPlace()
         defer { window.contentView = nil }
         model.parts[0] = Part(id: 9, items: model.parts[0].items)
-        settle(window)
+        settle(window, state)
         #expect(state.links.values.allSatisfy { $0.row?.group == 9 } && state.links.count == 2)
         drop(50, 110, model, state)
         #expect(model.moves == [LazyReorderMove(item: 5, group: 9, before: nil)])
@@ -610,30 +614,30 @@ struct GroupStateTests {
             }
         }
         let model = Model.long(), state = DragState<Int, Int>(), goal = Goal()
-        let window = window(Scrolled(goal: goal, content: AnyView(TestList<EmptyView>(model: model, state: state, picture: nil))))
+        let window = window(Scrolled(goal: goal, content: AnyView(TestList<EmptyView>(model: model, state: state, picture: nil))), state)
         defer { window.contentView = nil }
         for item in [3, 260, 7_777] {
             #expect(item == 3 || state.links[item] == nil)
             goal.item = item
-            settle(window, 20)
+            settle(window, state, 20)
             #expect(abs(try #require(state.links[item]?.row?.frame.minY)) < 1, "item \(item)")
         }
     }
 
     // MARK: What the app shows in an empty group
 
-    private func settle(_ window: NSWindow, _ turns: Int = 6) {
-        for _ in 0..<turns { window.contentView?.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+    private func settle(_ window: NSWindow, _ state: DragState<Int, Int>, _ turns: Int = 6) {
+        turnUntil(still: turns, seen: { Seen(state) }) { window.contentView?.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
     }
 
     /// Never put on screen.
-    private func window(_ view: some View) -> NSWindow {
+    private func window(_ view: some View, _ state: DragState<Int, Int>) -> NSWindow {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         window.contentView = host
-        settle(window, 20)
+        settle(window, state, 20)
         return window
     }
 
@@ -659,7 +663,7 @@ struct GroupStateTests {
 
     private func own(_ groups: Int, @ViewBuilder empty: @escaping () -> some View) -> (model: Model, state: DragState<Int, Int>, window: NSWindow) {
         let model = Model([Part(id: 0, items: [Item(id: 5)])] + (1..<groups).map { Part(id: $0, items: []) }), state = DragState<Int, Int>()
-        return (model, state, window(OwnEmpty(model: model, state: state, empty: empty)))
+        return (model, state, window(OwnEmpty(model: model, state: state, empty: empty), state))
     }
 
     /// Its own size and place, as in any stack: the area is as wide as it is.
@@ -692,10 +696,10 @@ struct GroupStateTests {
         drop(20, 80, model, state)
         #expect(model.moves.map(\.group) == [2])
         hint.isShown = true
-        settle(window)
+        settle(window, state)
         #expect(state.spaces.mapValues { $0.space?.frame } == [1: CGRect(x: 0, y: 40, width: 120, height: 50), 2: CGRect(x: 0, y: 90, width: 120, height: 50)])
         hint.isShown = false
-        settle(window)
+        settle(window, state)
         #expect(state.spaces[2]?.space?.frame == CGRect(x: 0, y: 72, width: 300, height: 32))
         let (_, plain, other) = own(2) { EmptyView() }
         defer { other.contentView = nil }

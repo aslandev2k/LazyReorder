@@ -423,7 +423,9 @@ extension ShownListTests {
             host.sceneBridgingOptions = [.all]
             window.contentView = host
             defer { window.contentView = nil }
-            func settle() { for _ in 0..<20 { host.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
+            func settle() {
+                turnUntil("the list is placed", still: 20, seen: { Seen(state) }, isSo: { !state.links.isEmpty }) { host.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+            }
             settle()
             func scrollers(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers) }
             let stage = try #require(state.stage)
@@ -670,11 +672,12 @@ extension ShownListTests {
                 list.scroll(to: place(list) + frame.minY - top)
                 list.settle()
             }
+            #expect(list.state.links[100]?.row.map { abs($0.frame.minY - top) <= 0.5 } == true, "row 100 is not at \(top) after 3 scrolls: \(list.state.links[100]?.row?.frame as Any)")
             list.drag(start, point)
             let stand = try #require(try edges(list).stand)
             list.drop(point)
             list.turn()
-            for _ in 0..<200 where list.state.stage?.pulses.isEmpty == true { try await Task.sleep(for: .milliseconds(5)) }
+            try await list.waitForLater("the pulse of the drop is there") { list.state.stage?.pulses.isEmpty == false }
             return (list, item, stand)
         }
 
@@ -718,7 +721,7 @@ extension ShownListTests {
             list.drop(point)
             list.turn()
             let atTheDrop = edges.searches - before
-            for _ in 0..<200 where list.state.stage?.pulses.isEmpty == true { try await Task.sleep(for: .milliseconds(5)) }
+            try await list.waitForLater("the pulse of the drop is there") { list.state.stage?.pulses.isEmpty == false }
             let row = try #require(list.state.links[item]?.row?.frame)
             #expect(abs(row.minY - top) <= 0.5, "it did not land across the edge: \(row)")
             return (list, row, atTheDrop, edges.searches - before - atTheDrop)
@@ -766,7 +769,7 @@ extension ShownListTests {
             let edges = try edges(list), before = edges.searches, stand = try #require(edges.stand)
             list.drop(point)
             list.turn()
-            for _ in 0..<200 where list.state.stage?.pulses.isEmpty == true { try await Task.sleep(for: .milliseconds(5)) }
+            try await list.waitForLater("the pulse of the drop is there") { list.state.stage?.pulses.isEmpty == false }
             let area = CGRect(x: 0, y: 60, width: 300, height: 280)
             #expect(edges.searches == before && list.state.stage?.pulses.map(\.area) == [area], "\(edges.searches - before)")
             // Once more, held back from the window server, which throws away the animations of a window that is not shown.

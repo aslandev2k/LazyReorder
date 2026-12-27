@@ -103,8 +103,12 @@ private final class LiveColumns {
         #expect(isSo(), what)
     }
 
-    /// A few turns, to see that nothing comes later.
-    func settle() async throws { for _ in 0..<5 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(8)) } }
+    /// An event tells of no end of its work, and after some nothing is to happen: waits until both lists have stood still
+    /// for some turns, which are also the time in which something could come.
+    func settle() async throws {
+        struct Now: Equatable { let drag: Seen, order: [[Int]], moves: Int, asked: [String], places: [CGFloat] }
+        try await sleepUntil(still: 5, seen: { Now(drag: Seen(state), order: columns.order, moves: columns.moves.count, asked: columns.asked, places: places) }, turn: view.layoutSubtreeIfNeeded)
+    }
 
     private func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(
@@ -245,6 +249,7 @@ extension ShownListTests {
             columns.isOfBindings = isOfBindings
             let list = try await LiveColumns(columns)
             defer { list.close() }
+            // Twice: the second lock comes after the first one was taken off, and must find nothing of it.
             for _ in 0..<2 {
                 try await list.hold(try list.row(5), to: point)
                 columns.lock(2, true)

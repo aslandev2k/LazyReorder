@@ -1,3 +1,5 @@
+import Testing
+
 /// The keyboard focus, for one test at a time.
 ///
 /// While the app is not in front SwiftUI has one focus for all of its windows: a text field that gets it takes it from
@@ -10,7 +12,12 @@ final class FocusTurn {
     private static var isTaken = false
 
     static func take() async throws -> FocusTurn {
-        while isTaken { try await Task.sleep(for: .milliseconds(5)) }
+        // Far longer than any test holds it, so only one that never gives it back ends this.
+        let end = ContinuousClock.now + .seconds(600)
+        while isTaken {
+            try #require(ContinuousClock.now < end, "the keyboard focus was not given back in 10 minutes: a test still holds it")
+            try await Task.sleep(for: .milliseconds(5))
+        }
         isTaken = true
         return FocusTurn()
     }

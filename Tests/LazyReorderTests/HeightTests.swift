@@ -195,7 +195,7 @@ extension ShownListTests {
                 if let held { try expectLine(list, at: held.point.y, "step \(steps)") }
                 steps += 1
             }
-            #expect(found.count == 3 && list.state.links.count <= 20)
+            #expect(found.count == 3 && list.state.links.count <= 20, "after \(steps) steps \(found) came into view, \(list.state.links.count) rows are built")
             guard let held else { return }
             #expect(list.state.held == held.id)
             try drop(list, held, "after \(steps) steps")
@@ -213,7 +213,7 @@ extension ShownListTests {
                 view.sizingOptions = []
                 window.contentView = view
                 defer { window.contentView = nil }
-                func settle() { for _ in 0..<10 { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
+                func settle() { turnUntil("the rows stand", still: 10, seen: { places.all }, isSo: { !places.all.isEmpty }) { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
                 settle()
                 func find(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first }
                 let scroller = try #require(find(view))
@@ -253,6 +253,7 @@ extension ShownListTests {
                 withAnimation(.linear(duration: lasts)) { setHeight(change.new, of: change.id, in: list) }
                 let start = CACurrentMediaTime()
                 var last = (height: change.old, at: start), between = 0
+                // Watched as long as it lasts and more, as an animation tells of no end. `between` needs a few turns in that time.
                 while CACurrentMediaTime() < start + (dropsAtOnce ? lasts / 2 : lasts + 0.3) {
                     list.turn()
                     let now = built(list), time = CACurrentMediaTime(), height = try #require(now[change.id]).height
@@ -272,11 +273,13 @@ extension ShownListTests {
                     #expect(visible.count == now.count && visible.allSatisfy { abs($0.minY) < 0.01 && abs($0.maxY - 400) < 0.01 && $0.minX == whole.minX && $0.width == whole.width }, "\(name): \(visible)")
                     try await Task.sleep(for: .milliseconds(8))
                 }
+                // A limit on real time: a very busy machine can see fewer than three steps.
                 #expect(between >= 3, "\(name): the animation was seen, \(between)")
                 #expect(dropsAtOnce || last.height == change.new)
                 #expect(list.model.rowsEvaluated == 1 && list.state.rowsChecked <= 1, "\(name): \(list.model.rowsEvaluated), \(list.state.rowsChecked)")
                 if let held { try drop(list, (id: held, point: point), name, rest: dropsAtOnce ? abs(change.new - last.height) : nil) }
-                try await Task.sleep(for: .seconds(dropsAtOnce ? lasts : 0))
+                // Let go in the middle of it, the animation goes on.
+                if dropsAtOnce { list.wait("the animation of the height is over") { built(list)[change.id].map { abs($0.height - change.new) < 0.01 } == true } }
                 list.settle()
                 for (id, frame) in stand(list) where frame.minY < 400 { #expect(built(list)[id] == frame, "\(name): Item \(id) at the end") }
                 let red = try #require(stand(list)[5])
@@ -297,6 +300,7 @@ extension ShownListTests {
             withAnimation(.linear(duration: 0.3)) { shape.above = change.new }
             let start = CACurrentMediaTime()
             var between: Set<Int> = []
+            // Watched as long as the animation lasts and more: it tells of no end.
             while CACurrentMediaTime() < start + 0.6 {
                 list.turn()
                 let green = try #require(list.rows(.green, x: 100)), red = try #require(list.rows(.red, x: 100))
@@ -334,6 +338,7 @@ extension ShownListTests {
             withAnimation(.linear(duration: 0.4)) { shape.scale = change.new }
             let start = CACurrentMediaTime()
             var between: Set<Int> = [], worst: CGFloat = 0
+            // Watched as long as the animation lasts and more: it tells of no end.
             while CACurrentMediaTime() < start + 0.7 {
                 list.turn()
                 let red = try #require(built(list)[5]), drawn = try #require(list.rows(.red, x: 150))
@@ -357,6 +362,7 @@ extension ShownListTests {
             withAnimation(.linear(duration: 0.3)) { setHeight(60, of: 2, in: list) }
             let start = CACurrentMediaTime()
             var between = 0
+            // Watched as long as the animation lasts and more: it tells of no end.
             while CACurrentMediaTime() < start + 0.6 {
                 list.turn()
                 let last = try #require(built(list)[4]), area = try #require(list.state.area)
@@ -364,6 +370,7 @@ extension ShownListTests {
                 if area.minY > 273, area.minY < 291 { between += 1 }
                 try await Task.sleep(for: .milliseconds(8))
             }
+            // A limit on real time: a very busy machine can see fewer than three steps.
             #expect(between >= 3 && list.state.area?.minY == 292)
             list.drop(point)
             list.turn()
@@ -382,16 +389,17 @@ extension ShownListTests {
             window.contentView = view
             defer { window.contentView = nil }
             func turn() { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.001, false); view.layoutSubtreeIfNeeded() }
-            for _ in 0..<20 { turn() }
+            turnUntil("the lists are placed", still: 20, seen: { Seen(state) }, isSo: { state.links[0]?.row != nil }, turn: turn)
             // The held item is in a list beside it, or above the empty group in the same one.
             let place = try #require(state.links[0]?.row?.frame), point = CGPoint(x: 100, y: isAlone ? 10 : 50)
             for _ in 0..<2 { state.drag(from: CGPoint(x: place.midX, y: place.midY), to: point, takesPicture: true) }
-            for _ in 0..<3 { turn() }
+            turnUntil("the empty group has the background", still: 3, seen: { Seen(state) }, isSo: { state.area != nil }, turn: turn)
             let first = try #require(state.area)
             #expect(isAlone ? first == CGRect(x: 0, y: 0, width: 150, height: 400) : first == CGRect(x: 0, y: 40, width: 150, height: change.old), "\(first)")
             withAnimation(.linear(duration: 0.3)) { model.height = change.new }
             let start = CACurrentMediaTime()
             var between = 0, last = change.old
+            // Watched as long as the animation lasts and more: it tells of no end.
             while CACurrentMediaTime() < start + 0.6 {
                 // The app is busy, so each step of the animation is more than a point.
                 usleep(20_000)
@@ -403,6 +411,7 @@ extension ShownListTests {
                 #expect(isAlone ? area == first : area == drawn && drawn.minY == 40, "\(area), drawn at \(drawn)")
                 try await Task.sleep(for: .milliseconds(8))
             }
+            // A limit on real time: a very busy machine can see fewer than three steps.
             #expect(between >= 3 && abs(last - change.new) < 0.01, "\(between) turns between, at last \(last)")
             state.cancel()
         }
@@ -419,7 +428,7 @@ extension ShownListTests {
             window.contentView = view
             defer { window.contentView = nil }
             func turn() { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.001, false); view.layoutSubtreeIfNeeded() }
-            for _ in 0..<20 { turn() }
+            turnUntil("the row and the empty group are placed", still: 20, seen: { Seen(state) }, isSo: { state.links[0]?.row != nil && !state.spaces.isEmpty }, turn: turn)
             let area = CGRect(x: 30, y: 10, width: 300, height: 390)
             func expectSeen(_ name: String) throws {
                 let row = try #require(state.links[0]?.row), space = try #require(state.spaces[1]?.space)
@@ -437,13 +446,14 @@ extension ShownListTests {
             let before = try #require(state.links[0]?.row).frame.minY
             list.contentView.scroll(to: CGPoint(x: 0, y: 15))
             list.reflectScrolledClipView(list.contentView)
-            for _ in 0..<5 { turn() }
+            turnUntil("the rows say where they are after the scroll", still: 5, seen: { Seen(state) }, turn: turn)
             #expect(abs(try #require(state.links[0]?.row).frame.minY - before + 15) < 0.01)
             try expectSeen("scrolled")
 
             withAnimation(.linear(duration: 0.3)) { model.height = 100 }
             let start = CACurrentMediaTime()
             var between = 0
+            // Watched as long as the animation lasts and more: it tells of no end.
             while CACurrentMediaTime() < start + 0.5 {
                 turn()
                 let height = try #require(state.links[0]?.row).frame.height / scale
@@ -451,6 +461,7 @@ extension ShownListTests {
                 try expectSeen("\(height) high")
                 try await Task.sleep(for: .milliseconds(8))
             }
+            // A limit on real time: a very busy machine can see fewer than three steps.
             #expect(between >= 3)
         }
 
@@ -701,7 +712,11 @@ extension ShownListTests {
             window.orderFrontRegardless()
             defer { window.contentView = nil; window.orderOut(nil) }
             #expect(window.screen == nil)
-            func settle() async throws { for _ in 0..<5 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(8)) } }
+            // An event tells of no end of its work, and a click is to move nothing: the list has to stand for some turns.
+            func settle() async throws {
+                struct Now: Equatable { let drag: Seen, moves: Int, picked: Set<Int> }
+                try await sleepUntil(still: 5, seen: { Now(drag: Seen(state), moves: model.moves.count, picked: picked.ids) }, turn: view.layoutSubtreeIfNeeded)
+            }
             func mouse(_ ys: [CGFloat]) async throws {
                 let steps = ys.enumerated().map { ($0 == 0 ? NSEvent.EventType.leftMouseDown : .leftMouseDragged, $1) } + [(.leftMouseUp, ys[ys.count - 1])]
                 for (type, y) in steps {
@@ -712,8 +727,8 @@ extension ShownListTests {
                     try await settle()
                 }
             }
-            let end = ContinuousClock.now + .seconds(2)
-            while state.links[5]?.row == nil || state.stage?.window == nil, .now < end { try await settle() }
+            func isThere() -> Bool { state.links[5]?.row != nil && state.stage?.window != nil }
+            try await sleepUntil("Item 5 is placed in a list in the window", still: 5, seen: isThere, isSo: isThere, turn: view.layoutSubtreeIfNeeded)
             // Item 5 before item 1, then the selected one to the end.
             try await mouse([220, 200, 120, 50])
             #expect(model.moves == [LazyReorderMove(item: 5, group: 0, before: 1)] && picked.ids == [2])

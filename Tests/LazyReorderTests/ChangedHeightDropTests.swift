@@ -73,7 +73,7 @@ extension ShownListTests {
             let edges = try #require(list.state.stage).edges
             for _ in 0..<200 where edges.isRunning { edges.step(seconds: 1 / 120); list.turn() }
             list.drag(start, low)
-            #expect(list.state.links[5] == nil && place(list) > 200)
+            #expect(list.state.links[5] == nil && place(list) > 200, "not out of sight after 200 steps: the list is at \(place(list))")
             let line = try #require(list.state.line).midY
             let edge = try #require(list.state.links.values.compactMap(\.row?.frame).flatMap { [$0.minY, $0.maxY] }.min { abs($0 - line) < abs($1 - line) })
             list.drop(low)

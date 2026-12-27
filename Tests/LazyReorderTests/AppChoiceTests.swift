@@ -45,7 +45,8 @@ extension ShownListTests {
 
         // MARK: A move the app refuses
 
-        /// The rows of the pulses, some time after a drop. A drop that shows one shows it after 8 ms.
+        /// The rows of the pulses, some time after a drop. A drop that shows one shows it after 8 ms, and of one that shows
+        /// none nothing tells: this is its time.
         private func pulses(_ list: ShownList) async throws -> [CGRect] {
             for _ in 0..<30 where list.state.stage?.pulses.isEmpty == true { try await Task.sleep(for: .milliseconds(5)); list.settle(1) }
             return try #require(list.state.stage).pulses.map(\.row)
@@ -156,7 +157,7 @@ extension ShownListTests {
             // Its row is in the new group, and where it stands now.
             rows[0].enter(1, groups[1])
             place(1, 80)
-            for _ in 0..<100 where stage.pulses.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            try await sleepUntil("the pulse of the drop is there", every: .milliseconds(5), seen: { stage.pulses.count }, isSo: { !stage.pulses.isEmpty })
             #expect(state.groups[0]?.items?.id(0) == 1)
             #expect(stage.pulses.map(\.row) == [CGRect(x: 0, y: 80, width: 300, height: 40)])
         }
@@ -180,7 +181,7 @@ extension ShownListTests {
             }
         }
 
-        /// The app is told a while later, or never.
+        /// The app is told a while later, or never: that it is not told, this time and half a second more has to show.
         private func isTold(_ state: DragState<Int, Int>) async throws -> Bool {
             let end = ContinuousClock.now + DragState<Int, Int>.sharedTime + .milliseconds(500)
             while !state.isToldOfShared, .now < end { try await Task.sleep(for: .milliseconds(10)) }

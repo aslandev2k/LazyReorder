@@ -118,8 +118,12 @@ private final class LiveBoard {
         #expect(isSo(), what)
     }
 
-    /// A few turns, to see that nothing comes later.
-    func settle() async throws { for _ in 0..<5 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(8)) } }
+    /// An event tells of no end of its work, and after some nothing is to happen: waits until the list has stood still
+    /// for some turns, which are also the time in which something could come.
+    func settle() async throws {
+        struct Now: Equatable { let drag: Seen, order: [[Int]], moves: Int }
+        try await sleepUntil(still: 5, seen: { Now(drag: Seen(state), order: board.order, moves: board.moves.count) }, turn: view.layoutSubtreeIfNeeded)
+    }
 
     func mouse(_ type: NSEvent.EventType, _ point: CGPoint) async throws {
         window.sendEvent(try #require(NSEvent.mouseEvent(
@@ -200,6 +204,7 @@ extension ShownListTests {
             defer { list.close() }
             try await moveOver(list)
             let order = list.board.order
+            // Twice: the second lock comes after an unlock, and must find nothing left of the first one.
             for _ in 0..<2 {
                 set(lock, true, on: list.board)
                 try await list.settle()
@@ -252,6 +257,7 @@ extension ShownListTests {
                 return isHeld
             }
             #expect(try await isFree())
+            // Twice: the second move over starts from the row the app has moved back.
             for _ in 0..<2 {
                 try await moveOver(list)
                 #expect(try await !isFree(), "locked in its new group")

@@ -130,7 +130,8 @@ struct LayerPictureTests {
         #expect(abs((own?.alphaComponent ?? 0) - 0.4) < 0.03)
     }
 
-    /// The picture after one turn, 20 times: nothing of the drag is left, and the item is in its new place.
+    /// The picture after one turn, 20 times: nothing of the drag is left, and the item is in its new place. 20 drops
+    /// of two inputs, and no fewer: a picture is never judged by one drop, and each starts from what the last one left.
     @Test func theFirstPictureAfterADropIsRight() {
         let list = ShownList(.long())
         defer { list.close() }
@@ -141,6 +142,7 @@ struct LayerPictureTests {
             let end = CGPoint(x: 40, y: 36 + CGFloat(to) * 40 + (to < from ? 10 : 30))
             list.drag(start, end)
             list.settle(2)
+            #expect(list.column(200).contains(.green) && list.column(290).contains(.pale), "drawn before drop \(number)")
             list.drop(end)
             list.turn()
             let column = list.column(290), top = 36 + to * 40
@@ -166,8 +168,9 @@ struct LayerPictureTests {
             // The control: with no drag the same change does slide, so this test can see it.
             list.model.onMove(list.model, LazyReorderMove(item: 5, group: isOtherGroup ? 1 : 0, before: 1))
         }
+        // Turns, not a wait for the list to stand: a row that slides would be there at the end.
         list.turn()
-        list.settle(2)
+        list.turn()
         #expect((list.rows(.red) == top...top + 39) == isOurs)
         #expect(!isOurs || list.model.moves.map(\.group) == [isOtherGroup ? 1 : 0])
         #expect(list.rows(.green) == nil, "the line is gone, not on its way out")
@@ -238,7 +241,7 @@ struct LayerPictureTests {
         list.drag(five, CGPoint(x: 40, y: 110))
         #expect(list.state.line?.midY == 116)
         list.model.parts[0].items[0].height = 80
-        list.settle()
+        list.wait("row 1 has gone down with the higher one above it") { list.state.links[1]?.row?.frame.minY == 116 }
         // Row 1 stands at 116 to 155 now, row 0 at 36 to 115: the pointer is over its lower half.
         #expect(list.state.line?.midY == 116 && list.state.held == 5)
         list.drop(CGPoint(x: 40, y: 110))
@@ -251,6 +254,7 @@ struct LayerPictureTests {
         list.model.onMove = { _, _ in }
         list.drag(five, CGPoint(x: 40, y: 80))
         list.settle(2)
+        #expect(list.rows(.pale) == 236...275, "dimmed before the drop")
         list.drop(CGPoint(x: 40, y: 80))
         list.turn()
         #expect(list.rows(.red) == 236...275 && list.rows(.pale) == nil && list.model.moves.count == 1)
@@ -261,6 +265,7 @@ struct LayerPictureTests {
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 80))
         list.settle(2)
+        #expect(list.state.held == 5 && list.state.line != nil && list.rows(.red) != nil && list.rows(.green) != nil)
         list.model.parts[0].items.removeAll { $0.id == 5 }
         list.settle()
         #expect(list.state.held == nil && list.state.picture == nil && list.state.line == nil)
@@ -271,6 +276,8 @@ struct LayerPictureTests {
         let list = ShownList(.long())
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 200))
+        list.settle(2)
+        #expect(list.rows(.pale) != nil, "dimmed before it is scrolled away")
         list.scroll(to: 2_000)
         list.settle()
         #expect(list.state.links[5] == nil && list.state.held == 5 && list.rows(.red) != nil)
@@ -289,6 +296,7 @@ struct LayerPictureTests {
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 200))
         list.settle(2)
+        #expect(list.state.held == 5 && list.rows(.red) != nil && list.rows(.pale) != nil)
         list.model.parts.removeFirst()
         list.settle()
         let parts = list.model.parts
@@ -311,7 +319,7 @@ struct LayerPictureTests {
         #expect(list.state.held == 5)
         list.model.parts[0].items.removeAll { $0.id == 5 }
         list.settle()
-        try await list.rest()
+        try await list.waitForLater("the deleted item is let go") { list.state.held == nil }
         #expect(list.state.held == nil && list.state.picture == nil && list.state.line == nil)
     }
 
@@ -331,6 +339,7 @@ struct LayerPictureTests {
     @Test func aRowThatComesBackCanBeDragged() {
         let list = ShownList(.long())
         defer { list.close() }
+        // Three times, each from what the drag before it left: a row that was away, came back and was dragged.
         for _ in 0..<3 {
             list.scroll(to: 2_000)
             list.settle()
@@ -349,6 +358,8 @@ struct LayerPictureTests {
             let list = ShownList(.long())
             defer { list.close() }
             list.drag(five, CGPoint(x: 40, y: 200))
+            list.settle(2)
+            #expect(list.rows(.pale) != nil, "dimmed at first, from \(near)")
             list.scroll(to: 2_000)
             list.settle()
             list.scroll(to: near)
@@ -391,7 +402,9 @@ struct LayerPictureTests {
         view.sizingOptions = []
         window.contentView = view
         defer { window.contentView = nil }
-        func settle() { for _ in 0..<10 { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
+        func settle() {
+            turnUntil("the rows are there", still: 10, seen: { Seen(state) }, isSo: { !state.links.isEmpty }) { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+        }
         settle()
         func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
         let field = try #require(fields(view).first)
@@ -481,7 +494,10 @@ struct LayerPictureTests {
             host.frame = CGRect(x: 20, y: 15, width: 300, height: 400)
             content.addSubview(host)
         }
-        for _ in 0..<20 { host.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+        turnUntil("row 3 is placed", still: 20, seen: { Seen(state) }, isSo: { state.links[3]?.row != nil && state.stage != nil }) {
+            host.layoutSubtreeIfNeeded()
+            CFRunLoopRunInMode(.defaultMode, 0.003, false)
+        }
 
         let row = try #require(state.links[3]?.row?.frame), stage = try #require(state.stage)
         let ours = NSBitmapImageRep(cgImage: try #require(stage.picture(of: row)))
@@ -504,9 +520,22 @@ struct LayerPictureTests {
     @Test func thePictureNeverAnimates() throws {
         let list = ShownList(.long())
         defer { list.close() }
+        // Layers animate only in a window that is shown: here beside every screen.
+        list.window.styleMask = [.borderless]
+        list.window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
+        list.window.orderFrontRegardless()
+        defer { list.window.orderOut(nil) }
+        #expect(list.window.screen == nil)
+        list.settle()
         list.state.drag(from: CGPoint(x: 150, y: 250), to: CGPoint(x: 150, y: 90), takesPicture: true)
         let layer = try #require(list.state.stage?.heldLayer)
+        // The control: a layer of no view that is moved there does get an animation.
+        let plain = CALayer()
+        layer.superlayer?.addSublayer(plain)
+        defer { plain.removeFromSuperlayer() }
         CATransaction.flush()
+        plain.position = CGPoint(x: 90, y: 90)
+        #expect(plain.animationKeys() != nil, "this window animates no layer, so the next line says nothing")
         list.state.drag(from: CGPoint(x: 150, y: 250), to: CGPoint(x: 150, y: 210.3), takesPicture: true)
         #expect(layer.animationKeys() == nil)
         // On whole pixels: a picture in between is blurred.
@@ -584,7 +613,7 @@ struct LayerPictureTests {
         list.drag(CGPoint(x: 40, y: 90), CGPoint(x: 40, y: 95))
         #expect(list.state.held == 5)
         // It waits twice for the main thread, which other tests may keep busy.
-        for _ in 0..<200 where pulses(list) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try await list.waitForLater("the pulse is shown") { pulses(list) > 0 }
         #expect(pulses(list) == 1)
         list.drop(.zero)
     }
@@ -717,6 +746,7 @@ struct LayerPictureTests {
         var moved = 0.0
         model.onMove = { model, move in
             moved = CACurrentMediaTime()
+            // Not a wait: a move that takes this long is what is tried.
             Thread.sleep(forTimeInterval: 0.05)
             move.apply(to: &model.parts, items: \.items)
         }
@@ -733,7 +763,7 @@ struct LayerPictureTests {
     /// Lets the main thread draw as after a drop, until the pulse was started.
     private func startedPulse(_ list: ShownList) async throws -> (row: CGRect, area: CGRect, release: CFTimeInterval)? {
         list.turn()
-        for _ in 0..<200 where pulses(list) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try await list.waitForLater("the pulse of the drop is shown") { pulses(list) > 0 }
         #expect(pulses(list) == 1)
         return list.state.stage?.pulses.first
     }
@@ -792,16 +822,28 @@ struct LayerPictureTests {
         #expect(back > 0, "the list went back for some of them")
     }
 
+    /// The next drop, of another item, does show one. It is put off after that of the first, which would be there by then.
+    private func expectOnlyThePulseOfTheNextDrop(_ list: ShownList) async throws {
+        list.turn()
+        list.settle()
+        // Item 1 from 76 to 115, before item 3.
+        list.drag(CGPoint(x: 40, y: 90), CGPoint(x: 40, y: 160))
+        list.drop(CGPoint(x: 40, y: 160))
+        let pulse = try #require(try await startedPulse(list))
+        #expect(pulse.row == list.state.links[1]?.row?.frame && list.model.moves.map(\.item) == [5, 1])
+    }
+
     @Test func noPulseWhenTheAppDeletesTheItem() async throws {
         let model = Model.long()
-        model.onMove = { model, _ in model.parts[0].items.remove(at: 5) }
+        model.onMove = { model, move in
+            if move.item == 5 { model.parts[0].items.remove(at: 5) } else { move.apply(to: &model.parts, items: \.items) }
+        }
         let list = ShownList(model, pulse: true)
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 80))
         list.drop(CGPoint(x: 40, y: 80))
-        list.turn()
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(pulses(list) == 0 && list.model.moves.count == 1 && !list.model.parts[0].items.contains { $0.id == 5 })
+        #expect(!list.model.parts[0].items.contains { $0.id == 5 })
+        try await expectOnlyThePulseOfTheNextDrop(list)
     }
 
     /// Sooner than the first one is over, or even than it has started.
@@ -817,7 +859,7 @@ struct LayerPictureTests {
         list.drag(CGPoint(x: 40, y: from.midY), CGPoint(x: 40, y: to.minY + 4))
         list.drop(CGPoint(x: 40, y: to.minY + 4))
         list.turn()
-        for _ in 0..<200 where pulses(list) < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        try await list.waitForLater("both pulses are shown") { pulses(list) >= 2 }
         // In any order: both may be due by the time the main thread is free.
         let rows = (list.state.stage?.pulses.map(\.row) ?? []).sorted { $0.minY < $1.minY }
         #expect(rows == [CGRect(x: 0, y: 76, width: 300, height: 40), to], "\(rows)")
@@ -932,7 +974,7 @@ struct LayerPictureTests {
         let list = ShownList(.long())
         defer { list.close() }
         try whilePulsing([5, 7], in: list) {}
-        for _ in 0..<400 where !list.state.pulses.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await list.waitForLater("the pulses that are over are let go") { list.state.pulses.isEmpty }
         #expect(list.state.pulses.isEmpty && layers(list) == 0)
     }
 
@@ -950,7 +992,8 @@ struct LayerPictureTests {
     /// The app sorts its list by itself, and the item goes far out of sight.
     @Test func noPulseAroundARowThatIsNotSeen() async throws {
         let model = Model.long()
-        model.onMove = { model, _ in
+        model.onMove = { model, move in
+            guard move.item == 5 else { return move.apply(to: &model.parts, items: \.items) }
             let item = model.parts[0].items.remove(at: 5)
             model.parts[0].items.append(item)
         }
@@ -958,9 +1001,8 @@ struct LayerPictureTests {
         defer { list.close() }
         list.drag(five, CGPoint(x: 40, y: 80))
         list.drop(CGPoint(x: 40, y: 80))
-        list.turn()
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(pulses(list) == 0 && list.model.moves.count == 1 && list.model.parts[0].items.last?.id == 5)
+        #expect(list.model.parts[0].items.last?.id == 5)
+        try await expectOnlyThePulseOfTheNextDrop(list)
     }
 
     /// Something green in the stage stands for a pulse that still runs.
@@ -986,7 +1028,13 @@ struct LayerPictureTests {
         list.drag(five, CGPoint(x: 40, y: 80))
         list.drop(CGPoint(x: 40, y: 80))
         list.turn()
-        try await list.rest()
+        // The control: the same drop in a list with the pulse does show it. It is put off after that of the list above,
+        // which would be there by then.
+        let other = ShownList(.long(), pulse: true)
+        defer { other.close() }
+        other.drag(five, CGPoint(x: 40, y: 80))
+        other.drop(CGPoint(x: 40, y: 80))
+        _ = try await startedPulse(other)
         #expect(pulses(list) == 0 && list.model.moves.count == 1)
     }
 
@@ -998,6 +1046,11 @@ struct LayerPictureTests {
         list.turn()
         try await list.rest()
         #expect(pulses(list) == 0 && list.model.moves.isEmpty)
+        // The control: the next drop, which moves the item, does show it in the same list.
+        list.drag(five, CGPoint(x: 40, y: 80))
+        list.drop(CGPoint(x: 40, y: 80))
+        _ = try await startedPulse(list)
+        #expect(list.model.moves.count == 1)
     }
 
     // MARK: Mouse events
@@ -1022,7 +1075,8 @@ struct LayerPictureTests {
         window.orderFrontRegardless()
         defer { window.contentView = nil; window.orderOut(nil) }
         #expect(window.screen == nil)
-        func settle() async throws { for _ in 0..<5 { try await Task.sleep(for: .milliseconds(8)); host.layoutSubtreeIfNeeded() } }
+        // An event tells of no end of its work, and after some nothing is to happen: these turns are its time.
+        func settle() async throws { try await sleepUntil(still: 5, seen: { Seen(state) }, turn: host.layoutSubtreeIfNeeded) }
         func mouse(_ type: NSEvent.EventType, _ y: CGFloat) async throws {
             let made = NSEvent.mouseEvent(
                 with: type, location: CGPoint(x: 40, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

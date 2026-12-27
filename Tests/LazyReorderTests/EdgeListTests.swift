@@ -7,17 +7,17 @@ extension ShownListTests {
     /// Lists in a window that is never shown, 300 wide and 400 high, that scroll by themselves while an item is
     /// held. No display calls for a frame there, so each test makes its own steps: 120 a second.
     @Suite struct EdgeListTests {
-        private let five = CGPoint(x: 40, y: 250), low = CGPoint(x: 40, y: 397), high = CGPoint(x: 40, y: 3)
-        private let mixed: (Int) -> CGFloat = { [28, 44, 32, 96, 60, 28, 160, 40][$0 % 8] }
+        let five = CGPoint(x: 40, y: 250), low = CGPoint(x: 40, y: 397), high = CGPoint(x: 40, y: 3)
+        let mixed: (Int) -> CGFloat = { [28, 44, 32, 96, 60, 28, 160, 40][$0 % 8] }
 
         private func short(_ count: Int = 40, height: (Int) -> CGFloat = { _ in 40 }) -> Model {
             Model([Part(id: 0, items: (0..<count).map { Item(id: $0, height: height($0)) })])
         }
         private func edges(_ list: ShownList) throws -> EdgeScroller { try #require(list.state.stage).edges }
-        private func place(_ list: ShownList) -> CGFloat { list.scroller?.contentView.bounds.minY ?? -1 }
+        func place(_ list: ShownList) -> CGFloat { list.scroller?.contentView.bounds.minY ?? -1 }
         private func end(_ list: ShownList) -> CGFloat { (list.scroller?.documentView?.frame.height ?? 0) - ShownList.size.height }
 
-        private func scroll(_ list: ShownList, frames: Int, seen: () -> Void = {}) throws {
+        func scroll(_ list: ShownList, frames: Int, seen: () -> Void = {}) throws {
             let edges = try edges(list)
             for _ in 0..<frames where edges.isRunning {
                 edges.step(seconds: 1 / 120)
@@ -234,7 +234,8 @@ extension ShownListTests {
             window.orderFrontRegardless()
             defer { window.contentView = nil; window.orderOut(nil) }
             #expect(window.screen == nil)
-            func settle() async throws { for _ in 0..<5 { try await Task.sleep(for: .milliseconds(8)); host.layoutSubtreeIfNeeded() } }
+            // An event tells of no end of its work: the list has to have stood still for some turns.
+            func settle() async throws { try await sleepUntil(still: 5, seen: { Seen(state) }, turn: host.layoutSubtreeIfNeeded) }
             func mouse(_ type: NSEvent.EventType, _ y: CGFloat) throws {
                 window.sendEvent(try #require(NSEvent.mouseEvent(
                     with: type, location: CGPoint(x: 40, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -322,21 +323,6 @@ extension ShownListTests {
             #expect(list.state.links.values.allSatisfy { $0.isDimmed != true } && list.rows(.green) == nil)
         }
 
-        /// At the lower edge with the item's own row above the view, and at the upper one with it below. The first
-        /// picture shows the item at the line, and the list is no further than it was right before, unless the item
-        /// would be out of sight there.
-        @Test(arguments: [true, false], [(false, 0), (true, 0), (true, 12)] as [(Bool, CGFloat)]) func aDropAtTheEdgeIsSeenAtOnce(isLow: Bool, rowsAre: (isMixed: Bool, spacing: CGFloat)) throws {
-            let (isMixed, spacing) = rowsAre, height = isMixed ? mixed : { _ in 40 }
-            var passedOver: [String] = []
-            for frames in stride(from: 130, through: 290, by: 10) {
-                let list = ShownList(.long(height), spacing: spacing)
-                defer { list.close() }
-                if !isLow { list.scroll(to: 6_000); list.settle(20) }
-                try dropAtTheEdge(list, from: isLow ? five : CGPoint(x: 40, y: 300), isLow: isLow, frames: frames, spacing: spacing, height: height, passedOver: &passedOver)
-            }
-            #expect(passedOver.isEmpty, "\(passedOver)")
-        }
-
         /// The same with rows that end between two pixels: the list goes back by the least that shows the item.
         @Test(arguments: [true, false], [1.0, 2]) func aDropAtTheEdgeBetweenRowsThatEndBetweenPixelsIsSeenAtOnce(isLow: Bool, scale: CGFloat) throws {
             for heights in [[30.6], [28.25], [30.6, 28.25]] as [[CGFloat]] { for spacing in [0, 7.3] as [CGFloat] {
@@ -353,73 +339,11 @@ extension ShownListTests {
             } }
         }
 
-        /// The same far down in 10,000 rows from 28 to 1,600 high. There SwiftUI guesses the heights of most of them,
-        /// and the offset may grow by thousands while the rows that are seen stand still. Every drop is checked by what a
-        /// list that stands can give.
-        @Test(arguments: [true, false], [(share: 200, seed: 4), (200, 8)]) func aDropBetweenRowsOfAllHeightsIsSeenAtOnce(isLow: Bool, rowsAre: (share: Int, seed: UInt64)) throws {
-            var random = rowsAre.seed &* 0x9E37_79B9_7F4A_7C15
-            func next() -> Int {
-                random ^= random << 13
-                random ^= random >> 7
-                random ^= random << 17
-                return Int(random % 1_000)
-            }
-            // So many of 1,000 are from 100 to 1,600 high, the others from 28 to 100.
-            let heights = (0..<997).map { _ in next() < rowsAre.share ? CGFloat(100 + next() * 3 / 2) : CGFloat(28 + next() % 73) }
-            let height: (Int) -> CGFloat = { heights[$0 % heights.count] }
-            #expect((heights.min() ?? 0) == 28 && (1_500...1_600).contains(heights.max() ?? 0))
-            let point = isLow ? low : high, count = 12
-            var passedOver: [String] = [], marked: [Int] = [], dropped = 0
-            for number in 0..<count {
-                func farDown() -> (list: ShownList, start: CGPoint?) {
-                    let list = ShownList(.long(height))
-                    list.scroll(to: 100_000 + CGFloat(number) * 30_333)
-                    // One that is no taller than the list.
-                    var row: CGRect?
-                    for _ in 0..<20 where row == nil {
-                        list.settle(5)
-                        let rows = list.state.links.values.compactMap { $0.row?.frame }.sorted { $0.minY < $1.minY }
-                        row = rows.first { row in row.height <= 100 && row.minY > 80 && row.maxY < 320 }
-                        if row == nil { list.scroll(to: place(list) + 100) }
-                    }
-                    return (list, row.map { CGPoint(x: 40, y: $0.midY) })
-                }
-                // Without a drop first: the app makes the same move by itself. Between such rows the first row that is seen
-                // does not always stay where it was. Those drops are marked, and checked like the others.
-                let (plain, from) = farDown(), frames = 150 + number * 9
-                defer { plain.close() }
-                guard let from else { continue }
-                plain.drag(from, point)
-                try scroll(plain, frames: frames)
-                plain.drag(from, point)
-                let item = try #require(plain.state.held), rows = plain.state.links.values.compactMap(\.row).sorted { $0.frame.minY < $1.frame.minY }
-                let line = try #require(DropPlace.find(at: point, in: nil, rows: rows)), first = try #require(rows.first { $0.frame.maxY > 0 })
-                let order = plain.model.parts.flatMap { $0.items.map(\.id) }, index = try #require(order.firstIndex(of: line.row))
-                plain.state.cancel()
-                let before = line.isAfter ? order[index + 1] : line.row
-                LazyReorderMove(item: item, group: before / 500, before: before).apply(to: &plain.model.parts, items: \.items)
-                plain.turn()
-                let now = plain.state.links[first.id]?.row?.frame.minY
-                if now.map({ abs($0 - first.frame.minY) >= 0.6 }) ?? true { marked.append(number) }
-
-                let (list, _) = farDown()
-                defer { list.close() }
-                // A wide limit for a list that has lost its place, so that a slow Mac does not decide.
-                list.state.searchTime = 10
-                dropped += 1
-                try dropAtTheEdge(list, from: from, isLow: isLow, frames: frames, spacing: 0, height: height, isCounted: false, isEveryRowChecked: true, passedOver: &passedOver)
-            }
-            // Said also when all is well, so that none is left out in silence.
-            let told = "seed \(rowsAre.seed), low \(isLow): \(dropped) of \(count) drops, with the first row moved without one in \(marked)"
-            print(told)
-            #expect(dropped >= count / 2 && passedOver.isEmpty, "\(told), not seen: \(passedOver)")
-        }
-
         /// - Parameters:
         ///   - isTight: whether the list has to go back by the least that shows the item, to a point.
         ///   - isEveryRowChecked: whether each row that was seen has to be where a list that stands has it.
         ///   - passedOver: gets the drops after which the item is not seen.
-        private func dropAtTheEdge(_ list: ShownList, from start: CGPoint, isLow: Bool, frames: Int, spacing: CGFloat, height heightOf: (Int) -> CGFloat, isCounted: Bool = true, isTight: Bool = false, isEveryRowChecked: Bool = false, passedOver: inout [String]) throws {
+        func dropAtTheEdge(_ list: ShownList, from start: CGPoint, isLow: Bool, frames: Int, spacing: CGFloat, height heightOf: (Int) -> CGFloat, isCounted: Bool = true, isTight: Bool = false, isEveryRowChecked: Bool = false, passedOver: inout [String]) throws {
             let point = isLow ? low : high
             list.drag(start, point)
             let item = try #require(list.state.held)
@@ -553,7 +477,8 @@ extension ShownListTests {
             window.orderFrontRegardless()
             defer { window.contentView = nil; window.orderOut(nil) }
             #expect(window.screen == nil)
-            func settle() async throws { for _ in 0..<5 { try await Task.sleep(for: .milliseconds(8)); host.layoutSubtreeIfNeeded() } }
+            // An event tells of no end of its work: the list has to have stood still for some turns.
+            func settle() async throws { try await sleepUntil(still: 5, seen: { Seen(state) }, turn: host.layoutSubtreeIfNeeded) }
             func mouse(_ type: NSEvent.EventType, _ y: CGFloat) throws {
                 window.sendEvent(try #require(NSEvent.mouseEvent(
                     with: type, location: CGPoint(x: 40, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -568,10 +493,11 @@ extension ShownListTests {
             for _ in 0..<400 where edges.isRunning && steps <= more {
                 edges.step(seconds: 1 / 120)
                 host.layoutSubtreeIfNeeded()
+                // Not a wait for anything: the thread is SwiftUI's for a moment, as between two frames.
                 try await Task.sleep(for: .milliseconds(1))
                 if state.links[item] == nil { steps += 1 }
             }
-            #expect(state.held == item && state.links[item] == nil)
+            #expect(state.held == item && state.links[item] == nil, "its row is not out of sight after 400 steps at most: \(steps) past it")
             let place = try #require(DropPlace.find(at: CGPoint(x: 40, y: 397), in: nil, rows: state.links.values.compactMap(\.row)))
             let beside = try #require(state.links[place.row]?.row?.frame), line = place.isAfter ? beside.maxY : beside.minY
             // What is there when the main thread is about to sleep for the first time after the release: it is drawn then.
@@ -639,12 +565,29 @@ extension ShownListTests {
             host.sizingOptions = []
             host.sceneBridgingOptions = [.all]
             window.contentView = host
-            for _ in 0..<20 { host.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+            turnUntil("the lists are placed", still: 20, seen: { self.places(host) }, isSo: { self.scrollers(host).contains { ($0.documentView?.frame.height ?? 0) > 0 } }) {
+                host.layoutSubtreeIfNeeded()
+                CFRunLoopRunInMode(.defaultMode, 0.003, false)
+            }
             return (window, host)
         }
 
         private func scrollers(_ view: NSView) -> [NSScrollView] {
             ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers)
+        }
+
+        /// Where each scroll view stands, and how large what is in it is.
+        private func places(_ view: NSView) -> [CGRect] { scrollers(view).flatMap { [$0.contentView.bounds, $0.documentView?.frame ?? .zero] } }
+
+        /// Holds there until the list scrolls no further.
+        private func holdToTheEnd(_ state: DragState<Int, Int>, _ from: CGPoint, at point: CGPoint, in view: NSView, sourceLocation: SourceLocation = #_sourceLocation) throws {
+            var last: [CGRect] = []
+            for _ in 0..<40 {
+                try hold(state, from, at: point, in: view)
+                if places(view) == last { return }
+                last = places(view)
+            }
+            Issue.record("the list still scrolls after 40 holds of half a second at \(point)", sourceLocation: sourceLocation)
         }
 
         private func rows(_ ids: Range<Int>, in group: Int = 0) -> some View {
@@ -693,6 +636,8 @@ extension ShownListTests {
             let state = DragState<Int, Int>()
             let (window, view) = shown(ScrollView { rows(0..<100).modifier(container(state)) })
             defer { window.contentView = nil }
+            // It could scroll: what is in it is far longer than what is seen.
+            #expect(scrollers(view).map { ($0.documentView?.frame.height ?? 0) > 2_000 } == [true])
             try hold(state, CGPoint(x: 100, y: 200), at: CGPoint(x: 100, y: 397), in: view)
             #expect(state.held == 5 && state.line != nil && scrollers(view).map { $0.contentView.bounds.minY } == [0])
             #expect(state.stage?.edges.isRunning == false)
@@ -749,14 +694,18 @@ extension ShownListTests {
             let (window, view) = shown(Locked(lock: lock, content: ScrollView { rows(0..<100) }.modifier(container(state))))
             defer { window.contentView = nil }
             let clip = scrollers(view)[0].contentView, start = CGPoint(x: 100, y: 200), end = CGPoint(x: 100, y: 397)
-            func set(_ isOn: Bool) {
+            // Six turns at least: that a locked list does not run has nothing to wait for.
+            func set(_ isOn: Bool, until isSo: () -> Bool = { true }) {
                 lock.isOn = isOn
-                for _ in 0..<6 { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+                turnUntil("the list scrolls again, unlocked", still: 6, seen: { state.stage?.edges.isRunning }, isSo: isSo) {
+                    view.layoutSubtreeIfNeeded()
+                    CFRunLoopRunInMode(.defaultMode, 0.003, false)
+                }
             }
             try hold(state, start, at: end, in: view)
             #expect(clip.bounds.minY == 0 && state.line != nil && state.stage?.edges.isRunning == false)
             // Unlocked while the item is held at the edge, and locked again.
-            set(false)
+            set(false) { state.stage?.edges.isRunning == true }
             #expect(state.stage?.edges.isRunning == true)
             try hold(state, start, at: end, in: view)
             let there = clip.bounds.minY
@@ -785,10 +734,10 @@ extension ShownListTests {
                 #expect(state.line != nil && stage.edges.isRunning, "at \(y)")
             }
             #expect(stage.edges.searches <= searches + 1, "looked for once, not at every move")
-            for _ in 0..<40 { try hold(state, start, at: CGPoint(x: x, y: height - 2), in: view) }
+            try holdToTheEnd(state, start, at: CGPoint(x: x, y: height - 2), in: view)
             #expect(abs((state.links[59]?.row?.frame.maxY ?? 0) - (height - 20)) < 0.6 && !stage.edges.isRunning, "to the end")
             #expect(abs((state.line?.maxY ?? 0) - (height - 20)) < 0.6)
-            for _ in 0..<40 { try hold(state, start, at: CGPoint(x: x, y: 2), in: view) }
+            try holdToTheEnd(state, start, at: CGPoint(x: x, y: 2), in: view)
             #expect(state.links[0]?.row?.frame.minY == 20 && !stage.edges.isRunning, "to the start")
             // The last point may be told with the release only.
             state.drop(at: CGPoint(x: x, y: 3)) { moves.append($0) }
@@ -832,7 +781,10 @@ extension ShownListTests {
             #expect(scrollers(view)[0].contentView.bounds.minY > 100 && state.held == 5 && state.line != nil)
             state.cancel()
             own.place.scrollTo(y: 0)
-            for _ in 0..<20 { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+            turnUntil("the app has scrolled to the start", still: 20, seen: { self.places(view) }, isSo: { self.scrollers(view)[0].contentView.bounds.minY == 0 }) {
+                view.layoutSubtreeIfNeeded()
+                CFRunLoopRunInMode(.defaultMode, 0.003, false)
+            }
             #expect(scrollers(view)[0].contentView.bounds.minY == 0, "the app still scrolls it")
         }
 
@@ -849,9 +801,9 @@ extension ShownListTests {
             try hold(state, start, at: CGPoint(x: 100, y: seen.maxY - 40), in: view)
             let first = clip.bounds.minY
             #expect(first > clip.contentInsets.top * -1 + 20)
-            for _ in 0..<40 { try hold(state, start, at: CGPoint(x: 100, y: seen.maxY - 3), in: view) }
+            try holdToTheEnd(state, start, at: CGPoint(x: 100, y: seen.maxY - 3), in: view)
             #expect(abs((state.links[59]?.row?.frame.maxY ?? 0) - seen.maxY) < 0.5, "to the end")
-            for _ in 0..<40 { try hold(state, start, at: CGPoint(x: 100, y: seen.minY + 3), in: view) }
+            try holdToTheEnd(state, start, at: CGPoint(x: 100, y: seen.minY + 3), in: view)
             #expect(state.links[0]?.row?.frame.minY == seen.minY && state.stage?.edges.isRunning == false, "to the start")
             state.cancel()
         }

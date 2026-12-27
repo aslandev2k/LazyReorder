@@ -33,6 +33,7 @@ extension MainThreadTests {
 
             func close() { window.contentView = nil; window.orderOut(nil) }
 
+            /// An event tells of no end of its work, and after most of them nothing is to happen: these turns are its time.
             private func settle() async throws {
                 for _ in 0..<5 { try await Task.sleep(for: .milliseconds(8)); view.layoutSubtreeIfNeeded() }
             }
@@ -72,6 +73,10 @@ extension MainThreadTests {
         }
 
         @Test func turnedOffNothingDrags() async throws {
+            // The same drag moves a row where dragging is on.
+            let on = try await Page("locked")
+            #expect(try await on.drag(1) == 1)
+            on.close()
             let page = try await Page("dragging-off")
             defer { page.close() }
             for item in 0..<3 { #expect(try await page.drag(item) == 0) }

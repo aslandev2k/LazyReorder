@@ -66,7 +66,7 @@ struct PressWatchTests {
         // Its turn is over.
         let end = ContinuousClock.now + .seconds(5)
         while watch.path?.wasFar == false, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(watch.path?.wasFar == true)
+        #expect(watch.path?.wasFar == true, "the turn of the press did not end in 5 s")
         try send(.leftMouseUp, 10, in: ours)
         #expect(watch.path == nil)
         // A new press starts over.

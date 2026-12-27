@@ -37,6 +37,7 @@ extension MainThreadTests {
             window.contentView = view
             window.orderFrontRegardless()
             #expect(window.screen == nil)
+            /// An event tells of no end of its work: these turns are its time, as between two frames of a pointer.
             func settle(_ turns: Int = 5) async throws {
                 for _ in 0..<turns { try await Task.sleep(for: .milliseconds(8)); view.layoutSubtreeIfNeeded() }
             }
@@ -47,7 +48,8 @@ extension MainThreadTests {
                 )))
                 try await settle()
             }
-            try await settle(10)
+            try await RunApp.wait("the rows are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= min(demoCase.lists.itemCount, 5) }
+            try await settle()
             try await mouse(.leftMouseDown, way.from)
             for y in [way.from + 8, way.from + 16, way.to, way.to] { try await mouse(.leftMouseDragged, y) }
             #expect(model.told.isEmpty)

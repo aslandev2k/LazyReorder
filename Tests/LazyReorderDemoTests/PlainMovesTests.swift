@@ -27,6 +27,7 @@ extension MainThreadTests {
             // What was noted as the work of putting it back is all there was: nothing of it is left for a press now.
             let from = CACurrentMediaTime()
             recorder.press()
+            // Nothing tells that no work is left: this is the time in which it would show.
             try await Task.sleep(for: .milliseconds(100))
             #expect(Turn.mostWork(in: recorder.watch.turns, from: from, to: CACurrentMediaTime()) * 1000 < moves.backWork)
         }

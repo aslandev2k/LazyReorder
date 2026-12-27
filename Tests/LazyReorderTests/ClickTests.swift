@@ -143,9 +143,15 @@ private final class ClickList {
         window.orderOut(nil)
     }
 
-    /// A few turns of the main thread, for something that is expected not to happen.
+    /// An event tells of no end of its work, and after some nothing is to happen: waits until the list and its rows
+    /// have stood still for some turns, which are also the time in which something could come.
     func settle() async throws {
-        for _ in 0..<5 { try await turn() }
+        struct Now: Equatable { let drag: Seen, evaluated: Int, told: [Int], hovers: Int, text: String }
+        try await sleepUntil(
+            still: 5,
+            seen: { Now(drag: Seen(state), evaluated: clicked.evaluated, told: [clicked.rows, clicked.buttons, clicked.moves], hovers: clicked.hovers.count, text: clicked.text) },
+            turn: host.layoutSubtreeIfNeeded
+        )
     }
 
     func turn() async throws {
@@ -292,6 +298,7 @@ extension ShownListTests {
             let list = ClickList()
             defer { list.close() }
             try await list.ready()
+            // Twice: the second drag starts from what the first one left behind, which must be nothing.
             for _ in 0..<2 {
                 try await list.drag(x)
                 #expect(list.isFree && list.clicked.moves == 0 && list.clicked.buttons == 0)

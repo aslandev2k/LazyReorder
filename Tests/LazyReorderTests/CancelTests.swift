@@ -56,8 +56,12 @@ private final class LiveList {
         #expect(isSo(), what)
     }
 
-    /// A few turns, to see that nothing comes later.
-    func settle() async throws { for _ in 0..<5 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(8)) } }
+    /// An event tells of no end of its work, and after some nothing is to happen: waits until the list has stood still
+    /// for some turns, which are also the time in which something could come.
+    func settle() async throws {
+        struct Now: Equatable { let drag: Seen, moves: Int, isWatching: Bool, isListening: Bool }
+        try await sleepUntil(still: 5, seen: { Now(drag: Seen(state), moves: model.moves.count, isWatching: isWatching, isListening: isListening) }, turn: view.layoutSubtreeIfNeeded)
+    }
 
     func mouse(_ type: NSEvent.EventType, _ y: CGFloat, x: CGFloat = 40) async throws {
         window.sendEvent(try #require(NSEvent.mouseEvent(
@@ -134,20 +138,21 @@ extension ShownListTests {
             let list = try await LiveList()
             defer { list.close() }
             let watch = try #require(list.state.stage?.cancelWatch)
-            var isDown = false
-            watch.isEscDown = { isDown }
+            var isDown = false, looks = 0
+            watch.isEscDown = { looks += 1; return isDown }
             watch.hasKeyboard = { [window = list.window] in $0 === window }
             try await list.hold()
-            try await list.settle()
+            let before = looks
+            try await list.wait("the keyboard is asked") { looks > before + 2 }
             #expect(list.state.held == 5, "not pressed yet")
             isDown = true
             try await list.wait("let go") { list.isClean }
             try await list.mouse(.leftMouseDragged, 150)
             #expect(list.isClean, "the rest of this drag holds nothing")
             // Told late, when the button is up. It is the same Esc, and so are its repeats.
-            let before = ProcessInfo.processInfo.systemUptime - 5
+            let late = ProcessInfo.processInfo.systemUptime - 5
             try await list.mouse(.leftMouseUp, 81)
-            for key in [LiveList.a, LiveList.esc] { NSApplication.shared.sendEvent(try LiveList.event(key, in: list.window, at: before)) }
+            for key in [LiveList.a, LiveList.esc] { NSApplication.shared.sendEvent(try LiveList.event(key, in: list.window, at: late)) }
             try list.press(LiveList.esc, isRepeat: true)
             #expect(list.isUnmoved && list.keys() == [LiveList.a], "what was typed before it is the app's")
             isDown = false
@@ -496,7 +501,8 @@ extension ShownListTests {
 
         // MARK: What is seen
 
-        /// The first picture after it, also when the app animates in that moment, as with a sheet that opens.
+        /// The first picture after it, also when the app animates in that moment, as with a sheet that opens. That such
+        /// an animation is seen in this window, `anAnimationOfTheAppDoesNotSlideTheDrop` shows.
         @Test(arguments: [false, true]) func theFirstPictureAfterACancelIsAsBefore(isAnimated: Bool) {
             let list = ShownList(.long())
             defer { list.close() }

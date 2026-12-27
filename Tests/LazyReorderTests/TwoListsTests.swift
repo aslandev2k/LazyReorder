@@ -276,7 +276,9 @@ final class ShownBoard {
         host.sizingOptions = []
         view = host
         window.contentView = host
-        settle(20)
+        // A list without the library tells the state nothing: its scroll views have something in them.
+        func isThere() -> Bool { !state.links.isEmpty || !state.spaces.isEmpty || state.stage == nil && scrollers.contains { ($0.documentView?.frame.height ?? 0) > 0 } }
+        turnUntil("the rows of the new lists are there", still: 20, seen: seen, isSo: isThere, turn: layOutAndRun)
     }
 
     func close() {
@@ -284,20 +286,32 @@ final class ShownBoard {
         window.contentView = nil
     }
 
-    func settle(_ turns: Int = 6) { for _ in 0..<turns { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
+    private func layOutAndRun() {
+        view.layoutSubtreeIfNeeded()
+        CFRunLoopRunInMode(.defaultMode, 0.003, false)
+    }
 
-    /// Lets what was put off until later run.
+    private struct Now: Equatable {
+        let drag: Seen, evaluated: Int, moves: Int, places: [CGPoint]
+    }
+
+    private func seen() -> Now {
+        Now(drag: Seen(state), evaluated: model.rowsEvaluated, moves: model.moves.count, places: scrollers.map(\.contentView.bounds.origin))
+    }
+
+    /// Waits until the lists have stood still for so many turns. What a test expects of them, it says after that.
+    func settle(_ turns: Int = 6) { turnUntil(still: turns, seen: seen, turn: layOutAndRun) }
+
+    /// Lets what was put off until later run, when nothing tells of it. What the library puts off, it puts off by 8 ms at
+    /// most: this is later, and runs in the order of its time.
     func rest() async throws {
         try await Task.sleep(for: .milliseconds(20))
         settle(2)
     }
 
-    /// Until something has come about, for a second at most. What was wanted is expected after it.
-    func wait(until isTrue: () -> Bool) async throws {
-        for _ in 0..<200 where !isTrue() {
-            try await Task.sleep(for: .milliseconds(5))
-            settle(1)
-        }
+    /// Waits for what the library puts off to later.
+    func wait(_ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, until isTrue: () -> Bool) async throws {
+        try await sleepUntil(what, every: .milliseconds(5), sourceLocation: sourceLocation, seen: seen, isSo: isTrue, turn: layOutAndRun)
     }
 
     /// One turn of the main thread: what is shown then is the next frame.
@@ -549,7 +563,12 @@ final class ShownBoard {
         defer { window.contentView = nil }
         host.sizingOptions = []
         window.contentView = host
-        func settle(_ turns: Int = 6) { for _ in 0..<turns { host.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
+        func settle(_ turns: Int = 6) {
+            turnUntil(still: turns, seen: { Seen(state) }) {
+                host.layoutSubtreeIfNeeded()
+                CFRunLoopRunInMode(.defaultMode, 0.003, false)
+            }
+        }
         func scroll(_ y: CGFloat) {
             func find(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first }
             guard let scroller = find(host) else { return }
@@ -642,7 +661,7 @@ final class ShownBoard {
         shown.drag(point(20, 100), point(300, 10))
         #expect(state.held == 5 && state.line?.minX == 260)
         if isUpdated {
-            try await shown.wait { (state.held == nil) == isHeldGone && state.links.count == left.count + 1 }
+            try await shown.wait("what is left has its rows, and the item is let go only if it is gone") { (state.held == nil) == isHeldGone && state.links.count == left.count + 1 }
             #expect(state.held == (isHeldGone ? nil : 5) && (state.line == nil) == isHeldGone)
         }
         shown.drop(point(300, 10))
@@ -705,12 +724,12 @@ final class ShownBoard {
         board.settle()
         // Its margins too.
         let whole = CGRect(x: 260, y: 0, width: 140, height: 400)
-        try await board.wait { board.state.area == whole }
+        try await board.wait("all of the emptied list is painted") { board.state.area == whole }
         #expect(board.state.line == nil && board.state.area == whole)
         // And back.
         board.model.parts[1].items = [Item(id: 11)]
         board.settle()
-        try await board.wait { board.state.line != nil }
+        try await board.wait("the line is back in the list with a row again") { board.state.line != nil }
         #expect(board.state.area == nil && board.state.line?.minX == 260)
         board.drop(point(-1, -1))
     }
@@ -726,7 +745,7 @@ final class ShownBoard {
         for (hasFooter, area) in [(true, space), (false, whole)] {
             board.rule.hasFooter = hasFooter
             board.settle()
-            try await board.wait { board.state.area == area }
+            try await board.wait("the empty group is painted as \(area)") { board.state.area == area }
             #expect(board.state.area == area)
         }
         board.drop(point(-1, -1))
@@ -740,7 +759,7 @@ final class ShownBoard {
         board.drag(point(20, 20), point(300, 75))
         #expect(board.state.line != nil)
         board.model.parts.removeFirst()
-        for _ in 0..<200 where board.state.held != nil { try await Task.sleep(for: .milliseconds(5)); board.settle(1) }
+        try await board.wait("the item of the list that is gone is let go") { board.state.held == nil }
         #expect(board.state.held == nil && board.state.line == nil && board.state.picture == nil)
         let picture = board.picture()
         #expect(ShownBoard.area(.red, in: picture) == nil && ShownBoard.area(.pale, in: picture) == nil && ShownBoard.area(.green, in: picture) == nil)
@@ -755,8 +774,9 @@ final class ShownBoard {
         board.drag(point(20, 20), point(300, 75))
         #expect(board.state.line?.minX == 260)
         board.model.parts.remove(at: 1)
-        for _ in 0..<200 where board.state.links[21]?.row?.frame.minX != 260 { try await Task.sleep(for: .milliseconds(5)); board.settle(1) }
-        try await Task.sleep(for: .milliseconds(20))
+        try await board.wait("the next list is in the place of the one that is gone, and none of its rows are left") {
+            board.state.links[21]?.row?.frame.minX == 260 && Set(board.state.links.keys) == [5, 1, 21, 22, 23]
+        }
         #expect(Set(board.state.links.keys) == [5, 1, 21, 22, 23], "\(board.state.links.keys)")
         // Every place of the list that is there now.
         for (y, line) in [(10.0, 0.0), (35, 40), (75, 80), (115, 120)] {
@@ -782,7 +802,8 @@ extension ShownListTests {
             window.orderFrontRegardless()
             defer { window.contentView = nil; window.orderOut(nil) }
             #expect(window.screen == nil)
-            func settle() async throws { for _ in 0..<5 { try await Task.sleep(for: .milliseconds(8)); host.layoutSubtreeIfNeeded() } }
+            // An event tells of no end of its work, and after some nothing is to happen: these turns are its time.
+            func settle() async throws { try await sleepUntil(still: 5, seen: { Seen(state) }, turn: host.layoutSubtreeIfNeeded) }
             func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) async throws {
                 window.sendEvent(try #require(NSEvent.mouseEvent(
                     with: type, location: CGPoint(x: x, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

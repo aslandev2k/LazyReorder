@@ -95,7 +95,8 @@ extension ShownListTests {
             window.orderFrontRegardless()
             defer { window.contentView = nil; window.orderOut(nil) }
             #expect(window.screen == nil)
-            func settle(_ turns: Int = 5) async throws { for _ in 0..<turns { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(8)) } }
+            /// An event tells an app of no end of its work: until what is drawn has stood still for some turns.
+            func settle(_ turns: Int = 5) async throws { try await sleepUntil(still: turns, seen: { try? picture() }, turn: view.layoutSubtreeIfNeeded) }
             // Without the pulse, which has a layer of its own above the list.
             func picture() throws -> Data {
                 let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -112,7 +113,7 @@ extension ShownListTests {
                     )))
                     try await settle()
                 }
-                // The pulse is over.
+                // The pulse is over. An app is told nothing of it, so this is its time, 0.7 s at most, and more.
                 try await Task.sleep(for: .milliseconds(800))
                 try await settle()
             }

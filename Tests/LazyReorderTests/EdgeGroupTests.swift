@@ -32,13 +32,14 @@ extension ShownListTests {
         }
 
         /// Scrolls down until item 5 stands where it should.
-        private func find(_ list: ShownList, _ isGood: (CGRect) -> Bool) {
+        private func find(_ list: ShownList, sourceLocation: SourceLocation = #_sourceLocation, _ isGood: (CGRect) -> Bool) {
             for _ in 0..<300 {
                 let row = list.state.links[5]?.row?.frame
                 if let row, isGood(row) { return }
                 list.scroll(to: place(list) + (row == nil ? 200 : 40))
                 list.turn()
             }
+            Issue.record("item 5 is not where it was wanted after 300 scrolls: \(list.state.links[5]?.row?.frame as Any), at \(place(list))", sourceLocation: sourceLocation)
         }
 
         /// A row or an empty group, where it stands now.
@@ -135,7 +136,7 @@ extension ShownListTests {
             host.sizingOptions = []
             window.contentView = host
             defer { window.contentView = nil }
-            for _ in 0..<20 { host.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+            turnUntil("the empty groups are placed", still: 20, seen: { Seen(state) }, isSo: { !state.spaces.isEmpty }) { host.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
             #expect(state.spaces.mapValues { $0.space?.frame } == [0: CGRect(x: 20, y: 20, width: 260, height: 32), 2: CGRect(x: 20, y: 92, width: 260, height: 32)])
             for (point, group) in [(CGPoint(x: 6, y: 30), 0), (CGPoint(x: 100, y: 5), 0), (CGPoint(x: 294, y: 110), 2), (CGPoint(x: 100, y: 395), 2)] {
                 for _ in 0..<2 { state.drag(from: CGPoint(x: 100, y: 70), to: point, takesPicture: true) }
@@ -240,14 +241,14 @@ extension ShownListTests {
                 list.drag(start, first)
                 for _ in 0..<400 where row() != nil { try scroll(list, frames: 1) }
                 try scroll(list, frames: 30)
-                #expect(row() == nil && list.state.held == 5)
+                #expect(row() == nil && list.state.held == 5, "not out of sight after 400 steps: \(row() as Any), at \(place(list))")
                 list.drag(start, last)
                 for _ in 0..<400 where row() == nil { try scroll(list, frames: 1) }
-                #expect(row() != nil, "it came back")
+                #expect(row() != nil, "it did not come back in 400 steps, the list is at \(place(list))")
                 for _ in 0..<400 where row() != nil { try scroll(list, frames: 1) }
                 try scroll(list, frames: 20 + frames)
                 list.drag(start, last)
-                #expect(row() == nil)
+                #expect(row() == nil, "not out of sight again: \(row() as Any), at \(place(list))")
                 let target = try #require(wanted(last.y, pieces(list)))
                 list.drop(last)
                 list.turn()
@@ -271,7 +272,7 @@ extension ShownListTests {
             #expect(edges.isRunning && (list.state.links[5] == nil) == (frames > 100))
             list.model.parts[0].items = []
             list.settle(2)
-            for _ in 0..<200 where list.state.held != nil { try await Task.sleep(for: .milliseconds(5)); list.settle(1) }
+            try await list.waitForLater("the item of the emptied group is let go") { list.state.held == nil }
             #expect(list.state.held == nil && !edges.isRunning && list.state.line == nil && list.state.area == nil)
             let there = place(list)
             for _ in 0..<20 { edges.step(seconds: 1 / 120); list.turn() }

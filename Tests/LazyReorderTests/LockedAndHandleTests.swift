@@ -126,8 +126,14 @@ private final class MouseList {
         window.orderOut(nil)
     }
 
+    /// An event tells of no end of its work, and after some nothing is to happen: waits until the list has stood still
+    /// for some turns, which are also the time in which something could come.
     func settle() async throws {
-        for _ in 0..<5 { try await Task.sleep(for: .milliseconds(4)); host.layoutSubtreeIfNeeded() }
+        struct Now: Equatable { let drag: Seen, moves: Int, clicks: [Int], handleClicks: [Int] }
+        try await sleepUntil(
+            still: 5, every: .milliseconds(4), seen: { Now(drag: Seen(state), moves: model.moves.count, clicks: model.clicks, handleClicks: model.handleClicks) },
+            turn: host.layoutSubtreeIfNeeded
+        )
     }
 
     func until(_ what: String, _ isTrue: () -> Bool) async throws {
@@ -479,6 +485,7 @@ extension ShownListTests {
             // Row 2 is at 60 to 99 now. Its handle was at 88 to 111 and is at 68 to 91.
             #expect(try await list.drag(last, 96, to: 200) == nil)
             #expect(try await list.drag(last, 72, to: 72 + 10) == 2)
+            // Twice: the second time the rows at both places were built and taken down before.
             for _ in 0..<2 {
                 try await list.scroll(to: 8_000)
                 #expect(try await list.drag(last, 60, to: 70) == 201)
@@ -574,6 +581,7 @@ extension ShownListTests {
             withAnimation(.linear(duration: 0.4)) { model.items[1].height = change.new }
             let start = ContinuousClock.now
             var between = 0
+            // The animation is watched as long as it lasts and more: it tells of no end.
             while ContinuousClock.now < start + .milliseconds(700) {
                 list.host.layoutSubtreeIfNeeded()
                 for row in rows {
@@ -586,6 +594,7 @@ extension ShownListTests {
                 }
                 try await Task.sleep(for: .milliseconds(8))
             }
+            // A limit on real time: a very busy machine can see fewer than three steps.
             #expect(between >= 3 && abs(Double(rows[0].row?.frame.height ?? 0) - change.new) < 0.01)
         }
 
@@ -718,6 +727,7 @@ extension ShownListTests {
             }
             let list = try await MouseList(model)
             defer { list.close() }
+            // Twice: the second click comes after what the first one left, which must be nothing.
             for number in 1...2 {
                 try await list.click(30, 55, shake: 6)
                 #expect(model.clicks.count == number && model.moves.isEmpty && list.isClean)

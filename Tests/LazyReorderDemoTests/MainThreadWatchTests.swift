@@ -10,10 +10,12 @@ extension MainThreadTests {
             let watch = MainThreadWatch()
             watch.start(on: screen)
             defer { watch.stop() }
-            try await Task.sleep(for: .milliseconds(100))
+            // Three ticks: the first ones after a start can be uneven.
+            try await RunApp.wait("the watch is told of three frames", limit: 2) { watch.ticks.count >= 3 }
             let from = CACurrentMediaTime()
             watch.clear(before: from)
             act()
+            // What is looked at is these 0.2 s, and the frames that follow them.
             try await Task.sleep(for: .milliseconds(300))
             #expect(watch.ticks.count >= 3)
             let stops = MainThreadStops.find(turns: watch.turns, ticks: watch.ticks, from: from, to: from + 0.2, until: CACurrentMediaTime(), period: period)
@@ -54,7 +56,7 @@ extension MainThreadTests {
             let watch = MainThreadWatch()
             watch.start(on: try #require(NSScreen.screens.first))
             defer { watch.stop() }
-            try await Task.sleep(for: .milliseconds(50))
+            try await RunApp.wait("the watch has seen a turn", limit: 2) { !watch.turns.isEmpty }
             let from = CACurrentMediaTime()
             usleep(20_000)
             #expect(watch.turns.contains { $0.end >= from + 0.02 && $0.end - $0.start >= 0.02 })

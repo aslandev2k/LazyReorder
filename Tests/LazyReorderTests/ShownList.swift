@@ -78,6 +78,82 @@ struct TestList<Picture: View>: View {
     }
 }
 
+/// Whether a scroll view in this one has something in it.
+func hasContent(_ view: NSView) -> Bool {
+    (view as? NSScrollView).map { ($0.documentView?.frame.height ?? 0) > 0 } ?? view.subviews.contains(where: hasContent)
+}
+
+/// What a drag knows and has drawn, to tell whether a list still changes.
+struct Seen: Equatable {
+    let rows: [AnyHashable: CGRect], dimmed: [AnyHashable: Bool], spaces: [AnyHashable: CGRect]
+    let bounds: CGRect?, line: CGRect?, area: CGRect?
+    let held: AnyHashable?, isPictured: Bool, isLanding: Bool, pointer: CGPoint, pulses: Int
+
+    init<ItemID, GroupID>(_ state: DragState<ItemID, GroupID>) {
+        var rows: [AnyHashable: CGRect] = [:], dimmed: [AnyHashable: Bool] = [:], spaces: [AnyHashable: CGRect] = [:]
+        for (id, link) in state.links { (rows[id], dimmed[id]) = (link.row?.frame, link.isDimmed) }
+        for (group, link) in state.spaces { spaces[group] = link.space?.frame }
+        (self.rows, self.dimmed, self.spaces) = (rows, dimmed, spaces)
+        (bounds, line, area) = (state.bounds, state.line, state.area)
+        (held, isPictured, isLanding) = (state.held.map { AnyHashable($0) }, state.picture != nil, state.isLanding)
+        (pointer, pulses) = (state.pointer, state.stage?.pulses.count ?? 0)
+    }
+}
+
+// SwiftUI tells nobody that it is done with a change: rows are built and placed over several turns. So no test waits for
+// a time of its own choice. It waits until what it needs is so, and until what `seen` tells has then stood still for
+// `still` turns. Where nothing is to happen at all, those turns are the time in which it could.
+
+/// How long such a wait may take. One that takes longer fails, and says what was missing.
+let waitLimit = Duration.seconds(5)
+/// Also this many turns at least, however long a busy machine takes for one.
+private let leastTurns = 100
+
+/// Turns of the main thread, made by `turn`. What was put off with a `Task` does not run in them: see `sleepUntil`.
+/// - Returns: how many there were.
+@discardableResult
+func turnUntil<Value: Equatable>(
+    _ what: Comment = "the list did not stand still", still: Int = 0, limit: Duration = waitLimit, sourceLocation: SourceLocation = #_sourceLocation,
+    seen: () -> Value, isSo: () -> Bool = { true }, turn: () -> Void
+) -> Int {
+    let end = ContinuousClock.now + limit
+    var last = seen(), quiet = 0, turns = 0
+    while quiet < still || !isSo() {
+        if turns >= still + leastTurns, .now >= end {
+            Issue.record("waited in vain: \(isSo() ? "the list did not stand still" : what)", sourceLocation: sourceLocation)
+            break
+        }
+        turn()
+        turns += 1
+        let now = seen()
+        (quiet, last) = (now == last ? quiet + 1 : 0, now)
+    }
+    return turns
+}
+
+/// The same with sleeps in place of turns, so that what was put off runs too.
+/// - Parameter turn: what is done after each sleep, to lay out the views.
+@discardableResult
+func sleepUntil<Value: Equatable>(
+    _ what: Comment = "the list did not stand still", still: Int = 0, every: Duration = .milliseconds(8), limit: Duration = waitLimit,
+    sourceLocation: SourceLocation = #_sourceLocation, seen: () -> Value, isSo: () -> Bool = { true }, turn: () -> Void = {}
+) async throws -> Int {
+    let end = ContinuousClock.now + limit
+    var last = seen(), quiet = 0, turns = 0
+    while quiet < still || !isSo() {
+        if turns >= still + leastTurns, .now >= end {
+            Issue.record("waited in vain: \(isSo() ? "the list did not stand still" : what)", sourceLocation: sourceLocation)
+            break
+        }
+        try await Task.sleep(for: every)
+        turn()
+        turns += 1
+        let now = seen()
+        (quiet, last) = (now == last ? quiet + 1 : 0, now)
+    }
+    return turns
+}
+
 /// A list in a window that is never put on screen, 300 wide and 400 high. The drag is told to its state:
 /// a window that is not shown gets no mouse events. So the gesture itself is not tested here.
 final class ShownList {
@@ -108,8 +184,7 @@ final class ShownList {
         host.sizingOptions = []
         view = host
         window.contentView = view
-        settle(20)
-        steps = []
+        waitForTheRows()
     }
 
     convenience init(_ model: Model, spacing: CGFloat = 0, direction: LayoutDirection = .leftToRight, pulse: Bool = false, isMotionReduced: Bool = false, scale: CGFloat? = nil) {
@@ -124,7 +199,14 @@ final class ShownList {
         host.sizingOptions = []
         view = host
         window.contentView = view
-        settle(20)
+        waitForTheRows()
+    }
+
+    /// A list without the library, or with a state of its own, tells this one nothing: it has its evaluated rows to tell,
+    /// or else only what is in its scroll view.
+    private func waitForTheRows() {
+        func isThere() -> Bool { !state.links.isEmpty || !state.spaces.isEmpty || model.rowsEvaluated > 0 || state.stage == nil && hasContent(view) }
+        turnUntil("the rows of the new list are there", still: 20, seen: seen, isSo: isThere, turn: layOutAndRun)
         steps = []
     }
 
@@ -147,19 +229,43 @@ final class ShownList {
         steps.append(.turn(place: scroller?.contentView.bounds.minY ?? 0))
     }
 
+    /// Waits until the list has stood still for so many turns. What a test expects of it, it says after that.
     func settle(_ turns: Int = 6) {
         steps.append(.settle(turns))
-        wait(turns)
+        turnUntil(still: turns, seen: seen, turn: layOutAndRun)
     }
 
-    private func wait(_ turns: Int) {
-        for _ in 0..<turns { view.layoutSubtreeIfNeeded(); CFRunLoopRunInMode(.defaultMode, 0.003, false) }
+    /// Waits until something is so, and the list has stood still after it.
+    func wait(_ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, until isSo: () -> Bool) {
+        let turns = turnUntil(what, still: 2, sourceLocation: sourceLocation, seen: seen, isSo: isSo, turn: layOutAndRun)
+        steps.append(.settle(turns))
     }
 
-    /// Lets what was put off until later run: it waits behind a test that never gives way.
+    /// Lets what the library put off run: it waits behind a test that never gives way. Only for what nothing tells
+    /// of, mostly that nothing came of it. What the library puts off, it puts off by 8 ms at most: this is later, and
+    /// runs in the order of its time. What is to come is waited for with `waitForLater`.
     func rest() async throws {
         try await Task.sleep(for: .milliseconds(20))
         settle(2)
+    }
+
+    /// Waits for what the library puts off to later.
+    func waitForLater(_ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, until isSo: () -> Bool) async throws {
+        let turns = try await sleepUntil(what, every: .milliseconds(5), sourceLocation: sourceLocation, seen: seen, isSo: isSo) { view.layoutSubtreeIfNeeded() }
+        steps.append(.settle(turns))
+    }
+
+    private func layOutAndRun() {
+        view.layoutSubtreeIfNeeded()
+        CFRunLoopRunInMode(.defaultMode, 0.003, false)
+    }
+
+    private struct Now: Equatable {
+        let drag: Seen, evaluated: Int, moves: Int, place: CGPoint?
+    }
+
+    private func seen() -> Now {
+        Now(drag: Seen(state), evaluated: model.rowsEvaluated, moves: model.moves.count, place: scroller?.contentView.bounds.origin)
     }
 
     var scroller: NSScrollView? {
@@ -171,7 +277,8 @@ final class ShownList {
         guard scroller != nil else { return }
         steps.append(.scroll(y))
         put(at: y)
-        wait(1)
+        // One turn, as after an event.
+        layOutAndRun()
     }
 
     private func put(at y: CGFloat) {

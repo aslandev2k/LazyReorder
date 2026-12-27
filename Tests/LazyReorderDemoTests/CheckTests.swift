@@ -89,12 +89,13 @@ extension MainThreadTests {
                 )))
                 view.layoutSubtreeIfNeeded()
             }
-            func look(until isTrue: (CheckList.Look) -> Bool) async throws -> CheckList.Look {
+            func look(sourceLocation: SourceLocation = #_sourceLocation, until isTrue: (CheckList.Look) -> Bool) async throws -> CheckList.Look {
                 var look = try await list.look()
                 for _ in 0..<100 where !isTrue(look) {
                     try await Task.sleep(for: .milliseconds(10))
                     look = try await list.look()
                 }
+                #expect(isTrue(look), "waited 1 s in vain for what is looked for, at last \(look)", sourceLocation: sourceLocation)
                 return look
             }
             // Nothing held: the row alone.
@@ -135,6 +136,7 @@ extension MainThreadTests {
             #expect(model.calls[0].before == CheckList.rowsAbove(410, place: 1_010, count: 60))
             let over = try await look { $0.line == nil }
             #expect(over.line == nil && over.dimmed.isEmpty)
+            // To stand still is to do so for a time: nothing tells that nothing moves. That it could, the looks above show.
             let isStill = try await list.isStill(for: 0.05)
             #expect(isStill)
         }
@@ -170,6 +172,7 @@ extension MainThreadTests {
             // The movement to 414 is not handled yet: this is what one look sees, and it is told apart by the picture.
             let (early, looks) = try await list.look(heldAt: point, limit: 0)
             #expect(early.line == 436 && !CheckList.isPicture(early, at: point) && !list.isLineRight(early, pointer: point) && looks == 2, "\(early)")
+            // Later than the look starts: it is the look that has to wait for it.
             let later = Task { try await Task.sleep(for: .milliseconds(20)); try mouse(.leftMouseDragged, point.y) }
             let (look, _) = try await list.look(heldAt: point)
             try await later.value

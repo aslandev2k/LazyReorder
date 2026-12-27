@@ -159,13 +159,17 @@ extension ShownGroupsTests {
             let host = NSHostingView(rootView: make(board, state))
             host.sizingOptions = []
             window.contentView = host
-            settle(20)
+            // A list without the library tells the state nothing: it has the rows it was asked for to tell.
+            turnUntil("the rows are placed", still: 20, seen: { [state] in Seen(state) }, isSo: { [state, board] in !state.links.isEmpty || !state.spaces.isEmpty || board.asked > 0 }) { [window] in
+                window.contentView?.layoutSubtreeIfNeeded()
+                CFRunLoopRunInMode(.defaultMode, 0.003, false)
+            }
         }
 
         func layOut() { window.contentView?.layoutSubtreeIfNeeded() }
         /// One turn of the main thread: what is shown then is the next frame.
         func turn() { layOut(); CFRunLoopRunInMode(.defaultMode, 0, false); layOut() }
-        func settle(_ turns: Int = 6) { for _ in 0..<turns { layOut(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
+        func settle(_ turns: Int = 6) { turnUntil(still: turns, seen: { Seen(state) }) { layOut(); CFRunLoopRunInMode(.defaultMode, 0.003, false) } }
         func close() { window.contentView = nil }
         func y(_ id: Int) -> CGFloat? { state.links[id]?.row?.frame.minY }
 
@@ -544,7 +548,8 @@ extension ShownGroupsTests {
             #expect(list.board.order == [[1], [5, 2], []] && state != nil && board != nil)
             list.close()
         }
-        for _ in 0..<200 where state != nil || board != nil { try await Task.sleep(for: .milliseconds(5)) }
+        func isLetGo() -> Bool { state == nil && board == nil }
+        try await sleepUntil("the closed list and its board are let go", every: .milliseconds(5), seen: isLetGo, isSo: isLetGo)
         #expect(state == nil && board == nil)
     }
 

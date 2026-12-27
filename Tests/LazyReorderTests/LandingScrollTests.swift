@@ -199,6 +199,8 @@ extension ShownListTests {
                     let drop = try drop(list, at: isLow ? 397 : 3, own: own, from: isLow ? 100 : 300) {
                         list.scroll(to: 36 + 200 * (28 + spacing) - top)
                         list.settle()
+                        // SwiftUI places a lazy list by a guess, so the row is not brought to `top` at every cut: the
+                        // drop is then tried where the list stands, and nothing fails for it.
                         for _ in 0..<3 {
                             guard let row = list.state.links[200]?.row?.frame, abs(row.minY - top) > 0.5 else { break }
                             list.scroll(to: place(list) + row.minY - top)
@@ -291,7 +293,7 @@ extension ShownListTests {
             let row = try #require(list.state.links[item]?.row?.frame)
             #expect(row.minY >= -32 && row.minY < 8, "\(row)")
             let stage = try #require(list.state.stage)
-            for _ in 0..<200 where stage.pulses.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            try await sleepUntil("the pulse of the drop is there", every: .milliseconds(5), seen: { stage.pulses.count }, isSo: { !stage.pulses.isEmpty })
             #expect(stage.pulses.map(\.row) == [row])
         }
     }
@@ -409,6 +411,7 @@ extension ShownListTests {
                         list.scroll(to: place(list) + frame.minY - top)
                         list.settle()
                     }
+                    #expect(list.state.links[beside]?.row.map { abs($0.frame.minY - top) <= 0.5 } == true, "row \(beside) is not at \(top) after 3 scrolls: \(list.state.links[beside]?.row?.frame as Any)")
                 }
                 // The item is taken further from the edge that is tried: 30 or 60 rows, or at the other end.
                 show()
@@ -514,6 +517,8 @@ extension ShownListTests {
                     // Below the tall one all rows are 132 further down.
                     list.scroll(to: 36 + CGFloat(row) * (28 + spacing) + (row > 200 ? 132 : 0) - top)
                     list.settle()
+                    // Not brought to `top` in every case, as SwiftUI places a lazy list by a guess: then the drop is tried
+                    // where the list stands, and nothing fails for it.
                     for _ in 0..<3 {
                         guard let frame = list.state.links[row]?.row?.frame, abs(frame.minY - top) > 0.5 else { break }
                         list.scroll(to: place(list) + frame.minY - top)

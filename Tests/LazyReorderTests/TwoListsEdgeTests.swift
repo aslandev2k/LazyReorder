@@ -218,7 +218,7 @@ import Testing
         board.drag(start, right(y))
         board.drop(right(y))
         board.turn()
-        try await board.wait { state.stage?.pulses.isEmpty == false }
+        try await board.wait("the pulse of the drop is shown") { state.stage?.pulses.isEmpty == false }
         let pulse = try #require(state.stage?.pulses.first), row = try #require(state.links[5]?.row)
         #expect(row.group == 1 && pulse.row == row.frame && pulse.row.minX == 260 && pulse.row.size == CGSize(width: 140, height: 80))
         #expect(pulse.row.minY >= -0.6 && pulse.row.maxY <= 400.6 && pulse.area == CGRect(x: 260, y: 0, width: 140, height: 400))
@@ -238,9 +238,17 @@ import Testing
             board.model.parts = parts
         }
         board.turn()
-        try await Task.sleep(for: .milliseconds(100))
         #expect(board.model.moves.count == 1 && board.order[1].last == 5 && board.state.links[5]?.row?.group != 1)
-        #expect(board.state.stage?.pulses.isEmpty == true)
+        // The next drop, to a row that is built, does show one. It is put off after the first one's, so that one would
+        // be there by then too.
+        board.settle()
+        let next = board.order[0][0]
+        board.drag(start, right(200))
+        board.drop(right(200))
+        board.turn()
+        try await board.wait("the pulse of the second drop is shown") { board.state.stage?.pulses.isEmpty == false }
+        #expect(board.state.links[next]?.row?.group == 1)
+        #expect(board.state.stage?.pulses.map(\.row) == [board.state.links[next]?.row?.frame].compactMap(\.self))
     }
 
     /// The same while its old row is still there: SwiftUI may take that down later. It is told to the state alone.
@@ -271,9 +279,10 @@ import Testing
         let new = isBuilt ? row(5, 1, 0) : nil
         func turn() { CFRunLoopRunInMode(.defaultMode, 0, false) }
         turn()
+        // Nothing tells that no pulse comes, so this is its time: the library puts one off by 8 ms.
         try await Task.sleep(for: .milliseconds(100))
         // On a busy Mac it starts later.
-        for _ in 0..<500 where isBuilt && stage.pulses.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        if isBuilt { try await sleepUntil("the pulse of the new row is shown", every: .milliseconds(10), seen: { stage.pulses.count }, isSo: { !stage.pulses.isEmpty }) }
         #expect(moves == 1 && links[0].isLost && (new == nil ? state.links[5] === links[0] : state.links[5] === new))
         #expect(stage.pulses.map(\.row) == (isBuilt ? [CGRect(x: 260, y: 0, width: 140, height: 40)] : []))
     }
@@ -347,7 +356,7 @@ import Testing
         #expect(try edges(board).isRunning && places(board)[1] > 20)
         board.model.parts.removeFirst()
         board.settle()
-        try await board.wait { board.state.held == nil }
+        try await board.wait("the item is let go with its list") { board.state.held == nil }
         #expect(try board.state.held == nil && !edges(board).isRunning && board.state.line == nil)
         board.drop(right(397))
         #expect(board.model.moves.isEmpty)
@@ -389,12 +398,14 @@ import Testing
         if change == .removed { model.parts.remove(at: 1) } else { model.parts.insert(next, at: 1) }
         // No movement from here on.
         if isEmpty {
-            try await board.wait { state.area == CGRect(x: 260, y: 0, width: 140, height: 400) }
+            try await board.wait("all of the empty list that came under the pointer is painted") { state.area == CGRect(x: 260, y: 0, width: 140, height: 400) }
             #expect(state.area == CGRect(x: 260, y: 0, width: 140, height: 400) && state.line == nil, "\(String(describing: state.area))")
             try scroll(board, frames: 40)
             #expect(try !edges(board).isRunning)
         } else {
-            try await board.wait { state.line?.minX == 260 && (try? edges(board).stand) != nil && state.links[next.items[0].id]?.row?.frame.minX == 260 }
+            try await board.wait("the line is in the list that came under the pointer, and that list is known") {
+                state.line?.minX == 260 && (try? edges(board).stand) != nil && state.links[next.items[0].id]?.row?.frame.minX == 260
+            }
             try await board.rest()
             let before = places(board)
             try scroll(board, frames: 60)

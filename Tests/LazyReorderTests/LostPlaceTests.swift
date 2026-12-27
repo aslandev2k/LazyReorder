@@ -243,6 +243,8 @@ extension ShownListTests {
             return ShownList(Model(parts)) { Headed(model: $0, state: $1, heading: shape.heading, app: app) }
         }
 
+        private let noRow: Comment = "no row of at most 100 in mid view after 20 scrolls"
+
         /// Takes a row in mid view, scrolls down until it is above the view, and is ready to drop it at a height.
         private func holding(_ seed: UInt64, at y: CGFloat, _ shape: Shape = Shape(), height: ((Int) -> CGFloat)? = nil, isOwnInView: Bool = false, app: AppSide? = nil) throws -> (list: ShownList, item: Int, point: CGPoint)? {
             let list = list(shape, height: height ?? heights(seed), app: app)
@@ -279,7 +281,7 @@ extension ShownListTests {
 
         /// The same move with no drag, in a list that did the same until then: what SwiftUI alone shows.
         private func plain(_ move: LazyReorderMove<Int, Int>, _ seed: UInt64, at y: CGFloat, _ shape: Shape = Shape()) throws -> ShownList {
-            let (plain, _, _) = try #require(try holding(seed, at: y, shape))
+            let (plain, _, _) = try #require(try holding(seed, at: y, shape), noRow)
             plain.state.cancel()
             plain.model.onMove(plain.model, move)
             plain.turn()
@@ -315,7 +317,7 @@ extension ShownListTests {
             for (seed, y) in [(14, 3), (14, 200), (62, 3), (110, 3), (154, 3)] as [(UInt64, CGFloat)] {
                 let app = AppSide()
                 app.hasBar = true
-                let (list, item, point) = try #require(try holding(seed, at: y, app: app))
+                let (list, item, point) = try #require(try holding(seed, at: y, app: app), noRow)
                 defer { list.close() }
                 list.state.searchTime = 10
                 list.model.onMove = { model, move in
@@ -366,7 +368,7 @@ extension ShownListTests {
         /// change the same drop is searched.
         @Test func aListThatTheAppChangedTooIsNotSearched() throws {
             func steps(_ seed: UInt64, _ y: CGFloat, removes: Bool) throws -> Int {
-                let (list, item, point) = try #require(try holding(seed, at: y))
+                let (list, item, point) = try #require(try holding(seed, at: y), noRow)
                 defer { list.close() }
                 list.state.searchTime = 10
                 list.model.onMove = { model, move in
@@ -400,7 +402,7 @@ extension ShownListTests {
                 !these.isEmpty && these.allSatisfy { id, row in those[id].map { abs($0.minY - row.minY) <= 1 } ?? false }
             }
             for seed: UInt64 in [14, 34, 37, 38, 62, 110, 154] {
-                let (list, _, point) = try #require(try holding(seed, at: 3))
+                let (list, _, point) = try #require(try holding(seed, at: 3), noRow)
                 defer { list.close() }
                 (list.state.searchTime, list.state.searchSteps) = (10, steps)
                 list.drop(point)
@@ -425,7 +427,7 @@ extension ShownListTests {
             let shape = Shape(per: 25, groups: 400, at: 0.5)
             var searched = 0
             for y: CGFloat in [3, 200, 397] {
-                let (list, item, point) = try #require(try holding(32, at: y, shape))
+                let (list, item, point) = try #require(try holding(32, at: y, shape), noRow)
                 defer { list.close() }
                 list.state.searchTime = 10
                 let height = heights(32)(item), before = seen(rows(list), but: item)
@@ -484,7 +486,7 @@ extension ShownListTests {
             (8, 3, Shape(per: 10, groups: 1_000, at: 0.02), 12),
         ] as [(UInt64, CGFloat, Shape, Int)])
         private func aPlaceIsFoundWithNoRowInViewAndAmongGroupsThatWereNeverBuilt(seed: UInt64, y: CGFloat, shape: Shape, steps: Int) throws {
-            let (list, item, point) = try #require(try holding(seed, at: y, shape))
+            let (list, item, point) = try #require(try holding(seed, at: y, shape), noRow)
             defer { list.close() }
             list.state.searchTime = 10
             let height = heights(seed)(item), before = seen(rows(list), but: item)
@@ -544,7 +546,7 @@ extension ShownListTests {
         /// when it loses its place, and a list that was sent to its very start is taken for the app's: it is not searched.
         @Test(arguments: [true, false]) func theAppsScrollToTheTopWins(isOwnInView: Bool) throws {
             let app = AppSide()
-            let (list, _, point) = try #require(try holding(14, at: 390, isOwnInView: isOwnInView, app: app))
+            let (list, _, point) = try #require(try holding(14, at: 390, isOwnInView: isOwnInView, app: app), noRow)
             defer { list.close() }
             list.state.searchTime = 10
             list.model.onMove = { model, move in
@@ -566,7 +568,7 @@ extension ShownListTests {
             func ended(isDropped: Bool, _ move: LazyReorderMove<Int, Int>?) throws -> (place: CGFloat, before: CGFloat, steps: Int, move: LazyReorderMove<Int, Int>) {
                 let app = AppSide()
                 app.usesReader = how == .reader
-                let (list, _, point) = try #require(try holding(14, at: 200, height: { _ in 40 }, app: app))
+                let (list, _, point) = try #require(try holding(14, at: 200, height: { _ in 40 }, app: app), noRow)
                 defer { list.close() }
                 list.state.searchTime = 10
                 list.model.onMove = { model, move in
@@ -610,7 +612,7 @@ extension ShownListTests {
             for seed: UInt64 in [62, 110, 154] {
                 let app = AppSide()
                 app.usesReader = usesReader
-                let (list, _, point) = try #require(try holding(seed, at: 3, app: app))
+                let (list, _, point) = try #require(try holding(seed, at: 3, app: app), noRow)
                 defer { list.close() }
                 list.state.searchTime = 10
                 list.model.onMove = { model, move in
@@ -624,7 +626,7 @@ extension ShownListTests {
                 let release = Timer(timeInterval: 0, repeats: false) { _ in MainActor.assumeIsolated { list.drop(point) } }
                 RunLoop.main.add(release, forMode: .common)
                 // Nothing is laid out here until the app has scrolled: that would run the library's work early.
-                for _ in 0..<400 where !app.hasScrolled { try await Task.sleep(for: .milliseconds(5)) }
+                try await sleepUntil("the app has scrolled", every: .milliseconds(5), seen: { app.hasScrolled }, isSo: { app.hasScrolled })
                 for _ in 0..<100 where rows(list)[9_000].map({ abs($0.minY) > 1 }) ?? true { list.settle(2) }
                 if list.state.stepsBack > 0 { searched += 1 }
                 let row = rows(list)[9_000]
