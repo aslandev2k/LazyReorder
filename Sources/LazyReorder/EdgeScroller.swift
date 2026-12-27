@@ -344,6 +344,25 @@ final class EdgeScroller: NSObject {
         list.flatMap { list in visible(list).map { Stand(list: list, start: list.contentView.bounds.minY, visible: $0) } }
     }
 
+    /// Scrolls the list of a drop by about so far, to a whole pixel and not past its start or end. No row need be built
+    /// there.
+    /// - Returns: whether it scrolled.
+    @discardableResult func scroll(_ stand: Stand, by way: CGFloat) -> Bool {
+        let clip = stand.list.contentView, points = (way / pixel).rounded() * pixel
+        return scroll(stand.list, by: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: points)).minY - clip.bounds.minY)
+    }
+
+    /// Which end of all it holds the list of a drop stands at: -1 its start, 1 its end. `nil`: neither.
+    func end(of stand: Stand) -> Int? {
+        left(in: stand.list, isUp: true) <= 1 ? -1 : left(in: stand.list, isUp: false) <= 1 ? 1 : nil
+    }
+
+    /// Where the list of a drop is seen now, without its margins: the app may have put a bar beside it since the release.
+    func area(of stand: Stand) -> CGRect? { visible(stand.list) }
+
+    /// The height of all the list of a drop holds, as SwiftUI guesses it now.
+    func height(of stand: Stand) -> CGFloat { stand.list.documentView?.frame.height ?? 0 }
+
     /// Scrolls back toward where the list stood, by the least that shows a row.
     /// - Parameters:
     ///   - height: the row's before the drop. The app may show the item taller or lower from then on.

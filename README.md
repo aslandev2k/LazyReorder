@@ -212,8 +212,18 @@ What is not right yet:
   under it.
 - With `contentMargins`, in a list wider than about 1,000 points, a small button that floats over the margin can be in the
   picture of an item taken there.
-- Between rows of very different heights a list sometimes shows another part of itself when an item from above the view
-  is dropped. SwiftUI does the same when the data changes with no drag and without this library.
+- Between rows of very different heights SwiftUI can lose its place in a long list when an item leaves from above the
+  view. After a drop the library looks for the place before the next frame is drawn, for at most 50 ms. When it is not
+  found in that time, the list shows another part of itself, as it does without this library, and that drop can take
+  0.1 s or more. The library does not look for it:
+  - after a drop into an empty group, or of the only item of its group,
+  - when your move adds or removes other items too,
+  - when the list now stands at its very start or end,
+  - when only the headings are very tall (1,000 points, say) and all rows have one height.
+- When rows in any list of the container had different heights since it was shown, a far scroll that your app makes in
+  the move itself can be taken back. Scroll a little later instead:
+  `Task { try? await Task.sleep(for: .milliseconds(20)); proxy.scrollTo(id) }`. `DispatchQueue.main.async`, or a `Task`
+  with no pause, is too early.
 - In another list SwiftUI builds a new row for the item. It does not keep the keyboard focus or its `@State`, so what must
   stay belongs in your data. Within one list, also from group to group, both stay.
 - When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the

@@ -128,6 +128,13 @@ struct HeldPicture {
             }
         }
     }
+    /// How long a list that has lost its place is searched, and with how many steps. Only a test hands in others.
+    @ObservationIgnored var searchTime = FarStep.longest
+    @ObservationIgnored var searchSteps = Int.max
+    /// Of every row that has told its place since the container was shown, in all its lists. Only a list that has had rows
+    /// of different heights is searched when it loses its place. So one with rows of one height is searched as well once
+    /// another list of the container, or an earlier look of this one, had other heights.
+    @ObservationIgnored private var rowHeights = RowHeights()
     /// Whether a drop that moves an item shows the pulse.
     @ObservationIgnored var showsPulse = false
     /// The pulses that run now, each with its item's row, where that stood when it was last told, and the margins of its
@@ -145,6 +152,16 @@ struct HeldPicture {
     @ObservationIgnored var rowsChecked = 0
     /// How many rows were looked at to find those that have to follow their items: a test counts them.
     @ObservationIgnored private(set) var rowsLookedAt = 0
+    /// How many steps were made to bring back a list that had lost its place, and how often it was given up: a test
+    /// counts them.
+    @ObservationIgnored private(set) var stepsBack = 0
+    @ObservationIgnored private(set) var givenUp = 0
+    /// How often a list that was given up was brought back to a row it had shown.
+    @ObservationIgnored private(set) var wentBack = 0
+    /// The rows SwiftUI showed as the last search began, in this very list: it does not lose its place the same way in two.
+    @ObservationIgnored private(set) var shownAsLost: [ItemID: CGRect] = [:]
+    /// How many groups had their items counted at the release of the last drop: a test counts them.
+    @ObservationIgnored private(set) var groupsCounted = 0
     /// Whether the app was told of a group that is shown but was not given.
     @ObservationIgnored private(set) var isToldOfUnknown = false
     /// Whether the app was told of a row that came into a group with rows of another type.
@@ -389,6 +406,7 @@ struct HeldPicture {
     func placed(_ row: RowFrame<ItemID, GroupID>, _ link: Link) {
         link.row = row
         link.hasOldPlace = false
+        rowHeights.add(row.frame.height)
         // Made ready before it is in view: what is told of the groups until it appears it misses.
         if link.readyAt == nil, links[row.id] !== link { link.readyAt = updates }
         if !changed.isEmpty { follow() }
@@ -775,12 +793,29 @@ struct HeldPicture {
         let isFromAbove: Bool?
         /// The other rows that were seen in the list, with where each started. None in another list.
         let seen: [ItemID: CGFloat]
+        /// The group the item was in, all groups in their order, and how many items those had that tell whether the app
+        /// changed more than the drop: these two of the drop and those with rows that were built. None in another list.
+        let from: GroupID
+        let order: [GroupID]
+        let counts: [GroupID: Int]
+        /// Which end of all it holds the list stood at.
+        let end: Int?
+        /// Whether rows have differed in height, see `rowHeights`: only then is a list that has lost its place searched.
+        let isUneven: Bool
     }
 
     private func landing(of item: ItemID, at target: Target) -> Landing? {
         // The last row it had: that one may be gone by now.
-        guard let stand = stage?.edges.stand, let own = dimmed.last(where: { $0.row != nil })?.row?.frame else { return nil }
+        guard let stand = stage?.edges.stand, let own = dimmed.last(where: { $0.row != nil })?.row?.frame, let from = heldGroup else { return nil }
         let isFromAbove = stage?.edges.isInFirstList == true ? isFromAbove(target) : nil
+        var counts: [GroupID: Int] = [:]
+        if isFromAbove != nil {
+            for group in links.values.compactMap(\.row?.group) + [from, target.group] where counts[group] == nil { counts[group] = items(of: group)?.count }
+        }
+        #if DEBUG
+        groupsCounted = counts.count
+        #endif
+        let end = stage?.edges.end(of: stand)
         // The built rows of one list, by where they say it is seen: those of another one stay where they are.
         func rows(in visible: CGRect?) -> [RowFrame<ItemID, GroupID>] {
             guard let visible else { return [] }
@@ -807,14 +842,18 @@ struct HeldPicture {
         guard case .beside(let place) = target else {
             return spaces[target.group]?.space.map {
                 let rows = rows(in: $0.visible)
-                return Landing(item: item, target: target, stand: stand, line: $0.frame.minY, height: own.height, space: space(rows), isFromAbove: isFromAbove, seen: seen(rows))
+                return Landing(
+                    item: item, target: target, stand: stand, line: $0.frame.minY, height: own.height, space: space(rows), isFromAbove: isFromAbove,
+                    seen: seen(rows), from: from, order: order.ids, counts: counts, end: end, isUneven: rowHeights.isUneven
+                )
             }
         }
         guard let beside = links[place.row]?.row else { return nil }
         let rows = rows(in: beside.visible)
         return Landing(
             item: item, target: target, stand: stand, line: place.isAfter ? beside.frame.maxY : beside.frame.minY,
-            height: own.height, space: space(rows), isFromAbove: isFromAbove, seen: seen(rows)
+            height: own.height, space: space(rows), isFromAbove: isFromAbove, seen: seen(rows),
+            from: from, order: order.ids, counts: counts, end: end, isUneven: rowHeights.isUneven
         )
     }
 
@@ -835,13 +874,28 @@ struct HeldPicture {
     ///
     /// Beside a row that is cut off that can be too little, see ``LandingScroll``.
     ///
+    /// Among rows of very different heights SwiftUI can lose its place, at any place in the view. The list is then put
+    /// where it stood, and before that brought there when the drop is not even built any more. Brought there only where
+    /// rows have differed in height: with rows of one height a far scroll in the app's move stands.
+    ///
     /// Nothing leaves a list that gets the item of another one: there it only has to be seen.
     private func show(_ landing: Landing) {
         guard let stage, let content = stage.window?.contentView else { return }
         content.layoutSubtreeIfNeeded()
-        // The app may have put the item somewhere else, or have left it where it was.
         func now() -> CGRect? { links[landing.item]?.row?.frame ?? guessedRow(landing) }
-        guard isThere(landing), var row = now() else { return }
+        // The app may have put the item somewhere else, or have left it where it was.
+        guard let index = indexNow(landing) else { return }
+        // In a list that stands the row of the place is still built, or the item.
+        var wasLost = false
+        // Among rows of one height SwiftUI does not lose it, so there a list that shows another part was scrolled by the app.
+        if case .beside(let place) = landing.target, landing.isFromAbove != nil, landing.isUneven, links[place.row]?.row == nil, links[landing.item]?.row == nil,
+           // One that went to its start or end as the move was made is taken for sent there by the app. A jump near the end
+           // of a list can end there too, and is then left.
+           stage.edges.end(of: landing.stand).map({ $0 == landing.end }) ?? true, isAllMoved(landing) {
+            guard bringBack(landing, to: place, index: index, in: stage, content) else { return }
+            wasLost = true
+        }
+        guard var row = now() else { return }
         guard let isFromAbove = landing.isFromAbove else {
             stage.edges.show(row, in: landing.stand)
             // It may not have been built until now. Both in this turn: only where the list stands after them is drawn.
@@ -850,7 +904,8 @@ struct HeldPicture {
             return
         }
         let before = landing.stand.offset
-        stage.edges.show(row, height: landing.height, in: landing.stand, isDown: isFromAbove, line: landing.line)
+        // A list that was searched goes right to where it stood.
+        if !wasLost { stage.edges.show(row, height: landing.height, in: landing.stand, isDown: isFromAbove, line: landing.line) }
         let scrolled = landing.stand.offset - before
         if scrolled != 0 {
             content.layoutSubtreeIfNeeded()
@@ -858,10 +913,11 @@ struct HeldPicture {
             row = next
         }
         // As the rows would have shifted without that step.
-        let hasJumped = LandingScroll.hasJumped(
+        let hasJumped = wasLost || LandingScroll.hasJumped(
             line: landing.line, visible: landing.stand.visible, space: landing.space, moved: before - landing.stand.start,
             shifts: landing.seen.lazy.compactMap { id, y in self.links[id]?.row.map { $0.frame.minY + scrolled - y } },
-            of: landing.seen.count, left: landing.height + landing.space, came: row.height + landing.space
+            of: landing.seen.count, left: landing.height + landing.space, came: row.height + landing.space,
+            isAllMoved: isAllMoved(landing)
         )
         var isAfter = false
         if case .beside(let place) = landing.target { isAfter = place.isAfter }
@@ -872,12 +928,133 @@ struct HeldPicture {
         if let row = links[landing.item]?.row?.frame { stage.edges.show(row, place: nil, in: landing.stand) }
     }
 
-    private func isThere(_ landing: Landing) -> Bool {
-        guard let group = items(of: landing.target.group) else { return false }
-        guard case .beside(let place) = landing.target else { return group.count > 0 && group.id(0) == landing.item }
-        guard let index = group.index(of: place.row, near: dropped?.index ?? 0, groups[place.group]?.found ?? 0) else { return false }
+    /// Where the item is in its group now. `nil`: not right beside the row of its place, or not first in an empty group.
+    private func indexNow(_ landing: Landing) -> Int? {
+        guard let group = items(of: landing.target.group) else { return nil }
+        guard case .beside(let place) = landing.target else { return group.count > 0 && group.id(0) == landing.item ? 0 : nil }
+        guard let index = group.index(of: place.row, near: dropped?.index ?? 0, groups[place.group]?.found ?? 0) else { return nil }
         let own = place.isAfter ? index + 1 : index - 1
-        return own >= 0 && own < group.count && group.id(own) == landing.item
+        return own >= 0 && own < group.count && group.id(own) == landing.item ? own : nil
+    }
+
+    /// Whether the app changed no more than the drop does, as far as the counts of the groups tell: then a row that was
+    /// seen stands in a list that stands, or has gone by the height of the item. Not so in an empty group, or beside one
+    /// that is left empty: what it shows then has a height of its own.
+    private func isAllMoved(_ landing: Landing) -> Bool {
+        guard case .beside(let place) = landing.target, order.ids == landing.order else { return false }
+        var counts = landing.counts
+        counts[landing.from, default: 0] -= 1
+        counts[place.group, default: 0] += 1
+        return counts[landing.from] != 0 && counts.allSatisfy { items(of: $0.key)?.count == $0.value }
+    }
+
+    /// Scrolls a list that has lost its place until the item or the row of its place is built again, all in this turn:
+    /// nothing of it is drawn but where it ends. See ``FarStep``.
+    ///
+    /// Looking takes at most ``FarStep/longest``. After giving up, the way back to a row SwiftUI showed has that limit of
+    /// its own, so the turn of such a drop can be blocked about twice as long.
+    /// - Parameters:
+    ///   - index: of the item in its group, now.
+    /// - Returns: whether one of the two is built. `false`: not in time, and the list shows what SwiftUI showed.
+    private func bringBack(_ landing: Landing, to place: Place, index: Int, in stage: StageView, _ content: NSView) -> Bool {
+        // As the list is seen now, which its rows say too: the app may have shown a bar in its move.
+        guard let visible = stage.edges.area(of: landing.stand) else { return false }
+        // Where each group starts in the whole list: SwiftUI has built all groups above what it has shown.
+        var starts: [GroupID: Int] = [:], before = 0
+        for id in order.ids {
+            starts[id] = before
+            before += items(of: id)?.count ?? 0
+        }
+        let count = PlaceGuess.total(order.ids.map { items(of: $0)?.count })
+        /// The rows of the list that are in view, from the upper one.
+        func shown() -> [(id: ItemID, link: Link, row: RowFrame<ItemID, GroupID>)] {
+            links.compactMap { id, link -> (id: ItemID, link: Link, row: RowFrame<ItemID, GroupID>)? in
+                guard let row = link.row, !link.hasOldPlace, LandingScroll.isSameList(row.visible, visible), !row.seen.isEmpty else { return nil }
+                return (id, link, row)
+            }.sorted { $0.row.frame.minY < $1.row.frame.minY }
+        }
+        /// The row in view that is nearest to a place in the whole list.
+        func nearest(to wanted: Int) -> (place: Int, frame: CGRect)? {
+            var best: (place: Int, frame: CGRect)?, last: Int?
+            for one in shown() {
+                // Beside the row above it, so only the first one is far to look for.
+                guard let group = items(of: one.row.group),
+                      let index = group.index(of: one.id, near: last ?? one.link.index ?? index, groups[one.row.group]?.found ?? 0)
+                else { continue }
+                last = index
+                let at = (starts[one.row.group] ?? 0) + index
+                if best.map({ abs(at - wanted) < abs($0.place - wanted) }) ?? true { best = (at, one.row.frame) }
+            }
+            return best
+        }
+        /// Scrolls toward a place in the whole list.
+        /// - Returns: whether it is there. `false`: the rule said to stop.
+        func go(to wanted: Int, steps: Int, until isThere: () -> Bool) -> Bool {
+            let began = CACurrentMediaTime()
+            let isDown = CGFloat(wanted) / CGFloat(max(count, 1)) * stage.edges.height(of: landing.stand) > landing.stand.offset + visible.height / 2
+            var step = FarStep(isDown: isDown, time: searchTime, steps: steps), moved = true
+            while !isThere() {
+                let near = nearest(to: wanted)
+                let way: CGFloat
+                switch step.next(rows: near.map { wanted - $0.place }, moved: moved, seconds: CACurrentMediaTime() - began) {
+                case .far(let rows):
+                    way = rows * stage.edges.height(of: landing.stand) / CGFloat(max(count, 1))
+                case .byViews(let isDown):
+                    way = near.map { isDown ? $0.frame.maxY - visible.minY - 1 : $0.frame.minY - visible.maxY + 1 } ?? 0
+                case .onward(let isDown):
+                    way = (isDown ? 0.75 : -0.75) * visible.height
+                case .stop:
+                    return false
+                }
+                let offset = landing.stand.offset
+                // Far up in one step SwiftUI may walk the rows in between, one by one, as it changes its guess of their
+                // heights. When it comes from the start of the list it does so far less.
+                if way < -visible.height {
+                    stage.edges.scroll(landing.stand, by: -offset)
+                    content.layoutSubtreeIfNeeded()
+                    stage.edges.scroll(landing.stand, by: offset + way - landing.stand.offset)
+                } else {
+                    stage.edges.scroll(landing.stand, by: way)
+                }
+                moved = abs(landing.stand.offset - offset) >= 1
+                content.layoutSubtreeIfNeeded()
+                #if DEBUG
+                stepsBack += 1
+                #endif
+            }
+            return true
+        }
+        // What SwiftUI shows now, to put it back if the place is not found.
+        let left = landing.stand.offset, seen = shown().map { (id: $0.id, group: $0.row.group, minY: $0.row.frame.minY) }
+        #if DEBUG
+        shownAsLost = Dictionary(shown().map { ($0.id, $0.row.frame) }) { first, _ in first }
+        #endif
+        let anchor = seen.first.flatMap { one in
+            items(of: one.group)?.index(of: one.id, near: index, groups[one.group]?.found ?? 0).map { (id: one.id, place: (starts[one.group] ?? 0) + $0, minY: one.minY) }
+        }
+        if go(to: (starts[place.group] ?? 0) + index, steps: searchSteps, until: { links[place.row]?.row != nil || links[landing.item]?.row != nil }) { return true }
+        #if DEBUG
+        givenUp += 1
+        #endif
+        stage.edges.scroll(landing.stand, by: left - landing.stand.offset)
+        content.layoutSubtreeIfNeeded()
+        // SwiftUI may show other rows at the same offset by now: then back to one that was seen.
+        guard let anchor, !seen.allSatisfy({ one in links[one.id]?.row.map { abs($0.frame.minY - one.minY) <= 1 } ?? false }) else { return false }
+        #if DEBUG
+        wentBack += 1
+        #endif
+        if go(to: anchor.place, steps: .max, until: { links[anchor.id]?.row != nil }) {
+            // Twice: the rows built by the first may move it.
+            for _ in 0..<2 {
+                guard let row = links[anchor.id]?.row?.frame else { break }
+                stage.edges.scroll(landing.stand, by: row.minY - anchor.minY)
+                content.layoutSubtreeIfNeeded()
+            }
+        } else {
+            stage.edges.scroll(landing.stand, by: left - landing.stand.offset)
+            content.layoutSubtreeIfNeeded()
+        }
+        return false
     }
 
     /// Where the item's row is when it is not built, but right beside the row at its place. In another list its height

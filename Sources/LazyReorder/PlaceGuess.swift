@@ -3,6 +3,12 @@ import CoreGraphics
 /// About where a row in view is in its group. Only somewhere to start to look: rows may differ in height, and SwiftUI
 /// itself guesses the height of those it has not built.
 nonisolated enum PlaceGuess {
+    /// About how many items all groups have. `nil`: the group was never built, and has as many as the others on the whole.
+    static func total(_ counts: [Int?]) -> Int {
+        let known = counts.compactMap { $0 }, sum = known.reduce(0, +)
+        return sum + (counts.count - known.count) * sum / max(known.count, 1)
+    }
+
     /// - Parameters:
     ///   - shown: every row and every empty group that is built, of all lists.
     ///   - count: how many items its group has.

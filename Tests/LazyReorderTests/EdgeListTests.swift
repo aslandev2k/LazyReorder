@@ -355,7 +355,8 @@ extension ShownListTests {
         }
 
         /// The same far down in 10,000 rows from 28 to 1,600 high. There SwiftUI guesses the heights of most of them,
-        /// and the offset may grow by thousands while the rows that are seen stand still.
+        /// and the offset may grow by thousands while the rows that are seen stand still. Every drop is checked by what a
+        /// list that stands can give.
         @Test(arguments: [true, false], [(share: 200, seed: 4), (200, 8)]) func aDropBetweenRowsOfAllHeightsIsSeenAtOnce(isLow: Bool, rowsAre: (share: Int, seed: UInt64)) throws {
             var random = rowsAre.seed &* 0x9E37_79B9_7F4A_7C15
             func next() -> Int {
@@ -369,7 +370,7 @@ extension ShownListTests {
             let height: (Int) -> CGFloat = { heights[$0 % heights.count] }
             #expect((heights.min() ?? 0) == 28 && (1_500...1_600).contains(heights.max() ?? 0))
             let point = isLow ? low : high, count = 12
-            var passedOver: [String] = [], lost = 0, dropped = 0
+            var passedOver: [String] = [], marked: [Int] = [], dropped = 0
             for number in 0..<count {
                 func farDown() -> (list: ShownList, start: CGPoint?) {
                     let list = ShownList(.long(height))
@@ -384,8 +385,8 @@ extension ShownListTests {
                     }
                     return (list, row.map { CGPoint(x: 40, y: $0.midY) })
                 }
-                // Without a drop first: the app makes the same move by itself. Between such rows SwiftUI does not always
-                // keep still what is seen, and may show another part of the list. No drop can be right then.
+                // Without a drop first: the app makes the same move by itself. Between such rows the first row that is seen
+                // does not always stay where it was. Those drops are marked, and checked like the others.
                 let (plain, from) = farDown(), frames = 150 + number * 9
                 defer { plain.close() }
                 guard let from else { continue }
@@ -400,21 +401,26 @@ extension ShownListTests {
                 LazyReorderMove(item: item, group: before / 500, before: before).apply(to: &plain.model.parts, items: \.items)
                 plain.turn()
                 let now = plain.state.links[first.id]?.row?.frame.minY
-                guard let now, abs(now - first.frame.minY) < 0.6 else { lost += 1; continue }
+                if now.map({ abs($0 - first.frame.minY) >= 0.6 }) ?? true { marked.append(number) }
 
                 let (list, _) = farDown()
                 defer { list.close() }
+                // A wide limit for a list that has lost its place, so that a slow Mac does not decide.
+                list.state.searchTime = 10
                 dropped += 1
-                try dropAtTheEdge(list, from: from, isLow: isLow, frames: frames, spacing: 0, height: height, isCounted: false, passedOver: &passedOver)
+                try dropAtTheEdge(list, from: from, isLow: isLow, frames: frames, spacing: 0, height: height, isCounted: false, isEveryRowChecked: true, passedOver: &passedOver)
             }
-            // How many there are is up to SwiftUI's guesses. Half of them at least are checked to be seen.
-            #expect(dropped >= count / 2 && passedOver.isEmpty, "\(dropped) of \(count), \(lost) lost by SwiftUI itself, not seen: \(passedOver)")
+            // Said also when all is well, so that none is left out in silence.
+            let told = "seed \(rowsAre.seed), low \(isLow): \(dropped) of \(count) drops, with the first row moved without one in \(marked)"
+            print(told)
+            #expect(dropped >= count / 2 && passedOver.isEmpty, "\(told), not seen: \(passedOver)")
         }
 
         /// - Parameters:
         ///   - isTight: whether the list has to go back by the least that shows the item, to a point.
+        ///   - isEveryRowChecked: whether each row that was seen has to be where a list that stands has it.
         ///   - passedOver: gets the drops after which the item is not seen.
-        private func dropAtTheEdge(_ list: ShownList, from start: CGPoint, isLow: Bool, frames: Int, spacing: CGFloat, height heightOf: (Int) -> CGFloat, isCounted: Bool = true, isTight: Bool = false, passedOver: inout [String]) throws {
+        private func dropAtTheEdge(_ list: ShownList, from start: CGPoint, isLow: Bool, frames: Int, spacing: CGFloat, height heightOf: (Int) -> CGFloat, isCounted: Bool = true, isTight: Bool = false, isEveryRowChecked: Bool = false, passedOver: inout [String]) throws {
             let point = isLow ? low : high
             list.drag(start, point)
             let item = try #require(list.state.held)
@@ -441,6 +447,15 @@ extension ShownListTests {
                 return
             }
             #expect(abs(row.height - height) < 0.01)
+            if isEveryRowChecked {
+                let others = rows.filter { $0.key != item && $0.value.maxY > 0 && $0.value.minY < 400 }
+                let shifts = others.compactMap { id, old in list.state.links[id]?.row.map { $0.frame.minY - old.minY } }
+                // Nothing, or the height of the item and a space, up or down, unless the list had to go further to show
+                // all of the item.
+                let wrong = shifts.filter { shift in ![0, -height - spacing, height + spacing].contains { abs(shift - $0) <= 1 } }
+                // At either edge: beside a row higher than the list the place is not at the pointer's.
+                #expect(!shifts.isEmpty && (wrong.isEmpty || abs(row.minY) <= 1 || abs(row.maxY - 400) <= 1), "\(name): \(row), others by \(Set(wrong))")
+            }
             // As a whole when it was seen as a whole there.
             let isWhole = row.minY >= -0.6 && row.maxY <= 400.6
             // Out of sight where the list stood: then it goes further, by the least that shows all of the item.
