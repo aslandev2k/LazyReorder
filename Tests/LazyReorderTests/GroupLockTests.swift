@@ -7,7 +7,7 @@ import Testing
 @Observable private final class OwnLock { var isOn = false }
 
 @Observable private final class LockBoard {
-    var parts: [Part]
+    var groups: [ItemGroup]
     var locked: Set<Int> = []
     let ownLock = OwnLock()
     /// Groups in which no item can be dragged.
@@ -23,12 +23,12 @@ import Testing
     var text = "abc"
     @ObservationIgnored var clicks: [Int] = []
     @ObservationIgnored var moves: [LazyReorderMove<Int, Int>] = []
-    init(_ parts: [[Int]]) { self.parts = parts.enumerated().map { Part(id: $0, items: $1.map { Item(id: $0) }) } }
+    init(_ itemIDsByGroup: [[Int]]) { self.groups = itemIDsByGroup.enumerated().map { ItemGroup(id: $0, items: $1.map { Item(id: $0) }) } }
 
-    var order: [[Int]] { parts.map { $0.items.map(\.id) } }
-    /// An item is also locked by a field of its own. No row reads that one.
+    var order: [[Int]] { groups.map { $0.items.map(\.id) } }
+    /// An item is also locked by its own `isLocked`. No row reads that one.
     func canDrag(_ item: Item, in group: Int) -> Bool {
-        !item.hasField && !locked.contains(item.id) && !lockedGroups.contains(group) && !(item.id == 5 && ownLock.isOn)
+        !item.isLocked && !locked.contains(item.id) && !lockedGroups.contains(group) && !(item.id == 5 && ownLock.isOn)
     }
 }
 
@@ -63,23 +63,23 @@ private struct LockBoardList: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(board.parts) { part in
+                ForEach(board.groups) { group in
                     Color.white.frame(height: 36)
-                    LazyReorderForEach(part.items, in: part.id, canDrag: { !($0.id == 5 && isLocked) && board.canDrag($0, in: part.id) }) { HandleRow(item: $0, board: board) }
+                    LazyReorderForEach(group.items, in: group.id, canDrag: { !($0.id == 5 && isLocked) && board.canDrag($0, in: group.id) }) { HandleRow(item: $0, board: board) }
                 }
             }
         }
         .scrollIndicators(.never)
         .onAppear { board.lockInView = { isLocked = $0 } }
         .modifier(ReorderContainer<Item, Int, EmptyView>(
-            groups: board.parts.map(\.id), isEnabled: board.isEnabled, pulse: false,
-            move: { board.moves.append($0); $0.apply(to: &board.parts, items: \.items) }, picture: nil, state: state
+            groupIDs: board.groups.map(\.id), isEnabled: board.isEnabled, showsDropPulse: false,
+            move: { board.moves.append($0); $0.apply(to: &board.groups, items: \.items) }, preview: nil, state: state
         ))
     }
 }
 
 /// A list of 300 by 400 in a window beside every screen, driven by mouse and key events as the app gets them.
-private final class LiveBoard {
+private final class MouseDrivenLockBoard {
     /// The first in an app that gets a key: it says which ones the drag lets through.
     private nonisolated final class Menu: NSMenu {
         var keys: [UInt16] = []
@@ -102,7 +102,7 @@ private final class LiveBoard {
         window.contentView = host
         window.orderFrontRegardless()
         NSApplication.shared.mainMenu = menu
-        try await wait("the rows are there") { state.links[5]?.row != nil && state.stage?.window != nil }
+        try await wait("the rows are there") { state.rowRecords[5]?.row != nil && state.overlay?.window != nil }
         #expect(window.screen == nil)
     }
 
@@ -120,9 +120,9 @@ private final class LiveBoard {
 
     /// An event tells of no end of its work, and after some nothing is to happen: waits until the list has stood still
     /// for some turns, which are also the time in which something could come.
-    func settle() async throws {
-        struct Now: Equatable { let drag: Seen, order: [[Int]], moves: Int }
-        try await sleepUntil(still: 5, seen: { Now(drag: Seen(state), order: board.order, moves: board.moves.count) }, turn: view.layoutSubtreeIfNeeded)
+    func waitUntilStill() async throws {
+        struct LockBoardSnapshot: Equatable { let drag: DragSnapshot, order: [[Int]], moves: Int }
+        try await sleepUntil(stillTurns: 5, snapshot: { LockBoardSnapshot(drag: DragSnapshot(state), order: board.order, moves: board.moves.count) }, turn: view.layoutSubtreeIfNeeded)
     }
 
     func mouse(_ type: NSEvent.EventType, _ point: CGPoint) async throws {
@@ -130,7 +130,7 @@ private final class LiveBoard {
             with: type, location: CGPoint(x: point.x, y: 400 - point.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
         )))
-        try await settle()
+        try await waitUntilStill()
     }
 
     /// A click of the right or the middle button, as it comes out of the app's queue.
@@ -147,16 +147,16 @@ private final class LiveBoard {
     }
 
     /// The button goes down and the pointer moves, and stays down.
-    func hold(_ start: CGPoint, to end: CGPoint) async throws {
+    func hold(from start: CGPoint, at end: CGPoint) async throws {
         try await mouse(.leftMouseDown, start)
-        for part in [0.3, 0.7, 1] { try await mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)) }
+        for fraction in [0.3, 0.7, 1] { try await mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)) }
     }
-    func drag(_ start: CGPoint, to end: CGPoint) async throws {
-        try await hold(start, to: end)
+    func dragAndDrop(from start: CGPoint, to end: CGPoint) async throws {
+        try await hold(from: start, at: end)
         try await mouse(.leftMouseUp, end)
     }
 
-    func esc() throws {
+    func pressEscape() throws {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             NSApplication.shared.sendEvent(try #require(NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -166,26 +166,26 @@ private final class LiveBoard {
     }
 
     /// The middle of the height of a row.
-    func row(_ id: Int, x: CGFloat = 100) throws -> CGPoint { CGPoint(x: x, y: try #require(state.links[id]?.row, "row \(id)").frame.midY) }
-    func space(_ group: Int) throws -> CGPoint { CGPoint(x: 100, y: try #require(state.spaces[group]?.space, "group \(group)").frame.midY) }
+    func pointInRow(_ id: Int, x: CGFloat = 100) throws -> CGPoint { CGPoint(x: x, y: try #require(state.rowRecords[id]?.row, "row \(id)").frame.midY) }
+    func pointInEmptyGroup(_ group: Int) throws -> CGPoint { CGPoint(x: 100, y: try #require(state.emptyGroups[group]?.emptyGroup, "group \(group)").frame.midY) }
 
-    var isClean: Bool {
-        state.held == nil && state.line == nil && state.area == nil && state.picture == nil && state.stage?.heldLayer == nil
-            && state.stage?.isWatching != true && state.links.values.allSatisfy { $0.isDimmed != true }
+    var isDragCleared: Bool {
+        state.heldItemID == nil && state.line == nil && state.highlight == nil && state.heldPicture == nil && state.overlay?.shownPictureLayer == nil
+            && state.overlay?.isWatching != true && state.rowRecords.values.allSatisfy { $0.isDimmed != true }
     }
 }
 
 /// Locks, handles, the switch for the whole list and Esc, all in a list with groups.
-extension ShownListTests {
+extension HiddenWindowListTests {
     @Suite(.serialized) struct GroupLockTests {
         private func board() -> LockBoard { LockBoard([[1, 5, 2], [11, 12, 13], [], [31]]) }
 
         /// Item 5 goes from the first group between 11 and 12. SwiftUI keeps its row.
-        private func moveOver(_ list: LiveBoard, x: CGFloat = 100) async throws {
-            let link = try #require(list.state.links[5]), target = try list.row(12)
-            try await list.drag(try list.row(5, x: x), to: CGPoint(x: x, y: target.y - 10))
+        private func moveOver(_ list: MouseDrivenLockBoard, x: CGFloat = 100) async throws {
+            let record = try #require(list.state.rowRecords[5]), target = try list.pointInRow(12)
+            try await list.dragAndDrop(from: try list.pointInRow(5, x: x), to: CGPoint(x: x, y: target.y - 10))
             #expect(list.board.order == [[1, 2], [11, 5, 12, 13], [], [31]])
-            #expect(list.state.links[5] === link, "the row was kept")
+            #expect(list.state.rowRecords[5] === record, "the row was kept")
         }
 
         enum Lock: CaseIterable { case ofTheList, ofTheItem, inTheData, inTheView }
@@ -194,226 +194,226 @@ extension ShownListTests {
             case .ofTheList: if isOn { board.locked.insert(5) } else { board.locked.remove(5) }
             case .ofTheItem: board.ownLock.isOn = isOn
             case .inTheData:
-                for part in board.parts.indices { for item in board.parts[part].items.indices where board.parts[part].items[item].id == 5 { board.parts[part].items[item].hasField = isOn } }
+                for groupIndex in board.groups.indices { for item in board.groups[groupIndex].items.indices where board.groups[groupIndex].items[item].id == 5 { board.groups[groupIndex].items[item].isLocked = isOn } }
             case .inTheView: board.lockInView(isOn)
             }
         }
 
         @Test(arguments: Lock.allCases) func anItemThatWentToAnotherGroupCanBeLockedAndUnlocked(lock: Lock) async throws {
-            let list = try await LiveBoard(board())
+            let list = try await MouseDrivenLockBoard(board())
             defer { list.close() }
             try await moveOver(list)
             let order = list.board.order
             // Twice: the second lock comes after an unlock, and must find nothing left of the first one.
             for _ in 0..<2 {
                 set(lock, true, on: list.board)
-                try await list.settle()
-                try await list.hold(try list.row(5), to: try list.row(1))
-                #expect(list.isClean, "it is locked")
-                try await list.mouse(.leftMouseUp, try list.row(1))
+                try await list.waitUntilStill()
+                try await list.hold(from: try list.pointInRow(5), at: try list.pointInRow(1))
+                #expect(list.isDragCleared, "it is locked")
+                try await list.mouse(.leftMouseUp, try list.pointInRow(1))
                 #expect(list.board.order == order && list.board.moves.count == 1)
                 set(lock, false, on: list.board)
-                try await list.settle()
-                try await list.hold(try list.row(5), to: try list.row(1))
-                #expect(list.state.held == 5, "it is free again")
-                try list.esc()
-                try await list.mouse(.leftMouseUp, try list.row(1))
+                try await list.waitUntilStill()
+                try await list.hold(from: try list.pointInRow(5), at: try list.pointInRow(1))
+                #expect(list.state.heldItemID == 5, "it is free again")
+                try list.pressEscape()
+                try await list.mouse(.leftMouseUp, try list.pointInRow(1))
                 #expect(list.board.order == order)
             }
             // The one that has its old place is not the one that is locked.
             set(lock, true, on: list.board)
-            try await list.settle()
-            try await list.hold(try list.row(2), to: try list.row(13))
-            #expect(list.state.held == 2)
+            try await list.waitUntilStill()
+            try await list.hold(from: try list.pointInRow(2), at: try list.pointInRow(13))
+            #expect(list.state.heldItemID == 2)
         }
 
         /// While it is held, over an empty group.
         @Test(arguments: Lock.allCases) func anItemThatWentToAnotherGroupIsLetGoWhenItIsLocked(lock: Lock) async throws {
-            let list = try await LiveBoard(board())
+            let list = try await MouseDrivenLockBoard(board())
             defer { list.close() }
             try await moveOver(list)
-            try await list.hold(try list.row(5), to: try list.space(2))
-            #expect(list.state.held == 5 && list.state.area != nil)
+            try await list.hold(from: try list.pointInRow(5), at: try list.pointInEmptyGroup(2))
+            #expect(list.state.heldItemID == 5 && list.state.highlight != nil)
             set(lock, true, on: list.board)
-            try await list.wait("it is let go of") { list.isClean }
-            try await list.mouse(.leftMouseUp, try list.space(2))
+            try await list.wait("it is let go of") { list.isDragCleared }
+            try await list.mouse(.leftMouseUp, try list.pointInEmptyGroup(2))
             #expect(list.board.moves.count == 1 && list.board.order == [[1, 2], [11, 5, 12, 13], [], [31]])
         }
 
         /// Each group says by itself what can be dragged, and the row of the item stays the same one.
         @Test func anItemIsLockedByTheGroupItIsInNow() async throws {
-            let list = try await LiveBoard(board())
+            let list = try await MouseDrivenLockBoard(board())
             defer { list.close() }
             list.board.lockedGroups = [1]
-            try await list.settle()
-            let link = try #require(list.state.links[5])
-            func isFree() async throws -> Bool {
-                let target = try list.row(1), before = list.board.moves.count
-                try await list.hold(try list.row(5), to: target)
-                let isHeld = list.state.held == 5
-                try list.esc()
+            try await list.waitUntilStill()
+            let record = try #require(list.state.rowRecords[5])
+            func canBeDragged() async throws -> Bool {
+                let target = try list.pointInRow(1), before = list.board.moves.count
+                try await list.hold(from: try list.pointInRow(5), at: target)
+                let isHeld = list.state.heldItemID == 5
+                try list.pressEscape()
                 try await list.mouse(.leftMouseUp, target)
-                #expect(list.isClean && list.board.moves.count == before)
+                #expect(list.isDragCleared && list.board.moves.count == before)
                 return isHeld
             }
-            #expect(try await isFree())
+            #expect(try await canBeDragged())
             // Twice: the second move over starts from the row the app has moved back.
             for _ in 0..<2 {
                 try await moveOver(list)
-                #expect(try await !isFree(), "locked in its new group")
+                #expect(try await !canBeDragged(), "locked in its new group")
                 // The user can't drag it back, so the app moves it.
-                list.board.parts[1].items.removeAll { $0.id == 5 }
-                list.board.parts[0].items.insert(Item(id: 5), at: 1)
-                try await list.wait("it is back") { list.state.links[5]?.row?.group == 0 }
-                try await list.settle()
-                #expect(list.state.links[5] === link, "the row was kept")
-                #expect(try await isFree(), "free in its old group")
+                list.board.groups[1].items.removeAll { $0.id == 5 }
+                list.board.groups[0].items.insert(Item(id: 5), at: 1)
+                try await list.wait("it is back") { list.state.rowRecords[5]?.row?.group == 0 }
+                try await list.waitUntilStill()
+                #expect(list.state.rowRecords[5] === record, "the row was kept")
+                #expect(try await canBeDragged(), "free in its old group")
             }
             // The locks change places with the item in the other group.
             try await moveOver(list)
             list.board.lockedGroups = [0]
-            try await list.settle()
-            #expect(try await isFree())
+            try await list.waitUntilStill()
+            #expect(try await canBeDragged())
         }
 
         @Test func aListThatIsTurnedOffPutsNothingInAnEmptyGroup() async throws {
-            let list = try await LiveBoard(board())
+            let list = try await MouseDrivenLockBoard(board())
             defer { list.close() }
             let order = list.board.order
             list.board.isEnabled = false
-            try await list.settle()
-            try await list.hold(try list.row(5), to: try list.space(2))
-            #expect(list.isClean)
-            try await list.mouse(.leftMouseUp, try list.space(2))
+            try await list.waitUntilStill()
+            try await list.hold(from: try list.pointInRow(5), at: try list.pointInEmptyGroup(2))
+            #expect(list.isDragCleared)
+            try await list.mouse(.leftMouseUp, try list.pointInEmptyGroup(2))
             #expect(list.board.order == order && list.board.moves.isEmpty)
             // Turned off with the item held over the empty group.
             list.board.isEnabled = true
-            try await list.settle()
-            try await list.hold(try list.row(5), to: try list.space(2))
-            #expect(list.state.held == 5 && list.state.area != nil)
+            try await list.waitUntilStill()
+            try await list.hold(from: try list.pointInRow(5), at: try list.pointInEmptyGroup(2))
+            #expect(list.state.heldItemID == 5 && list.state.highlight != nil)
             list.board.isEnabled = false
-            try await list.wait("it is let go of") { list.isClean }
-            try await list.mouse(.leftMouseUp, try list.space(2))
+            try await list.wait("it is let go of") { list.isDragCleared }
+            try await list.mouse(.leftMouseUp, try list.pointInEmptyGroup(2))
             #expect(list.board.order == order && list.board.moves.isEmpty)
             list.board.isEnabled = true
-            try await list.settle()
-            try await list.drag(try list.row(5), to: try list.space(2))
+            try await list.waitUntilStill()
+            try await list.dragAndDrop(from: try list.pointInRow(5), to: try list.pointInEmptyGroup(2))
             #expect(list.board.order == [[1, 2], [11, 12, 13], [5], [31]])
         }
 
         /// - Parameter isLate: whether the list has seen it before Esc comes. The app gets that Esc: nothing is held any more.
         @Test(arguments: [false, true]) func escAfterTheGroupOfTheHeldItemWasEmptied(isLate: Bool) async throws {
-            let list = try await LiveBoard(board())
+            let list = try await MouseDrivenLockBoard(board())
             defer { list.close() }
-            try await list.hold(try list.row(5), to: try list.row(12))
-            #expect(list.state.held == 5 && list.state.line != nil)
-            list.board.parts[0].items = []
-            if isLate { try await list.wait("it is let go of") { list.isClean } }
-            try list.esc()
-            #expect(list.isClean && list.keys.isEmpty != isLate)
-            try await list.settle()
+            try await list.hold(from: try list.pointInRow(5), at: try list.pointInRow(12))
+            #expect(list.state.heldItemID == 5 && list.state.line != nil)
+            list.board.groups[0].items = []
+            if isLate { try await list.wait("it is let go of") { list.isDragCleared } }
+            try list.pressEscape()
+            #expect(list.isDragCleared && list.keys.isEmpty != isLate)
+            try await list.waitUntilStill()
             try await list.mouse(.leftMouseUp, CGPoint(x: 100, y: 150))
-            #expect(list.isClean && list.board.moves.isEmpty && list.board.order == [[], [11, 12, 13], [], [31]])
+            #expect(list.isDragCleared && list.board.moves.isEmpty && list.board.order == [[], [11, 12, 13], [], [31]])
             // The next drag starts as usual, and the emptied group takes it.
-            try await list.drag(try list.row(12), to: try list.space(0))
+            try await list.dragAndDrop(from: try list.pointInRow(12), to: try list.pointInEmptyGroup(0))
             #expect(list.board.order == [[12], [11, 13], [], [31]])
         }
 
         @Test func escOverAnEmptyGroupTakesItsBackgroundAway() async throws {
-            let list = try await LiveBoard(board())
+            let list = try await MouseDrivenLockBoard(board())
             defer { list.close() }
-            let order = list.board.order, target = try list.space(2)
-            try await list.hold(try list.row(5), to: target)
-            #expect(list.state.area == list.state.spaces[2]?.space?.frame && list.state.line == nil)
-            try list.esc()
-            #expect(list.isClean && list.keys.isEmpty, "in the same turn")
+            let order = list.board.order, target = try list.pointInEmptyGroup(2)
+            try await list.hold(from: try list.pointInRow(5), at: target)
+            #expect(list.state.highlight == list.state.emptyGroups[2]?.emptyGroup?.frame && list.state.line == nil)
+            try list.pressEscape()
+            #expect(list.isDragCleared && list.keys.isEmpty, "in the same turn")
             try await list.mouse(.leftMouseDragged, CGPoint(x: 100, y: target.y + 4))
-            #expect(list.isClean, "nor with the rest of this drag")
+            #expect(list.isDragCleared, "nor with the rest of this drag")
             try await list.mouse(.leftMouseUp, target)
             #expect(list.board.order == order && list.board.moves.isEmpty)
         }
 
         @Test(arguments: [[.rightMouseDown, .rightMouseDragged, .rightMouseUp], [.otherMouseDown, .otherMouseDragged, .otherMouseUp]] as [[NSEvent.EventType]])
         func anotherButtonOverAnEmptyGroupChangesNothing(click: [NSEvent.EventType]) async throws {
-            let list = try await LiveBoard(board())
+            let list = try await MouseDrivenLockBoard(board())
             defer { list.close() }
-            let order = list.board.order, target = try list.space(2)
+            let order = list.board.order, target = try list.pointInEmptyGroup(2)
             #expect(try list.click(click, at: target), "with nothing held the app gets it")
-            try await list.hold(try list.row(5), to: target)
-            let area = try #require(list.state.area)
+            try await list.hold(from: try list.pointInRow(5), at: target)
+            let area = try #require(list.state.highlight)
             for type in click {
                 #expect(try !list.click([type], at: target))
-                try await list.settle()
-                #expect(list.state.held == 5 && list.state.area == area && list.state.line == nil)
+                try await list.waitUntilStill()
+                #expect(list.state.heldItemID == 5 && list.state.highlight == area && list.state.line == nil)
             }
             #expect(list.board.order == order && list.board.moves.isEmpty)
             try await list.mouse(.leftMouseUp, target)
-            #expect(list.isClean && list.board.moves == [LazyReorderMove(item: 5, group: 2, before: nil)])
+            #expect(list.isDragCleared && list.board.moves == [LazyReorderMove(itemID: 5, groupID: 2, nextItemID: nil)])
             #expect(list.board.order == [[1, 2], [11, 12, 13], [5], [31]])
             #expect(try list.click(click, at: target))
         }
 
         @Test func theControlsOfAnItemThatWentToAnotherGroupAreStillTheirOwn() async throws {
-            let turn = try await FocusTurn.take()
-            defer { turn.done() }
+            let focusLock = try await KeyboardFocusLock.acquire()
+            defer { focusLock.release() }
             let board = board(), field: CGFloat = 210, button: CGFloat = 270
             board.hasControls = true
-            let list = try await LiveBoard(board)
+            let list = try await MouseDrivenLockBoard(board)
             defer { list.close() }
             try await moveOver(list)
             let order = board.order
             var editor: NSTextView? { list.window.firstResponder as? NSTextView }
 
-            try await list.drag(try list.row(5, x: button), to: try list.row(5, x: button + 3))
+            try await list.dragAndDrop(from: try list.pointInRow(5, x: button), to: try list.pointInRow(5, x: button + 3))
             try await list.wait("the button counts, also with a shaky hand") { board.clicks == [5] }
             // Let go in another row, and in an empty group.
             for x in [button, field] {
-                for target in [try list.row(1), try list.space(2)] {
-                    try await list.hold(try list.row(5, x: x), to: target)
-                    #expect(list.isClean, "\(x)")
+                for target in [try list.pointInRow(1), try list.pointInEmptyGroup(2)] {
+                    try await list.hold(from: try list.pointInRow(5, x: x), at: target)
+                    #expect(list.isDragCleared, "\(x)")
                     try await list.mouse(.leftMouseUp, target)
-                    #expect(list.isClean && board.order == order && board.moves.count == 1 && board.clicks == [5], "\(x)")
+                    #expect(list.isDragCleared && board.order == order && board.moves.count == 1 && board.clicks == [5], "\(x)")
                 }
             }
             list.window.makeFirstResponder(nil)
             #expect(editor == nil)
-            try await list.drag(try list.row(5, x: field), to: try list.row(5, x: field))
+            try await list.dragAndDrop(from: try list.pointInRow(5, x: field), to: try list.pointInRow(5, x: field))
             try await list.wait("the field has the keyboard") { editor != nil }
             let typed = try #require(editor)
             typed.selectAll(nil)
             typed.insertText("new", replacementRange: typed.selectedRange())
             try await list.wait("the text is told") { board.text == "new" }
             // Beside them the row is dragged as before.
-            try await list.drag(try list.row(5), to: try list.space(2))
+            try await list.dragAndDrop(from: try list.pointInRow(5), to: try list.pointInEmptyGroup(2))
             #expect(board.order == [[1, 2], [11, 12, 13], [5], [31]])
-            try await list.drag(try list.row(5, x: button), to: try list.row(5, x: button))
+            try await list.dragAndDrop(from: try list.pointInRow(5, x: button), to: try list.pointInRow(5, x: button))
             try await list.wait("the button counts there too") { board.clicks == [5, 5] }
         }
 
         @Test func theHandleOfAnItemThatWentToAnotherGroupIsWhereItIsDrawn() async throws {
             let board = board()
             board.hasHandles = true
-            let list = try await LiveBoard(board)
+            let list = try await MouseDrivenLockBoard(board)
             defer { list.close() }
             try await moveOver(list, x: 285)
             let order = board.order
             func takes(_ x: CGFloat) async throws -> Bool {
-                try await list.hold(try list.row(5, x: x), to: try list.row(1))
-                let isHeld = list.state.held == 5
-                try list.esc()
-                try await list.mouse(.leftMouseUp, try list.row(1))
+                try await list.hold(from: try list.pointInRow(5, x: x), at: try list.pointInRow(1))
+                let isHeld = list.state.heldItemID == 5
+                try list.pressEscape()
+                try await list.mouse(.leftMouseUp, try list.pointInRow(1))
                 return isHeld
             }
             #expect(try await takes(285))
             for x in [100, 15] as [CGFloat] { #expect(try await !takes(x), "\(x)") }
             // The row draws it at the other end from now on.
             board.isHandleFirst = true
-            try await list.settle()
+            try await list.waitUntilStill()
             #expect(try await takes(15))
             #expect(try await !takes(285))
             // Without a handle the whole row starts a drag.
             board.hasHandles = false
-            try await list.settle()
+            try await list.waitUntilStill()
             #expect(try await takes(100))
             #expect(board.order == order)
         }

@@ -8,7 +8,7 @@ nonisolated struct PixelRange: Codable, Equatable, Sendable {
 }
 
 /// What the recorder reads out of one picture. The picture itself is never kept.
-nonisolated struct PictureContent: Equatable, Sendable {
+nonisolated struct FrameContent: Equatable, Sendable {
     /// Where the marked item is. Empty: not in the picture. Two: in it twice.
     let marked: [PixelRange]
     /// Equal for two pictures that look the same.
@@ -61,7 +61,7 @@ nonisolated enum MarkedPixels {
     }
 
     /// Reads a picture of 32 bit BGRA pixels, looking at every `step`th column for the mark.
-    static func read(_ pixels: UnsafeRawBufferPointer, width: Int, height: Int, bytesPerRow: Int, step: Int = 8, mark: Mark = .fuchsia) -> PictureContent {
+    static func read(_ pixels: UnsafeRawBufferPointer, width: Int, height: Int, bytesPerRow: Int, step: Int = 8, mark: Mark = .fuchsia) -> FrameContent {
         var marked: [PixelRange] = [], start: Int?, sum: UInt64 = 0xcbf2_9ce4_8422_2325
         for y in 0..<height {
             let row = y * bytesPerRow
@@ -78,6 +78,6 @@ nonisolated enum MarkedPixels {
             }
         }
         if let top = start { marked.append(PixelRange(top: top, bottom: height - 1)) }
-        return PictureContent(marked: marked, fingerprint: sum)
+        return FrameContent(marked: marked, fingerprint: sum)
     }
 }

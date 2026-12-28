@@ -15,28 +15,28 @@ struct PressPathTests {
 
     /// The event that is handled now says nothing yet: a quick drag may be one long movement.
     @Test func theNewestEventDoesNotCount() {
-        #expect(!path([]).wasFar && !path([down(400)]).wasFar)
+        #expect(!path([]).wentTooFar && !path([down(400)]).wentTooFar)
     }
 
     @Test func anEventIsOverWithItsTurnOrWithTheNextOne() {
         var one = path([down(400)])
-        one.endTurn()
-        #expect(one.wasFar)
-        #expect(path([down(400), down(401)]).wasFar)
+        one.finishEvent()
+        #expect(one.wentTooFar)
+        #expect(path([down(400), down(401)]).wentTooFar)
     }
 
     @Test(arguments: [(5, false), (10.25, false), (12, false), (12.25, true), (20, true), (110, true)] as [(CGFloat, Bool)])
     func furtherThanTwelvePointsIsFar(distance: CGFloat, isFar: Bool) {
         var path = path([down(distance)])
-        path.endTurn()
-        #expect(path.wasFar == isFar)
+        path.finishEvent()
+        #expect(path.wentTooFar == isFar)
     }
 
     /// In any direction, and the furthest counts, also when the pointer came back since.
     @Test func theFurthestDistanceCounts() {
-        #expect(path([CGPoint(x: 108, y: 110), down(1)]).wasFar)
-        #expect(!path([CGPoint(x: 108, y: 108), down(1)]).wasFar)
-        #expect(path([down(30), down(1), down(1)]).wasFar)
+        #expect(path([CGPoint(x: 108, y: 110), down(1)]).wentTooFar)
+        #expect(!path([CGPoint(x: 108, y: 108), down(1)]).wentTooFar)
+        #expect(path([down(30), down(1), down(1)]).wentTooFar)
     }
 }
 
@@ -62,16 +62,16 @@ struct PressWatchTests {
         #expect(watch.path == nil)
         try send(.leftMouseDown, 90, in: ours)
         try send(.leftMouseDragged, 10, in: ours)
-        #expect(watch.path != nil && watch.path?.wasFar == false)
+        #expect(watch.path != nil && watch.path?.wentTooFar == false)
         // Its turn is over.
         let end = ContinuousClock.now + .seconds(5)
-        while watch.path?.wasFar == false, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(watch.path?.wasFar == true, "the turn of the press did not end in 5 s")
+        while watch.path?.wentTooFar == false, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(watch.path?.wentTooFar == true, "the turn of the press did not end in 5 s")
         try send(.leftMouseUp, 10, in: ours)
         #expect(watch.path == nil)
         // A new press starts over.
         try send(.leftMouseDown, 90, in: ours)
-        #expect(watch.path?.wasFar == false)
+        #expect(watch.path?.wentTooFar == false)
     }
 
     /// The monitor is taken away with the watch, which goes with its list.
@@ -79,10 +79,10 @@ struct PressWatchTests {
         let window = window()
         var stops = 0
         var watch: PressWatch? = PressWatch()
-        watch?.stopped = { stops += 1 }
+        watch?.didStop = { stops += 1 }
         watch?.start(in: window)
         watch?.start(in: window)
-        #expect(watch?.isOn == true && stops == 0)
+        #expect(watch?.isActive == true && stops == 0)
         watch = nil
         #expect(stops == 1)
     }

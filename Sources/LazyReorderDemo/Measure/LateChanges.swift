@@ -2,9 +2,9 @@ import AppKit
 import os
 
 /// Which apps had a window over the demo's at one time.
-nonisolated struct AboveNote: Equatable, Sendable {
+nonisolated struct CoveringApps: Equatable, Sendable {
     /// Seconds of the media clock.
-    let at: Double
+    let time: Double
     let names: [String]
 }
 
@@ -19,14 +19,20 @@ nonisolated struct LateChange: Codable, Equatable, Sendable {
     let to: Double
     let source: Source
     /// The apps with a window over the demo's meanwhile. Only looked for when the change came from elsewhere.
-    let above: [String]
+    let coveringAppNames: [String]
 
     var line: String {
         let time = from == to ? "at \(DropRecord.short(from)) ms" : "from \(DropRecord.short(from)) to \(DropRecord.short(to)) ms"
         switch source {
         case .ownWindows: return "late change \(time), in the demo's own windows"
-        case .elsewhere: return "late change \(time), only on the whole screen; above the window: \(above.isEmpty ? "none" : above.joined(separator: ", "))"
+        case .elsewhere: return "late change \(time), only on the whole screen; above the window: \(coveringAppNames.isEmpty ? "none" : coveringAppNames.joined(separator: ", "))"
         }
+    }
+
+    /// The keys of the file a run writes stay as they are, whatever the names here.
+    private enum CodingKeys: String, CodingKey {
+        case from, to, source
+        case coveringAppNames = "above"
     }
 }
 
@@ -37,10 +43,10 @@ nonisolated struct LateChange: Codable, Equatable, Sendable {
 /// Only for a drop with no pulse, as `Metric.allStill`: the pulse changes the picture for longer than the limit.
 nonisolated struct LateChanges: Codable, Equatable, Sendable {
     /// What one recorder has seen, oldest first, from before the release on.
-    struct Seen: Sendable {
+    struct Recording: Sendable {
         let frames: [ScreenFrame]
         /// Every time the screen was looked at, also when nothing had changed.
-        let looks: [Double]
+        let captureTimes: [Double]
     }
 
     let changes: [LateChange]
@@ -60,7 +66,7 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
     ///   - own: the demo's own windows.
     ///   - whole: the whole screen in the same time.
     ///   - ended: until when both should have been seen.
-    init(own: Seen, whole: Seen, release: Double, ended: Double, period: Double, above: [AboveNote]) {
+    init(own: Recording, whole: Recording, release: Double, ended: Double, period: Double, coveringApps: [CoveringApps]) {
         let ownChanges = Self.changes(own), wholeChanges = Self.changes(whole)
         // The two recorders may see the same change some frames apart, and one that missed frames sees it later.
         let elsewhere = wholeChanges.filter { one in !ownChanges.contains { Self.distance($0, one) <= 2.5 * period } }
@@ -74,13 +80,13 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
             return stretches.map { one in
                 LateChange(
                     from: (one.from - release) * 1000, to: (one.to - release) * 1000, source: source,
-                    above: source == .elsewhere ? Self.names(in: above, during: one.since...one.to) : []
+                    coveringAppNames: source == .elsewhere ? Self.coveringAppNames(in: coveringApps, during: one.since...one.to) : []
                 )
             }
         }
         changes = (late(ownChanges, .ownWindows) + late(elsewhere, .elsewhere)).sorted { $0.from < $1.from }
         sawDrop = wholeChanges.contains { $0.upperBound >= release && $0.upperBound <= release + Self.limit }
-        func missed(_ seen: Seen) -> Int { DropFrames.unseen(looks: seen.looks, from: release + Self.limit, to: ended, period: period) }
+        func missed(_ recording: Recording) -> Int { DropFrames.unseen(captureTimes: recording.captureTimes, from: release + Self.limit, to: ended, period: period) }
         unseen = missed(whole)
         ownUnseen = missed(own)
     }
@@ -111,12 +117,12 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
             + (ownPartly == 0 ? "" : ". The demo's own windows were not fully seen after \(ownPartly) of the drops")
     }
 
-    /// When the picture became another one: from the last look that did not show it yet to the frame that does.
-    private static func changes(_ seen: Seen) -> [ClosedRange<Double>] {
-        zip(seen.frames, seen.frames.dropFirst()).filter { $0.content.fingerprint != $1.content.fingerprint }.map { last, next in
-            // A picture that is the same may be noted as a look only. Without it a change after a long rest would be as long as the rest.
-            let look = seen.looks.last { $0 < next.at } ?? last.at
-            return min(max(last.at, look), next.at)...next.at
+    /// When the picture became another one: from the last capture that did not show it yet to the frame that does.
+    private static func changes(_ recording: Recording) -> [ClosedRange<Double>] {
+        zip(recording.frames, recording.frames.dropFirst()).filter { $0.content.fingerprint != $1.content.fingerprint }.map { last, next in
+            // A picture that is the same may be noted as a capture time only. Without it a change after a long rest would be as long as the rest.
+            let capture = recording.captureTimes.last { $0 < next.time } ?? last.time
+            return min(max(last.time, capture), next.time)...next.time
         }
     }
 
@@ -125,22 +131,22 @@ nonisolated struct LateChanges: Codable, Equatable, Sendable {
         max(0, one.lowerBound - other.upperBound, other.lowerBound - one.upperBound)
     }
 
-    /// Every app seen from the last look before a time until the first one after it: the window may just
+    /// Every app seen from the last capture before a time until the first one after it: the window may just
     /// have come, or be gone again.
-    private static func names(in notes: [AboveNote], during time: ClosedRange<Double>) -> [String] {
-        let first = notes.lastIndex { $0.at <= time.lowerBound } ?? 0
-        let last = notes.firstIndex { $0.at >= time.upperBound } ?? notes.count - 1
+    private static func coveringAppNames(in notes: [CoveringApps], during time: ClosedRange<Double>) -> [String] {
+        let first = notes.lastIndex { $0.time <= time.lowerBound } ?? 0
+        let last = notes.firstIndex { $0.time >= time.upperBound } ?? notes.count - 1
         guard first <= last else { return [] }
         return notes[first...last].flatMap(\.names).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 }
 
 /// Notes again and again which apps have a window over one of ours. Not on the main thread: its work is what is measured.
-final class AboveWatch {
-    private let seen = OSAllocatedUnfairLock(initialState: [AboveNote]())
+final class CoveringWindowWatch {
+    private let seen = OSAllocatedUnfairLock(initialState: [CoveringApps]())
     private var looking: Task<Void, Never>?
 
-    var notes: [AboveNote] { seen.withLock { $0 } }
+    var notes: [CoveringApps] { seen.withLock { $0 } }
 
     /// - Parameter window: must not move meanwhile.
     func start(over window: NSWindow) {
@@ -148,7 +154,7 @@ final class AboveWatch {
         let number = CGWindowID(window.windowNumber), own = RunApp.frameFromTop(window), seen = seen
         looking = Task.detached(priority: .userInitiated) {
             while !Task.isCancelled {
-                let note = AboveNote(at: CACurrentMediaTime(), names: RunApp.names(above: number, at: own))
+                let note = CoveringApps(time: CACurrentMediaTime(), names: RunApp.coveringAppNames(above: number, at: own))
                 seen.withLock { $0.append(note) }
                 try? await Task.sleep(for: .milliseconds(50))
             }
@@ -161,6 +167,6 @@ final class AboveWatch {
     }
 
     func clear(before time: Double) {
-        seen.withLock { notes in notes.removeFirst(notes.lastIndex { $0.at < time } ?? 0) }
+        seen.withLock { notes in notes.removeFirst(notes.lastIndex { $0.time < time } ?? 0) }
     }
 }

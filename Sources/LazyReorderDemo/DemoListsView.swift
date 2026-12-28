@@ -1,20 +1,20 @@
 import LazyReorder
 import SwiftUI
 
-/// The long list beside the short one.
+/// The first list beside the second one.
 struct DemoListsView: View {
     let model: DemoModel
 
     var body: some View {
         HStack(spacing: 0) {
-            DemoListView(model: model, groups: model.long)
+            DemoListView(model: model, groups: model.firstList)
             if model.look.hasSecondList {
                 Divider()
-                DemoListView(model: model, groups: model.short, hasHeadings: model.look.hasSecondHeadings)
+                DemoListView(model: model, groups: model.secondList, hasHeadings: model.look.hasSecondHeadings)
                     .frame(width: model.look.secondWidth)
             }
         }
-        .modifier(LibraryReorder(model: model, groups: (model.long + model.short).map(\.id)))
+        .modifier(LibraryReorder(model: model, groups: (model.firstList + model.secondList).map(\.id)))
         .modifier(SystemReorder(model: model))
         .environment(model.controls)
     }
@@ -60,7 +60,7 @@ private struct PinnedHeading: View {
     let group: DemoGroup
 
     var body: some View {
-        if model.way == .library {
+        if model.provider == .library {
             LazyReorderHeading(of: group.id) { title }
         } else {
             title
@@ -82,7 +82,7 @@ private struct FoldingHeading: View {
     let group: DemoGroup
 
     var body: some View {
-        if model.way == .library {
+        if model.provider == .library {
             LazyReorderHeading(of: group.id) { title(isOpen: group.isOpen || $0.isOpenedByDrag) }
         } else {
             title(isOpen: group.isOpen)
@@ -109,10 +109,10 @@ private struct DemoGroupRows: View {
     let group: DemoGroup
 
     var body: some View {
-        if model.way == .library {
+        if model.provider == .library {
             LazyReorderForEach(
                 group.items, in: group.id, isOpen: model.look.foldsGroups ? group.isOpen : nil, canDrag: { !$0.isLocked },
-                canDrop: group.takesItems ? nil : { _ in false }, row: row
+                acceptsDrop: group.takesItems ? nil : { _ in false }, row: row
             ) {
                 if model.look.hasEmptyText {
                     Text("Drop an item here")
@@ -133,7 +133,7 @@ private struct DemoGroupRows: View {
     @ViewBuilder private var otherRows: some View {
         let rows = ForEach(model.look.foldsGroups && !group.isOpen ? [] : group.items, content: row)
         #if compiler(>=6.4)
-        if #available(macOS 27.0, *), model.way == .system {
+        if #available(macOS 27.0, *), model.provider == .system {
             rows.reorderable(collectionID: group.id)
         } else {
             rows
@@ -149,16 +149,16 @@ struct DemoRow: View {
     let look: DemoLook.Rows
     /// None: the item is not the one that is looked for.
     let mark: MarkedPixels.Mark?
-    let built: BuiltItems
-    @State private var token = BuiltItems.Token()
+    let built: BuiltRowCounter
+    @State private var token = BuiltRowCounter.Token()
 
     var body: some View {
-        let _ = token.evaluated(in: built, item: item.id)
+        let _ = token.noteEvaluated(in: built, item: item.id)
         DemoRowContent(item: item, look: look)
             .frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height, alignment: .leading)
             .background(mark?.color ?? Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))
-            .onAppear { token.appeared() }
-            .onDisappear { token.disappeared() }
+            .onAppear { token.noteAppeared() }
+            .onDisappear { token.noteDisappeared() }
     }
 }
 
@@ -206,7 +206,7 @@ private struct ControlsRow: View {
             TextField("Type here", text: $text)
                 .accessibilityLabel("Text of \(item.title)")
                 .frame(maxWidth: 160)
-            if log?.goneButton != item.id {
+            if log?.itemWithoutButton != item.id {
                 Button("Clicked: \(clicks)") {
                     clicks += 1
                     log?.buttonClicks[item.id, default: 0] += 1
@@ -244,19 +244,19 @@ private struct LibraryReorder: ViewModifier {
     let groups: [DemoGroup.ID]
 
     func body(content: Content) -> some View {
-        if model.way == .library {
+        if model.provider == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, pulse: model.look.hasPulse, move: move) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.changesWhileHeld {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, pulse: model.look.hasPulse, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move)
                     .modifier(HoldWatch(model: model))
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: !model.look.isDraggingOff, pulse: model.look.hasPulse, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move)
             }
         } else {
             content
@@ -264,7 +264,7 @@ private struct LibraryReorder: ViewModifier {
     }
 
     private func move(_ move: LazyReorderMove<DemoItem.ID, DemoGroup.ID>) {
-        model.move(move.item, toGroup: move.group, before: move.before)
+        model.move(move.itemID, toGroup: move.groupID, before: move.nextItemID)
     }
 }
 
@@ -278,7 +278,7 @@ private struct HoldWatch: ViewModifier {
     func body(content: Content) -> some View {
         content
             .simultaneousGesture(DragGesture(minimumDistance: 4).updating($isHeld) { _, isHeld, _ in isHeld = true })
-            .onChange(of: isHeld) { model.hold($1) }
+            .onChange(of: isHeld) { model.setHeld($1) }
     }
 }
 
@@ -288,8 +288,8 @@ struct SystemReorder: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
-        if #available(macOS 27.0, *), model.way == .system {
-            content.reorderContainer(for: DemoItem.self, in: Int.self, isEnabled: !model.look.isDraggingOff) { difference in
+        if #available(macOS 27.0, *), model.provider == .system {
+            content.reorderContainer(for: DemoItem.self, in: Int.self, isEnabled: model.look.isDraggingEnabled) { difference in
                 let next: Int? = switch difference.destination.position {
                 case .before(let id): id
                 case .end: nil

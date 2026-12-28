@@ -17,7 +17,7 @@ nonisolated struct DropPlan {
 
     /// Where to let go so that a row goes to a place, when no row makes room: a quarter into the row
     /// that stands there now. That is well inside the half that means this place.
-    func pointer(from: Int, to: Int) -> CGFloat {
+    func releaseY(from: Int, to: Int) -> CGFloat {
         let row = slot(from: to, to: to), quarter = (row.upperBound - row.lowerBound) / 4
         return to < from ? row.lowerBound + quarter : row.upperBound - quarter
     }

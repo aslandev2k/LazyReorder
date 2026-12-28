@@ -1,0 +1,48 @@
+import Foundation
+import Testing
+@testable import LazyReorderDemo
+
+struct DropPlanTests {
+    private let plan = DropPlan(heights: [30, 50, 20, 100, 40], heading: 10)
+
+    @Test func slotIsWhereTheRowStandsAfterTheMove() {
+        #expect(plan.slot(from: 1, to: 1) == 40...90)
+        #expect(plan.slot(from: 1, to: 3) == 160...210)
+        #expect(plan.slot(from: 4, to: 0) == 10...50)
+    }
+
+    @Test func dropsStayInsideTheAreaAndGoFarEnough() {
+        #expect(plan.destinations(from: 0, within: 0...250) == [2, 3, 4])
+        #expect(plan.destinations(from: 0, within: 0...200) == [2])
+        #expect(plan.destination(drop: 1, from: 2, within: 100...110) == nil)
+        for drop in 1...20 { #expect(plan.destination(drop: drop, from: 0, within: 0...250).map { [2, 3, 4].contains($0) } == true) }
+    }
+
+    /// 20 drops as the run does them: every one has a place to go, and they are not all alike.
+    @Test(arguments: DemoHeights.allCases) func aWholeRunHasPlacesToGo(heights: DemoHeights) throws {
+        var lists = DemoLists.sample(heights: heights), distances: Set<Int> = []
+        for drop in 1...20 {
+            let items = lists.firstList[0].items, from = try #require(items.firstIndex { $0.id == 5 })
+            let to = try #require(DropPlan(heights: items.prefix(60).map(\.height), heading: 36).destination(drop: drop, from: from, within: 70...570))
+            distances.insert(to - from)
+            let others = items.filter { $0.id != 5 }
+            let didMove = lists.move(5, toGroup: 0, before: others[to].id)
+            #expect(didMove)
+            #expect(lists.firstList[0].items[to].id == 5)
+        }
+        #expect(distances.count >= 3 && distances.contains { $0 > 0 } && distances.contains { $0 < 0 })
+    }
+
+    /// With no room made, the row that stands there says where to let go.
+    @Test func thePointerIsWellInsideTheRightHalf() {
+        // Rows at 10-40, 40-90, 90-110, 110-210, 210-250.
+        #expect(plan.releaseY(from: 0, to: 3) == 185)
+        #expect(plan.releaseY(from: 4, to: 1) == 52.5)
+    }
+
+    @Test func pathEndsAtTheEndInSmallSteps() {
+        let path = DropPlan.path(from: .zero, to: CGPoint(x: 0, y: 10), step: 4)
+        #expect(path.count == 3 && path.last == CGPoint(x: 0, y: 10))
+        #expect(DropPlan.path(from: .zero, to: .zero, step: 4) == [.zero])
+    }
+}

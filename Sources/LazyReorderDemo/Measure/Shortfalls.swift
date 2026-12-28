@@ -1,5 +1,5 @@
 /// How often something was right, of all the times it was tried.
-nonisolated struct Share: Equatable, Sendable {
+nonisolated struct SuccessCount: Equatable, Sendable {
     let right: Int
     let all: Int
 }
@@ -11,15 +11,15 @@ extension DropSummary {
     /// - Parameters:
     ///   - pictures: how often the picture was at the pointer before the release. `nil`: not looked at.
     ///   - secondDrags: how often a drag right after a drop landed too. `nil`: not tried.
-    nonisolated func shortfalls(pictures: Share? = nil, secondDrags: Share? = nil) -> [String] {
+    nonisolated func shortfalls(pictures: SuccessCount? = nil, secondDrags: SuccessCount? = nil) -> [String] {
         var all: [String] = []
         if onTarget < drops { all.append("On target: \(onTarget) of \(drops)") }
-        for (name, share) in [("The picture was at the pointer", pictures), ("Second drag right after a release", secondDrags)] {
-            if let share, share.right < share.all { all.append("\(name): \(share.right) of \(share.all)") }
+        for (name, count) in [("The picture was at the pointer", pictures), ("Second drag right after a release", secondDrags)] {
+            if let count, count.right < count.all { all.append("\(name): \(count.right) of \(count.all)") }
         }
         let reasons = conditions.problems
             + (conditions.heights == DemoHeights.same.rawValue ? [] : ["the limits are for plain rows"])
-            + (conditions.way == DragWay.system.rawValue ? ["the system's drag is only compared"] : [])
+            + (conditions.provider == ReorderProvider.system.rawValue ? ["the system's drag is only compared"] : [])
         guard reasons.isEmpty else { return all + ["The limits are not judged: \(reasons.joined(separator: ", "))"] }
         for metric in Metric.allCases {
             guard let limit = metric.limit else { continue }

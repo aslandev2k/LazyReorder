@@ -9,31 +9,31 @@ import AppKit
 /// next key tells that it is over.
 final class CancelWatch {
     /// The key code of Esc, the same on every keyboard layout.
-    private static let esc: UInt16 = 53
+    private static let escapeKeyCode: UInt16 = 53
 
-    private(set) var keys: Any?
-    private var notices: [any NSObjectProtocol] = []
+    private(set) var keyMonitor: Any?
+    private var observers: [any NSObjectProtocol] = []
     private var onCancel: (() -> Void)?
     /// The Esc that is down now has cancelled a drag. The rest of it is not for the app: it could close a
     /// sheet, or leave full screen.
-    private var isEscTaken = false
+    private var isEscapeConsumed = false
 
     /// When the keyboard was seen with the Esc that is taken, on the clock of the events.
-    private var seenAt: TimeInterval?
-    private var looks: Timer?
+    private var escapeSeenAt: TimeInterval?
+    private var escapePollTimer: Timer?
     private weak var window: NSWindow?
-    private var wasDown = false
+    private var wasEscapeDown = false
 
     /// A press that is over between two looks is not seen.
-    private static let lookTime = 0.01
+    private static let pollInterval = 0.01
 
     // Both are other ones in a test: that can press no key, and takes the keyboard from nobody.
-    var isEscDown: () -> Bool = { CGEventSource.keyState(.combinedSessionState, key: CancelWatch.esc) }
+    var isEscapeDown: () -> Bool = { CGEventSource.keyState(.combinedSessionState, key: CancelWatch.escapeKeyCode) }
     /// The keyboard is asked for all apps at once. A panel can have it while its app is not the active one.
     var hasKeyboard: (NSWindow) -> Bool = { $0.isKeyWindow }
 
-    var isOn: Bool { onCancel != nil }
-    var isListening: Bool { keys != nil || looks != nil || !notices.isEmpty }
+    var isActive: Bool { onCancel != nil }
+    var isListening: Bool { keyMonitor != nil || escapePollTimer != nil || !observers.isEmpty }
 
     isolated deinit { end() }
 
@@ -42,24 +42,24 @@ final class CancelWatch {
     ///   - onCancel: called at most once, and not after `stop()`.
     func start(in window: NSWindow, onCancel: @escaping () -> Void) {
         // An Esc may still be down from the last drag. It stays taken.
-        stopKeys()
+        stopKeyMonitor()
         stop()
         self.onCancel = onCancel
         self.window = window
         // Before any view gets the key: the focus may be in a field of a row.
-        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
             guard let self, let window, event.window === window else { return event }
-            return takes(event) ? nil : event
+            return consumesKey(event) ? nil : event
         }
         // One that is down already was not pressed for this drag.
-        wasDown = isEscDown()
-        let looks = Timer(timeInterval: Self.lookTime, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.look() }
+        wasEscapeDown = isEscapeDown()
+        let looks = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkForEscape() }
         }
         RunLoop.main.add(looks, forMode: .common)
-        self.looks = looks
+        self.escapePollTimer = looks
         // A window that is not the key one can close too: nothing says then that it lost the keyboard.
-        notices = [
+        observers = [
             (NSWindow.didResignKeyNotification, window), (NSWindow.willCloseNotification, window),
             (NSApplication.didResignActiveNotification, NSApplication.shared),
         ].map { name, sender in
@@ -72,46 +72,46 @@ final class CancelWatch {
     /// The item was let go of. An Esc that was taken is still listened for, for the rest of it.
     func stop() {
         onCancel = nil
-        looks?.invalidate()
-        looks = nil
-        notices.forEach(NotificationCenter.default.removeObserver)
-        notices = []
-        if !isEscTaken { stopKeys() }
+        escapePollTimer?.invalidate()
+        escapePollTimer = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        if !isEscapeConsumed { stopKeyMonitor() }
     }
 
     /// Asks the keyboard now. The button may come up before the next look.
-    func look() {
+    func checkForEscape() {
         guard let onCancel, let window else { return }
-        let isDown = isEscDown()
-        defer { wasDown = isDown }
-        guard isDown, !wasDown, hasKeyboard(window) else { return }
-        isEscTaken = true
-        seenAt = ProcessInfo.processInfo.systemUptime
+        let isDown = isEscapeDown()
+        defer { wasEscapeDown = isDown }
+        guard isDown, !wasEscapeDown, hasKeyboard(window) else { return }
+        isEscapeConsumed = true
+        escapeSeenAt = ProcessInfo.processInfo.systemUptime
         stop()
         onCancel()
     }
 
     /// - Parameter event: a key in the window of the list.
     /// - Returns: whether it is not for the app.
-    func takes(_ event: NSEvent) -> Bool {
-        let isEsc = event.keyCode == Self.esc
+    func consumesKey(_ event: NSEvent) -> Bool {
+        let isEsc = event.keyCode == Self.escapeKeyCode
         if event.type == .keyUp {
-            guard isEsc, isEscTaken else { return false }
-            isEscTaken = false
-            if !isOn { stopKeys() }
+            guard isEsc, isEscapeConsumed else { return false }
+            isEscapeConsumed = false
+            if !isActive { stopKeyMonitor() }
             return true
         }
         // An Esc that was down before the item was held does not cancel. The app does not get it either while
         // the item is held: it could close what the list is in.
-        if event.isARepeat { return isEsc && (isEscTaken || isOn) }
+        if event.isARepeat { return isEsc && (isEscapeConsumed || isActive) }
         // From before the Esc was seen on the keyboard, or that one itself. It may come after all.
-        if isEscTaken, let seenAt, event.timestamp <= seenAt { return isEsc }
+        if isEscapeConsumed, let escapeSeenAt, event.timestamp <= escapeSeenAt { return isEsc }
         // Another press, so the last Esc is over, also when nothing told that it came up.
-        isEscTaken = false
-        seenAt = nil
-        guard let onCancel else { stopKeys(); return false }
+        isEscapeConsumed = false
+        escapeSeenAt = nil
+        guard let onCancel else { stopKeyMonitor(); return false }
         guard isEsc else { return false }
-        isEscTaken = true
+        isEscapeConsumed = true
         stop()
         onCancel()
         return true
@@ -131,12 +131,12 @@ final class CancelWatch {
     }
 
     private func end() {
-        isEscTaken = false
+        isEscapeConsumed = false
         stop()
     }
 
-    private func stopKeys() {
-        if let keys { NSEvent.removeMonitor(keys) }
-        keys = nil
+    private func stopKeyMonitor() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
     }
 }

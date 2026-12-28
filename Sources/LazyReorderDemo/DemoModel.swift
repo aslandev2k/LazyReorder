@@ -2,14 +2,14 @@ import Observation
 import SwiftUI
 
 /// How the lists of the demo are dragged.
-nonisolated enum DragWay: String, CaseIterable, Sendable {
+nonisolated enum ReorderProvider: String, CaseIterable, Sendable {
     case none
     /// SwiftUI's own `reorderable()`, macOS 27 and later.
     case system
     /// The library of this package.
     case library
 
-    static var possible: [DragWay] {
+    static var possible: [ReorderProvider] {
         // `reorderable()` came with the SDK of Swift 6.4. An older one still builds the demo, without it.
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) { return [.none, .system, .library] }
@@ -25,54 +25,62 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     /// The item it is put before. None: the end of the group.
     let before: Int?
     /// Whether the order is another one after it.
-    let changed: Bool
+    let didChangeOrder: Bool
     /// When the call came, in seconds of the media clock.
-    let at: Double
+    let time: Double
     /// Processor time of the app's own work in the call, in seconds.
-    let work: Double
+    let workSeconds: Double
+
+    /// The keys of the file a run writes stay as they are, whatever the names here.
+    private enum CodingKeys: String, CodingKey {
+        case item, group, before
+        case didChangeOrder = "changed"
+        case time = "at"
+        case workSeconds = "work"
+    }
 }
 
 @Observable final class DemoModel {
-    private(set) var long: [DemoGroup]
-    private(set) var short: [DemoGroup]
-    var way: DragWay
+    private(set) var firstList: [DemoGroup]
+    private(set) var secondList: [DemoGroup]
+    var provider: ReorderProvider
     /// The item that is painted so that the recorder finds it in a picture of the screen.
     var markedItem: Int?
     var mark = MarkedPixels.Mark.fuchsia
     var showsScrollers = true
     var look: DemoLook
     /// Every call of the move since the start, for the window to show.
-    private(set) var told: [MoveCall] = []
-    @ObservationIgnored var calls: [MoveCall] = []
+    private(set) var moveHistory: [MoveCall] = []
+    @ObservationIgnored var movesSinceReset: [MoveCall] = []
     /// Told in each call, before anything of it is drawn.
-    @ObservationIgnored var called: () -> Void = {}
-    @ObservationIgnored let built = BuiltItems()
+    @ObservationIgnored var didMove: () -> Void = {}
+    @ObservationIgnored let built = BuiltRowCounter()
     @ObservationIgnored let controls = ControlLog()
     /// What the system said of the drag, in order, each once.
     @ObservationIgnored private(set) var phases: [String] = []
     /// Whether an item is held now. Known of the system's drag, and of the library's when the list changes meanwhile.
     @ObservationIgnored private(set) var isHeld = false
     /// When an item was last let go, in seconds of the media clock.
-    @ObservationIgnored private(set) var endedAt = 0.0
-    @ObservationIgnored private let change: HoldChange?
+    @ObservationIgnored private(set) var lastReleaseTime = 0.0
+    @ObservationIgnored private let change: ChangeWhileHeld?
     /// How long an item is held before the change comes.
     @ObservationIgnored private let changeDelay: Duration
     @ObservationIgnored private var changing: Task<Void, Never>?
 
     init(
-        lists: DemoLists = .sample(), way: DragWay = .none, markedItem: Int? = nil,
-        look: DemoLook = DemoLook(), change: HoldChange? = nil, changeDelay: Duration = .seconds(1)
+        lists: DemoLists = .sample(), provider: ReorderProvider = .none, markedItem: Int? = nil,
+        look: DemoLook = DemoLook(), change: ChangeWhileHeld? = nil, changeDelay: Duration = .seconds(1)
     ) {
         self.look = look
         self.change = change
         self.changeDelay = changeDelay
-        long = lists.long
-        short = lists.short
-        self.way = way
+        firstList = lists.firstList
+        secondList = lists.secondList
+        self.provider = provider
         self.markedItem = markedItem
     }
 
-    var lists: DemoLists { DemoLists(long: long, short: short) }
+    var lists: DemoLists { DemoLists(firstList: firstList, secondList: secondList) }
 
     func clearPhases() { phases = [] }
 
@@ -83,12 +91,12 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
         case .initial, .active: true
         default: false
         }
-        hold(isHeld)
+        setHeld(isHeld)
     }
 
     /// An item is held from now on, or no longer.
-    func hold(_ isHeld: Bool) {
-        if self.isHeld, !isHeld { endedAt = CACurrentMediaTime() }
+    func setHeld(_ isHeld: Bool) {
+        if self.isHeld, !isHeld { lastReleaseTime = CACurrentMediaTime() }
         if self.isHeld != isHeld { changeWhileHeld(isHeld) }
         self.isHeld = isHeld
     }
@@ -117,26 +125,26 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
 
     /// A list that stays the same is not written, so it is not drawn again.
     private func write(_ lists: DemoLists) {
-        if lists.long != long { long = lists.long }
-        if lists.short != short { short = lists.short }
+        if lists.firstList != firstList { firstList = lists.firstList }
+        if lists.secondList != secondList { secondList = lists.secondList }
     }
 
     /// Opens a closed group, or closes an open one.
     func toggle(_ group: Int) {
         var lists = lists
-        for index in lists.long.indices where lists.long[index].id == group { lists.long[index].isOpen.toggle() }
-        for index in lists.short.indices where lists.short[index].id == group { lists.short[index].isOpen.toggle() }
+        for index in lists.firstList.indices where lists.firstList[index].id == group { lists.firstList[index].isOpen.toggle() }
+        for index in lists.secondList.indices where lists.secondList[index].id == group { lists.secondList[index].isOpen.toggle() }
         write(lists)
     }
 
     func move(_ id: Int, toGroup group: Int, before next: Int?) {
-        let at = CACurrentMediaTime(), start = Clock.threadWork()
+        let time = CACurrentMediaTime(), start = RecordingClock.threadCPUSeconds()
         var lists = lists
-        let changed = lists.move(id, toGroup: group, before: next)
-        if changed { write(lists) }
-        let call = MoveCall(item: id, group: group, before: next, changed: changed, at: at, work: Clock.threadWork() - start)
-        calls.append(call)
-        told.append(call)
-        called()
+        let didChangeOrder = lists.move(id, toGroup: group, before: next)
+        if didChangeOrder { write(lists) }
+        let call = MoveCall(item: id, group: group, before: next, didChangeOrder: didChangeOrder, time: time, workSeconds: RecordingClock.threadCPUSeconds() - start)
+        movesSinceReset.append(call)
+        moveHistory.append(call)
+        didMove()
     }
 }

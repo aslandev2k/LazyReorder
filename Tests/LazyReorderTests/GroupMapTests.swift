@@ -55,13 +55,13 @@ struct GroupMapTests {
         let rows = try rows("## Files of Sources/LazyReorder")
         let missing = Set(files).subtracting(rows.flatMap { names($0[0]) }).sorted()
         #expect(missing.isEmpty, "no row in Tests/GroupMap.md for \(missing)")
-        let groups = try section("## Groups of the library").filter { $0.hasPrefix("### ") }.map { String($0.dropFirst(4)) }
+        let testBatches = try section("## Groups of the library").filter { $0.hasPrefix("### ") }.map { String($0.dropFirst(4)) }
         let named = try rows.flatMap { names($0[1]) } + self.rows("## Files every drag passes through").flatMap { names($0[2]) }
-        let unknown = Set(named).subtracting(groups + ["by what the change does"]).sorted()
+        let unknown = Set(named).subtracting(testBatches + ["by what the change does"]).sorted()
         #expect(unknown.isEmpty, "rows of the map name groups it does not have: \(unknown)")
     }
 
-    @Test func everySuiteIsInAGroup() throws {
+    @Test func everySuiteIsInATestBatch() throws {
         let declared = try declared()
         #expect(declared.count > 400, "the tests were not all read: \(declared.count)")
         let filters = try section("## Groups of the library").compactMap { $0.firstMatch(of: /\.\*\((.*)\)'/)?.1 }

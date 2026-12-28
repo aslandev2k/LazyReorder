@@ -2,7 +2,7 @@
 import LazyReorder
 import SwiftUI
 
-/// Every example of the README, word for word: `PublicUseTests` compares them.
+/// Every example of the README, word for word: `PublicAPITests` compares them.
 enum Readme {
     struct Item: Identifiable {
         let id: Int
@@ -39,7 +39,7 @@ enum Readme {
         var body: some View {
             ScrollView { LazyVStack { LazyReorderForEach(store.order.map { Item(id: $0, title: "Item \($0)") }) { Text($0.title) } } }
                 .lazyReorderContainer(for: Item.self) { move in
-                    store.move(move.item, before: move.before)
+                    store.move(move.itemID, before: move.nextItemID)
                 }
         }
     }
@@ -116,11 +116,11 @@ extension Readme {
                 .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
                     move.apply(to: &groups, items: \.items)
                     // Dropped on the heading: open that group, to show where the item went.
-                    if move.isOnHeading, let index = groups.firstIndex(where: { $0.id == move.group }) {
+                    if move.wasDroppedOnHeading, let index = groups.firstIndex(where: { $0.id == move.groupID }) {
                         groups[index].isOpen = true
                     }
                 }
-                .lazyReorderHeadings(openAfter: .seconds(1), close: .atEnd, takesDrop: true)
+                .lazyReorderHeadingBehavior(opensGroupAfter: .seconds(1), closesGroup: .whenDragEnds, acceptsDrop: true)
             }
         }
 
@@ -178,7 +178,7 @@ extension Readme {
                     ForEach(columns) { column in
                         ScrollView {
                             LazyVStack {
-                                LazyReorderForEach(column.items, in: column.id, canDrop: { !$0.isDraft }) { item in
+                                LazyReorderForEach(column.items, in: column.id, acceptsDrop: { !$0.isDraft }) { item in
                                     Row(item: item)
                                 }
                             }
@@ -246,9 +246,9 @@ extension Readme {
 
             var body: some View {
                 ScrollView { LazyVStack { LazyReorderForEach(items) { Row(item: $0) } } }
-                    .lazyReorderContainer(for: Item.self, pulse: false) { move in
+                    .lazyReorderContainer(for: Item.self, showsDropPulse: false) { move in
                         move.apply(to: &items)
-                    } picture: { item in
+                    } preview: { item in
                         Text(item.title).padding(8).background(.tint, in: .capsule)
                     }
             }

@@ -3,11 +3,11 @@ import SwiftUI
 
 /// The cases on the left, the open one beside them.
 struct DemoWindow: View {
-    let desk: DemoDesk
+    let session: DemoSession
 
     var body: some View {
         NavigationSplitView {
-            List(selection: Binding { desk.current.id } set: { open($0) }) {
+            List(selection: Binding { session.current.id } set: { open($0) }) {
                 ForEach(DemoCase.sections) { section in
                     Section(section.title) {
                         ForEach(section.cases) { Text($0.title).tag($0.id) }
@@ -16,38 +16,38 @@ struct DemoWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 220)
         } detail: {
-            DemoCasePage(desk: desk)
+            DemoCasePage(session: session)
                 // Another model: scrolled to the start again, and with no text left in a field.
-                .id(ObjectIdentifier(desk.model))
-                .navigationTitle(desk.current.title)
+                .id(ObjectIdentifier(session.model))
+                .navigationTitle(session.current.title)
                 .toolbar {
-                    Button("Start Over", systemImage: "arrow.counterclockwise") { desk.startOver() }
+                    Button("Start Over", systemImage: "arrow.counterclockwise") { session.startOver() }
                         .help("Puts the case back as it was at the start (Command-R)")
                 }
         }
     }
 
     private func open(_ id: DemoCase.ID?) {
-        guard id != desk.current.id, let next = DemoCase.all.first(where: { $0.id == id }) else { return }
-        desk.open(next)
+        guard id != session.current.id, let next = DemoCase.all.first(where: { $0.id == id }) else { return }
+        session.open(next)
     }
 }
 
 /// What to try, the lists, and what the app was told.
 struct DemoCasePage: View {
-    let desk: DemoDesk
+    let session: DemoSession
 
     var body: some View {
-        let model = desk.model, hand = desk.hand
+        let model = session.model, manualRecording = session.manualRecording
         VStack(alignment: .leading, spacing: 0) {
-            CaseText(demoCase: desk.current)
+            CaseText(demoCase: session.current)
             Divider()
             DemoListsView(model: model)
-                .background(ViewFinder { hand.view = $0 })
+                .background(ViewFinder { manualRecording.view = $0 })
             Divider()
-            MovesText(model: model, isPaused: hand.isOn)
+            MovesText(model: model, isPaused: manualRecording.isOn)
             Divider()
-            CaseBar(demoCase: desk.current, model: model, hand: hand)
+            CaseBar(demoCase: session.current, model: model, manualRecording: manualRecording)
         }
     }
 }
@@ -62,7 +62,7 @@ private struct CaseText: View {
                 line("Expect", demoCase.toExpect)
                 line("Standards", demoCase.standards.joined(separator: ", "))
             }
-            Text(demoCase.state()).foregroundStyle(.secondary)
+            Text(demoCase.dragDescription()).foregroundStyle(.secondary)
         }
         .padding(12)
     }
@@ -86,8 +86,8 @@ private struct MovesText: View {
             if isPaused {
                 Text("Moves are not shown while recording").foregroundStyle(.secondary)
             } else {
-                Text("Moves the app was told of: \(model.told.count)").fontWeight(.semibold).monospacedDigit()
-                ForEach(Array(model.told.enumerated().suffix(3).reversed()), id: \.offset) { number, call in
+                Text("Moves the app was told of: \(model.moveHistory.count)").fontWeight(.semibold).monospacedDigit()
+                ForEach(Array(model.moveHistory.enumerated().suffix(3).reversed()), id: \.offset) { number, call in
                     Text("\(number + 1). \(model.words(for: call))").lineLimit(1)
                 }
             }
@@ -101,21 +101,21 @@ private struct MovesText: View {
 private struct CaseBar: View {
     let demoCase: DemoCase
     @Bindable var model: DemoModel
-    let hand: HandRecording
+    let manualRecording: ManualDragRecording
 
     var body: some View {
         HStack(spacing: 12) {
-            BuiltText(model: model, isPaused: hand.isOn)
-            Text(hand.text).lineLimit(1).truncationMode(.tail).help(hand.text)
+            BuiltText(model: model, isPaused: manualRecording.isOn)
+            Text(manualRecording.text).lineLimit(1).truncationMode(.tail).help(manualRecording.text)
             Spacer()
-            if demoCase.ways().count > 1 {
-                Picker("Drag", selection: $model.way) {
-                    ForEach(demoCase.ways(), id: \.self) { Text($0.rawValue) }
+            if demoCase.providers().count > 1 {
+                Picker("Drag", selection: $model.provider) {
+                    ForEach(demoCase.providers(), id: \.self) { Text($0.rawValue) }
                 }
                 .fixedSize()
             }
             if demoCase.canRecord {
-                Toggle("Record", isOn: Binding { hand.isOn } set: { hand.turn($0) })
+                Toggle("Record", isOn: Binding { manualRecording.isOn } set: { manualRecording.setRecording($0) })
             }
         }
         .font(.callout)
@@ -135,7 +135,7 @@ private struct BuiltText: View {
             .monospacedDigit()
             .task(id: isPaused) {
                 while !isPaused, !Task.isCancelled {
-                    let new = "Built: \(model.built.inList.now) of \(model.lists.itemCount), still kept: \(model.built.kept.now)"
+                    let new = "Built: \(model.built.inList.now) of \(model.lists.itemCount), still kept: \(model.built.inMemory.now)"
                     if new != text { text = new }
                     try? await Task.sleep(for: .milliseconds(500), tolerance: .milliseconds(250))
                 }

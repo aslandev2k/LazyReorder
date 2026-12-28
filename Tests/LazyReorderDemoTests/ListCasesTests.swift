@@ -6,30 +6,30 @@ import Testing
 extension MainThreadTests {
     /// The cases with two lists, with mouse events sent to a window that is beside every screen.
     @Suite(.serialized) struct ListCasesTests {
-        struct Way: Sendable, CustomTestStringConvertible {
+        struct DragCase: Sendable, CustomTestStringConvertible {
             let id: String
             let item: Int
             let from: CGPoint
             let to: CGPoint
             /// Where it must be then. `nil`: the app is told of no move.
-            let after: (group: Int, before: Int?)?
+            let expectedMove: (group: Int, before: Int?)?
             var testDescription: String { "\(id), item \(item)" }
         }
 
         /// A heading is 36 high, a row 40. The window is 820 wide, each list half of it or the right one 180.
         @Test(arguments: [
-            Way(id: "long-and-short", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 600, y: 40), after: (100_000, 100_000)),
-            Way(id: "widths", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 730, y: 85), after: (1, 101)),
-            Way(id: "widths", item: 100, from: CGPoint(x: 700, y: 46), to: CGPoint(x: 600, y: 85), after: (0, 1)),
+            DragCase(id: "long-and-short", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 600, y: 40), expectedMove: (100_000, 100_000)),
+            DragCase(id: "widths", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 730, y: 85), expectedMove: (1, 101)),
+            DragCase(id: "widths", item: 100, from: CGPoint(x: 700, y: 46), to: CGPoint(x: 600, y: 85), expectedMove: (0, 1)),
             // No heading, so the list holds nothing at all: anywhere in it.
-            Way(id: "empty-list", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 600, y: 600), after: (1, nil)),
-            Way(id: "refusing-list", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 600, y: 85), after: nil),
+            DragCase(id: "empty-list", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 600, y: 600), expectedMove: (1, nil)),
+            DragCase(id: "refusing-list", item: 0, from: CGPoint(x: 40, y: 46), to: CGPoint(x: 600, y: 85), expectedMove: nil),
             // Its own items may leave it, and move in it.
-            Way(id: "refusing-list", item: 100, from: CGPoint(x: 600, y: 46), to: CGPoint(x: 40, y: 85), after: (0, 1)),
-            Way(id: "refusing-list", item: 100, from: CGPoint(x: 600, y: 46), to: CGPoint(x: 600, y: 125), after: (1, 102)),
-        ]) func theItemGoesToTheListUnderThePointer(way: Way) async throws {
-            let demoCase = try #require(DemoCase.all.first { $0.id == way.id })
-            #expect(demoCase.way() == .library)
+            DragCase(id: "refusing-list", item: 100, from: CGPoint(x: 600, y: 46), to: CGPoint(x: 40, y: 85), expectedMove: (0, 1)),
+            DragCase(id: "refusing-list", item: 100, from: CGPoint(x: 600, y: 46), to: CGPoint(x: 600, y: 125), expectedMove: (1, 102)),
+        ]) func theItemGoesToTheListUnderThePointer(dragCase: DragCase) async throws {
+            let demoCase = try #require(DemoCase.all.first { $0.id == dragCase.id })
+            #expect(demoCase.provider() == .library)
             let size = CGSize(width: 820, height: 640), model = DemoModel(demoCase)
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -52,19 +52,19 @@ extension MainThreadTests {
             }
             try await RunApp.wait("the rows are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= min(demoCase.lists.itemCount, 5) }
             try await settle()
-            try await mouse(.leftMouseDown, way.from)
+            try await mouse(.leftMouseDown, dragCase.from)
             for part in [0.05, 0.5, 1, 1] {
-                try await mouse(.leftMouseDragged, CGPoint(x: way.from.x + (way.to.x - way.from.x) * part, y: way.from.y + (way.to.y - way.from.y) * part))
+                try await mouse(.leftMouseDragged, CGPoint(x: dragCase.from.x + (dragCase.to.x - dragCase.from.x) * part, y: dragCase.from.y + (dragCase.to.y - dragCase.from.y) * part))
             }
-            #expect(model.told.isEmpty)
-            try await mouse(.leftMouseUp, way.to)
+            #expect(model.moveHistory.isEmpty)
+            try await mouse(.leftMouseUp, dragCase.to)
             var after = demoCase.lists
-            if let place = way.after {
-                let isChanged = after.move(way.item, toGroup: place.group, before: place.before)
+            if let place = dragCase.expectedMove {
+                let isChanged = after.move(dragCase.item, toGroup: place.group, before: place.before)
                 #expect(isChanged)
-                #expect(model.told.map(\.item) == [way.item] && model.told.map(\.group) == [place.group] && model.told.map(\.before) == [place.before])
+                #expect(model.moveHistory.map(\.item) == [dragCase.item] && model.moveHistory.map(\.group) == [place.group] && model.moveHistory.map(\.before) == [place.before])
             }
-            #expect(model.told.count == (way.after == nil ? 0 : 1) && model.lists == after)
+            #expect(model.moveHistory.count == (dragCase.expectedMove == nil ? 0 : 1) && model.lists == after)
         }
     }
 }

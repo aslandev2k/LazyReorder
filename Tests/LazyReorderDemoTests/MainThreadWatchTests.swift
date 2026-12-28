@@ -5,7 +5,7 @@ import Testing
 extension MainThreadTests {
     @Suite(.serialized) struct MainThreadWatchTests {
         /// Runs something on the main thread and gives back what was seen of the 0.2 s from its start.
-        private func watch(_ act: () -> Void) async throws -> (longest: Turn, stops: [ClosedRange<Double>]) {
+        private func watch(_ act: () -> Void) async throws -> (longest: Turn, stalls: [ClosedRange<Double>]) {
             let screen = try #require(NSScreen.screens.first), period = 1 / Double(screen.maximumFramesPerSecond)
             let watch = MainThreadWatch()
             watch.start(on: screen)
@@ -18,38 +18,38 @@ extension MainThreadTests {
             // What is looked at is these 0.2 s, and the frames that follow them.
             try await Task.sleep(for: .milliseconds(300))
             #expect(watch.ticks.count >= 3)
-            let stops = MainThreadStops.find(turns: watch.turns, ticks: watch.ticks, from: from, to: from + 0.2, until: CACurrentMediaTime(), period: period)
-            return (try #require(watch.turns.max { $0.end - $0.start < $1.end - $1.start }), stops)
+            let stalls = MainThreadStalls.find(turns: watch.turns, ticks: watch.ticks, from: from, to: from + 0.2, until: CACurrentMediaTime(), period: period)
+            return (try #require(watch.turns.max { $0.end - $0.start < $1.end - $1.start }), stalls)
         }
 
         private var frame: Double { 1 / Double(NSScreen.screens.first?.maximumFramesPerSecond ?? 60) }
 
         @Test func seesWorkOnTheMainThread() async throws {
             let turn = try await watch {
-                let end = Clock.threadWork() + 0.03
-                while Clock.threadWork() < end {}
+                let end = RecordingClock.threadCPUSeconds() + 0.03
+                while RecordingClock.threadCPUSeconds() < end {}
             }.longest
-            #expect(turn.work >= 0.03 && turn.work < 0.06)
+            #expect(turn.workSeconds >= 0.03 && turn.workSeconds < 0.06)
         }
 
         @Test func waitingIsNotWork() async throws {
             let turn = try await watch { usleep(30_000) }.longest
             #expect(turn.end - turn.start >= 0.03)
-            #expect(turn.work < 0.01)
+            #expect(turn.workSeconds < 0.01)
         }
 
-        /// Also a stop of one and a half frames, which may miss no tick at all.
+        /// Also a stall of one and a half frames, which may miss no tick at all.
         @Test(arguments: [1.5, 5]) func aBusyMainThreadMakesAFrameLate(frames: Double) async throws {
-            let stops = try await watch { usleep(UInt32(frame * frames * 1_000_000)) }.stops
-            #expect(stops.contains { $0.upperBound - $0.lowerBound >= frame * frames })
+            let stalls = try await watch { usleep(UInt32(frame * frames * 1_000_000)) }.stalls
+            #expect(stalls.contains { $0.upperBound - $0.lowerBound >= frame * frames })
         }
 
-        /// Without this the test above would prove nothing: a watch that is always late sees every stop.
+        /// Without this the test above would prove nothing: a watch that is always late sees every stall.
         @Test func aCalmMainThreadIsNotLate() async throws {
-            var stops: [[ClosedRange<Double>]] = []
-            for _ in 0..<5 { stops.append(try await watch {}.stops) }
+            var stallsPerTry: [[ClosedRange<Double>]] = []
+            for _ in 0..<5 { stallsPerTry.append(try await watch {}.stalls) }
             // Another app can hold up one of them.
-            #expect(stops.count(where: \.isEmpty) >= 4, "\(stops)")
+            #expect(stallsPerTry.count(where: \.isEmpty) >= 4, "\(stallsPerTry)")
         }
 
         @Test func theTurnThatRunsNowIsSeen() async throws {

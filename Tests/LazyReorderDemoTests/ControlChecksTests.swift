@@ -11,7 +11,7 @@ extension MainThreadTests {
             let run = CheckRun(isOffScreen: true)
             run.isPointerHidden = { [unowned run] in isPointerHidden && !(isShownOnceHeld && run.lines.contains { $0.contains("an item is held") }) }
             run.hover = { list, point in
-                guard toldUntilTheDrop, list.model.calls.isEmpty else { return }
+                guard toldUntilTheDrop, list.model.movesSinceReset.isEmpty else { return }
                 let log = list.model.controls
                 for item in log.hovered { log.hover(item, false) }
                 log.hover(Int((point.y - DemoGroup.headingHeight) / DemoHeights.same.height(of: 0)), true)
@@ -51,7 +51,7 @@ extension MainThreadTests {
         }
 
         @Test(arguments: [(true, "NOT CHECKED"), (false, "FAIL")])
-        func aHoverAfterTheDropThatIsNotTold(isPointerHidden: Bool, word: String) async throws {
+        func aHoverNotToldFailsOnlyWithThePointerShown(isPointerHidden: Bool, word: String) async throws {
             let lines = try await lines(isPointerHidden: isPointerHidden, toldUntilTheDrop: true)
             // With the pointer hidden, that no other row changes says nothing either.
             let meanwhile = isPointerHidden ? "NOT CHECKED" : "PASS"

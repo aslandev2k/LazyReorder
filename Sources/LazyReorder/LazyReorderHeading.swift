@@ -28,48 +28,48 @@ import SwiftUI
 ///
 /// A heading that is not wrapped is not known: a press or a drop on it means what lies under it.
 public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: View {
-    private let group: GroupID
+    private let groupID: GroupID
     private let content: (LazyReorderHeadingState) -> Content
-    @State private var link = HeadingLink<GroupID>()
-    @Environment(HeadingDesk<GroupID>.self) private var desk: HeadingDesk<GroupID>?
+    @State private var record = HeadingRecord<GroupID>()
+    @Environment(HeadingRegistry<GroupID>.self) private var registry: HeadingRegistry<GroupID>?
     @Environment(\.headingSettings) private var settings
 
     /// The heading of one group of a list.
     /// - Parameters:
-    ///   - group: the group it heads, an id of the same type as those given to `lazyReorderContainer(for:in:)`.
+    ///   - groupID: the group it heads, an id of the same type as those given to `lazyReorderContainer(for:in:)`.
     ///   - content: the heading: one view.
-    public init(of group: GroupID, @ViewBuilder content: @escaping () -> Content) {
-        self.group = group
+    public init(of groupID: GroupID, @ViewBuilder content: @escaping () -> Content) {
+        self.groupID = groupID
         self.content = { _ in content() }
     }
 
     /// The heading of one group of a list, which is told what the drag does with that group.
     /// - Parameters:
-    ///   - group: the group it heads, an id of the same type as those given to `lazyReorderContainer(for:in:)`.
+    ///   - groupID: the group it heads, an id of the same type as those given to `lazyReorderContainer(for:in:)`.
     ///   - content: the heading: one view. It is evaluated anew when what it is told changes.
-    public init(of group: GroupID, @ViewBuilder content: @escaping (LazyReorderHeadingState) -> Content) {
-        self.group = group
+    public init(of groupID: GroupID, @ViewBuilder content: @escaping (LazyReorderHeadingState) -> Content) {
+        self.groupID = groupID
         self.content = content
     }
 
     /// Your heading, where the library is told of it. SwiftUI asks for it, an app never does.
     public var body: some View {
         #if DEBUG
-        let _ = MissingDesk.tell(desk == nil)
+        let _ = MissingContainerOfHeading.warn(registry == nil)
         #endif
-        let headed = desk?.group(group)
+        let headed = registry?.status(of: groupID)
         // Not observed by any view, so it is safe to write here.
-        let _ = link.group = group
+        let _ = record.groupID = groupID
         let _ = headed?.settings = settings
         let _ = headed?.hasHeading = true
         let state = LazyReorderHeadingState(isOpenedByDrag: headed?.isOpenedByDrag == true, isTargeted: headed?.isTargeted == true)
         // As one view, also when the app gives two: each would tell of a place of its own.
         VStack(spacing: 0) { content(state) }
             .onDrawnPlaceChange(in: ContainerSpace()) { place in
-                desk?.placed(HeadingFrame(frame: place.frame, visible: place.visible), link, isInWindow: place.isInWindow)
+                registry?.placed(HeadingFrame(frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
             }
-            .onAppear { desk?.appeared(link) }
-            .onDisappear { desk?.disappeared(link) }
+            .onAppear { registry?.appeared(record) }
+            .onDisappear { registry?.disappeared(record) }
     }
 }
 
@@ -82,65 +82,65 @@ extension LazyReorderHeading where GroupID == LazyReorderSingleGroup {
 }
 
 #if DEBUG
-private enum MissingDesk {
-    private static var isTold = false
+private enum MissingContainerOfHeading {
+    private static var hasWarned = false
 
-    static func tell(_ isMissing: Bool) {
-        guard isMissing, !isTold else { return }
-        isTold = true
+    static func warn(_ isMissing: Bool) {
+        guard isMissing, !hasWarned else { return }
+        hasWarned = true
         print("LazyReorder: a LazyReorderHeading has no lazyReorderContainer around it with the same type of group ids, so a press on it can take the row that lies under it.")
     }
 }
 #endif
 
 /// The place of a heading that is built now. It keeps it while it is scrolled away, as an empty group does.
-final class HeadingLink<GroupID: Hashable & Sendable> {
+final class HeadingRecord<GroupID: Hashable & Sendable> {
     /// The group it heads, as it was last evaluated: in sections by their place it may be another one.
-    var group: GroupID?
-    var place: HeadingFrame?
-    /// As `RowLink` has it: `place` is counted from it.
-    var inWindow: HeadingFrame?
+    var groupID: GroupID?
+    var heading: HeadingFrame?
+    /// As `RowRecord` has it: `heading` is counted from it.
+    var frameInWindow: HeadingFrame?
 }
 
 /// Where the headings tell of themselves. A heading knows no type of item, so it can't ask for the drag itself: the
 /// container puts this into the environment too, typed by the ids of the groups alone.
-@Observable final class HeadingDesk<GroupID: Hashable & Sendable> {
-    @ObservationIgnored private(set) var links: [ObjectIdentifier: HeadingLink<GroupID>] = [:]
+@Observable final class HeadingRegistry<GroupID: Hashable & Sendable> {
+    @ObservationIgnored private(set) var records: [ObjectIdentifier: HeadingRecord<GroupID>] = [:]
     /// What is told to the heading and the rows of each group that was asked about.
-    @ObservationIgnored private(set) var groups: [GroupID: HeadedGroup] = [:]
+    @ObservationIgnored private(set) var statusByGroup: [GroupID: GroupDragStatus] = [:]
     /// Told when a heading came, went or moved.
-    @ObservationIgnored var changed: ((HeadingLink<GroupID>) -> Void)?
+    @ObservationIgnored var didChange: ((HeadingRecord<GroupID>) -> Void)?
 
     /// Of the headings that are built. Only those in or near the visible area are.
-    var places: [HeadingFrame] { links.values.compactMap(\.place) }
+    var headingFrames: [HeadingFrame] { records.values.compactMap(\.heading) }
 
-    func group(_ id: GroupID) -> HeadedGroup {
-        if let group = groups[id] { return group }
-        let group = HeadedGroup()
-        groups[id] = group
+    func status(of id: GroupID) -> GroupDragStatus {
+        if let group = statusByGroup[id] { return group }
+        let group = GroupDragStatus()
+        statusByGroup[id] = group
         return group
     }
 
     /// What the app has deleted is let go of.
-    func keep(where isThere: (GroupID) -> Bool) {
-        let built = Set(links.values.compactMap(\.group))
-        groups = groups.filter { isThere($0.key) || built.contains($0.key) }
+    func keepGroups(where isThere: (GroupID) -> Bool) {
+        let built = Set(records.values.compactMap(\.groupID))
+        statusByGroup = statusByGroup.filter { isThere($0.key) || built.contains($0.key) }
     }
 
-    func appeared(_ link: HeadingLink<GroupID>) {
-        links[ObjectIdentifier(link)] = link
-        changed?(link)
+    func appeared(_ record: HeadingRecord<GroupID>) {
+        records[ObjectIdentifier(record)] = record
+        didChange?(record)
     }
 
     /// - Parameter isInWindow: whether the heading is told in the window, and not in the container.
-    func placed(_ place: HeadingFrame, _ link: HeadingLink<GroupID>, isInWindow: Bool) {
-        link.place = place
-        link.inWindow = isInWindow ? place : nil
-        changed?(link)
+    func placed(_ place: HeadingFrame, _ record: HeadingRecord<GroupID>, isInWindow: Bool) {
+        record.heading = place
+        record.frameInWindow = isInWindow ? place : nil
+        didChange?(record)
     }
 
-    func disappeared(_ link: HeadingLink<GroupID>) {
-        links[ObjectIdentifier(link)] = nil
-        changed?(link)
+    func disappeared(_ record: HeadingRecord<GroupID>) {
+        records[ObjectIdentifier(record)] = nil
+        didChange?(record)
     }
 }

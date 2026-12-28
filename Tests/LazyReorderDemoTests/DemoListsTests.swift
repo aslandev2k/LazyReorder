@@ -4,54 +4,54 @@ import Testing
 @testable import LazyReorderDemo
 
 struct DemoListsTests {
-    /// Long: 0 1 2 3 | (empty). Short: 100 101 | (empty).
+    /// First: 0 1 2 3 | (empty). Second: 100 101 | (empty).
     private let start = DemoLists(
-        long: DemoGroup.sample(items: 4, groups: 2),
-        short: DemoGroup.sample(items: 2, groups: 2, firstID: 100)
+        firstList: DemoGroup.sample(items: 4, groups: 2),
+        secondList: DemoGroup.sample(items: 2, groups: 2, firstID: 100)
     )
 
     private func ids(_ group: DemoGroup) -> [Int] { group.items.map(\.id) }
 
     @Test func sampleHasEveryItemOnceAndAnEmptyGroup() {
         let lists = DemoLists.sample()
-        let all = (lists.long + lists.short).flatMap(ids)
+        let all = (lists.firstList + lists.secondList).flatMap(ids)
         #expect(all.count == 10_010 && Set(all).count == 10_010)
         #expect(lists.itemCount == 10_010)
-        #expect(Set((lists.long + lists.short).map(\.id)).count == 23)
-        #expect(lists.long.last?.items.isEmpty == true && lists.short.last?.items.isEmpty == true)
-        #expect(Set(lists.long.flatMap(\.items).map(\.height)).count > 5)
-        #expect(Set(DemoLists.sample(heights: .same).long.flatMap(\.items).map(\.height)) == [40])
+        #expect(Set((lists.firstList + lists.secondList).map(\.id)).count == 23)
+        #expect(lists.firstList.last?.items.isEmpty == true && lists.secondList.last?.items.isEmpty == true)
+        #expect(Set(lists.firstList.flatMap(\.items).map(\.height)).count > 5)
+        #expect(Set(DemoLists.sample(heights: .same).firstList.flatMap(\.items).map(\.height)) == [40])
     }
 
     @Test func movesDownUpAndToTheEnd() {
         var lists = start
-        let moved1 = lists.move(0, toGroup: 0, before: 3)
-        #expect(moved1)
-        #expect(ids(lists.long[0]) == [1, 2, 0, 3])
-        let moved2 = lists.move(3, toGroup: 0, before: 1)
-        #expect(moved2)
-        #expect(ids(lists.long[0]) == [3, 1, 2, 0])
-        let moved3 = lists.move(3, toGroup: 0, before: nil)
-        #expect(moved3)
-        #expect(ids(lists.long[0]) == [1, 2, 0, 3])
+        let didMoveDown = lists.move(0, toGroup: 0, before: 3)
+        #expect(didMoveDown)
+        #expect(ids(lists.firstList[0]) == [1, 2, 0, 3])
+        let didMoveUp = lists.move(3, toGroup: 0, before: 1)
+        #expect(didMoveUp)
+        #expect(ids(lists.firstList[0]) == [3, 1, 2, 0])
+        let didMoveToEnd = lists.move(3, toGroup: 0, before: nil)
+        #expect(didMoveToEnd)
+        #expect(ids(lists.firstList[0]) == [1, 2, 0, 3])
     }
 
     @Test func movesIntoAnEmptyGroupAndIntoTheOtherList() {
         var lists = start
-        let moved4 = lists.move(2, toGroup: 1, before: nil)
-        #expect(moved4)
-        #expect(ids(lists.long[1]) == [2])
-        let moved5 = lists.move(2, toGroup: 100, before: 101)
-        #expect(moved5)
-        #expect(ids(lists.short[0]) == [100, 2, 101] && lists.long[1].items.isEmpty)
+        let didMoveIntoEmpty = lists.move(2, toGroup: 1, before: nil)
+        #expect(didMoveIntoEmpty)
+        #expect(ids(lists.firstList[1]) == [2])
+        let didMoveAcross = lists.move(2, toGroup: 100, before: 101)
+        #expect(didMoveAcross)
+        #expect(ids(lists.secondList[0]) == [100, 2, 101] && lists.firstList[1].items.isEmpty)
         #expect(lists.itemCount == 6)
     }
 
     @Test(arguments: [(9, 0, nil), (0, 9, nil), (0, 0, 9), (0, 0, 0), (0, 1, 3)] as [(Int, Int, Int?)])
     func changesNothingForAnUnknownPlace(id: Int, group: Int, next: Int?) {
         var lists = start
-        let moved6 = lists.move(id, toGroup: group, before: next)
-        #expect(!moved6)
+        let didMove = lists.move(id, toGroup: group, before: next)
+        #expect(!didMove)
         #expect(lists == start)
     }
 
@@ -66,18 +66,18 @@ struct DemoListsTests {
         let model = DemoModel(lists: start)
         model.move(0, toGroup: 0, before: 2)
         model.move(0, toGroup: 0, before: 0)
-        #expect(model.calls.map(\.changed) == [true, false])
-        #expect(model.calls[0].item == 0 && model.calls[0].before == 2)
-        #expect(ids(model.long[0]) == [1, 0, 2, 3])
+        #expect(model.movesSinceReset.map(\.didChangeOrder) == [true, false])
+        #expect(model.movesSinceReset[0].item == 0 && model.movesSinceReset[0].before == 2)
+        #expect(ids(model.firstList[0]) == [1, 0, 2, 3])
     }
 }
 
 extension MainThreadTests {
     /// Rows in a window that is never put on screen.
-    @Suite(.serialized) struct BuiltItemsTests {
+    @Suite(.serialized) struct BuiltRowCounterTests {
         /// Scrolls through thousands of rows. The window is 640 high and a row 40: 16 or 17 fill it.
-        @Test(arguments: DragWay.possible) func onlyRowsNearTheVisibleAreaAreBuilt(way: DragWay) async throws {
-            let model = DemoModel(lists: DemoLists(long: DemoLists.sample(heights: .same).long, short: []), way: way)
+        @Test(arguments: ReorderProvider.possible) func onlyRowsNearTheVisibleAreaAreBuilt(provider: ReorderProvider) async throws {
+            let model = DemoModel(lists: DemoLists(firstList: DemoLists.sample(heights: .same).firstList, secondList: []), provider: provider)
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
             let view = NSHostingView(rootView: DemoListsView(model: model))
@@ -87,8 +87,8 @@ extension MainThreadTests {
             try await RunApp.wait("14 to 20 rows are built", limit: 2, until: areBuilt)
             #expect((14...20).contains(model.built.inList.now))
 
-            func scrollers(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollers) }
-            let long = try #require(scrollers(view).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+            func scrollViews(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews) }
+            let long = try #require(scrollViews(view).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
             for y in stride(from: 0.0, through: 80_000, by: 400) {
                 long.contentView.scroll(to: CGPoint(x: 0, y: y))
                 long.reflectScrolledClipView(long.contentView)
@@ -106,10 +106,10 @@ extension MainThreadTests {
         }
 
         /// A run presses where the plan says the marked row is, and looks for its color there.
-        @Test(arguments: DemoHeights.allCases, DragWay.possible) func theMarkedRowIsSeenWhereThePlanSays(heights: DemoHeights, way: DragWay) async throws {
-            let model = DemoModel(lists: .sample(heights: heights), way: way, markedItem: 5)
+        @Test(arguments: DemoHeights.allCases, ReorderProvider.possible) func theMarkedRowIsSeenWhereThePlanSays(heights: DemoHeights, provider: ReorderProvider) async throws {
+            let model = DemoModel(lists: .sample(heights: heights), provider: provider, markedItem: 5)
             // Either color is painted and found.
-            model.mark = way == .library ? .green : .fuchsia
+            model.mark = provider == .library ? .green : .fuchsia
             model.showsScrollers = false
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 760, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
@@ -129,7 +129,7 @@ extension MainThreadTests {
                 return MarkedPixels.read(UnsafeRawBufferPointer(start: data, count: 760 * 4 * 640), width: 760, height: 640, bytesPerRow: 760 * 4, mark: model.mark).marked
             }
             func planned() throws -> ClosedRange<CGFloat> {
-                let items = model.long[0].items, index = try #require(items.firstIndex { $0.id == 5 })
+                let items = model.firstList[0].items, index = try #require(items.firstIndex { $0.id == 5 })
                 return DropPlan(heights: items.prefix(60).map(\.height), heading: DemoGroup.headingHeight).slot(from: index, to: index)
             }
             for next in [nil, 2, 8] as [Int?] {
@@ -154,22 +154,22 @@ extension MainThreadTests {
         }
 
         @Test func countsARowOnceAndUntilItIsGone() {
-            let items = BuiltItems()
+            let items = BuiltRowCounter()
             items.isRecording = true
-            var token: BuiltItems.Token? = BuiltItems.Token()
-            token?.evaluated(in: items)
-            token?.evaluated(in: items)
-            #expect(items.kept.now == 1 && items.kept.highest == 1 && items.evaluations.count == 2)
-            token?.disappeared()
+            var token: BuiltRowCounter.Token? = BuiltRowCounter.Token()
+            token?.noteEvaluated(in: items)
+            token?.noteEvaluated(in: items)
+            #expect(items.inMemory.now == 1 && items.inMemory.highest == 1 && items.evaluations.count == 2)
+            token?.noteDisappeared()
             #expect(items.inList.now == 0)
-            token?.appeared()
-            token?.appeared()
+            token?.noteAppeared()
+            token?.noteAppeared()
             #expect(items.inList.now == 1)
             token = nil
             #expect(items.inList.now == 0 && items.inList.highest == 1)
-            #expect(items.kept.now == 0 && items.kept.highest == 1)
+            #expect(items.inMemory.now == 0 && items.inMemory.highest == 1)
             items.clear(before: .infinity)
-            #expect(items.kept.highest == 0 && items.evaluations.isEmpty)
+            #expect(items.inMemory.highest == 0 && items.evaluations.isEmpty)
         }
     }
 }

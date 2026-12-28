@@ -15,7 +15,7 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var secondWidth: CGFloat?
     /// Without them an empty list has nothing in it at all.
     var hasSecondHeadings = true
-    var isDraggingOff = false
+    var isDraggingEnabled = true
     /// What follows the pointer is drawn by the app.
     var hasOwnPicture = false
     var hasPulse = true
@@ -28,7 +28,7 @@ nonisolated struct DemoLook: Equatable, Sendable {
 }
 
 /// Something that happens to the list while an item is held.
-nonisolated enum HoldChange: Equatable, Sendable {
+nonisolated enum ChangeWhileHeld: Equatable, Sendable {
     /// Between a low and a high one, in turns.
     case height(of: Int)
     case delete(Int)
@@ -52,16 +52,16 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var canRecord = false
     let lists: DemoLists
     var look = DemoLook(hasSecondList: false)
-    var change: HoldChange?
+    var change: ChangeWhileHeld?
 
     /// The ways to drag here, the best one last.
-    func ways(possible: [DragWay] = DragWay.possible) -> [DragWay] { possible.filter { $0 != .system || worksWithSystem } }
+    func providers(possible: [ReorderProvider] = ReorderProvider.possible) -> [ReorderProvider] { possible.filter { $0 != .system || worksWithSystem } }
 
-    func way(possible: [DragWay] = DragWay.possible) -> DragWay { ways(possible: possible).last ?? .none }
+    func provider(possible: [ReorderProvider] = ReorderProvider.possible) -> ReorderProvider { providers(possible: possible).last ?? .none }
 
-    func state(possible: [DragWay] = DragWay.possible) -> String {
-        if look.isDraggingOff { return "The library's drag is turned off here." }
-        let isCompared = ways(possible: possible).contains(.system)
+    func dragDescription(possible: [ReorderProvider] = ReorderProvider.possible) -> String {
+        if !look.isDraggingEnabled { return "The library's drag is turned off here." }
+        let isCompared = providers(possible: possible).contains(.system)
         return "Dragged by the library." + (isCompared ? " Pick system below to compare it with SwiftUI's own reorderable()." : "")
     }
 }
@@ -228,21 +228,21 @@ extension DemoCase {
                 toTry: "Drag items from the wide list to the narrow one and back. Scroll one of them first.",
                 toExpect: "The picture is drawn above both lists and never cut off. Only the list under the pointer has a line.",
                 standards: ["5.2"], issue: 7,
-                lists: DemoLists(long: [rows(0..<100)], short: [rows(100..<200, group: 1)]), look: DemoLook(secondWidth: 180)
+                lists: DemoLists(firstList: [rows(0..<100)], secondList: [rows(100..<200, group: 1)]), look: DemoLook(secondWidth: 180)
             ),
             DemoCase(
                 id: "empty-list", title: "An empty list",
                 toTry: "Drop an item into the empty list on the right.",
                 toExpect: "All of the empty list changes its background while the item is over it, and it takes the item.",
                 standards: ["5.2"], issue: 7,
-                lists: DemoLists(long: [rows(0..<20)], short: [rows(20..<20, group: 1)]), look: DemoLook(hasSecondHeadings: false)
+                lists: DemoLists(firstList: [rows(0..<20)], secondList: [rows(20..<20, group: 1)]), look: DemoLook(hasSecondHeadings: false)
             ),
             DemoCase(
                 id: "refusing-list", title: "A list that refuses",
                 toTry: "Drop an item on the list on the right, which takes none.",
                 toExpect: "That list shows no line, no item moves, and the app is not told of a move.",
                 standards: ["2.4", "5.2"], issue: 7, worksWithSystem: false,
-                lists: DemoLists(long: [rows(0..<20)], short: [rows(100..<105, group: 1, name: "Takes no items", takesItems: false)]), look: DemoLook()
+                lists: DemoLists(firstList: [rows(0..<20)], secondList: [rows(100..<105, group: 1, name: "Takes no items", takesItems: false)]), look: DemoLook()
             ),
         ]),
         DemoCaseSection(title: "Locks and Handles", cases: [
@@ -265,7 +265,7 @@ extension DemoCase {
                 toTry: "Drag any item. Click a button and right-click a row.",
                 toExpect: "No drag starts. Clicks and menus work.",
                 standards: ["2.3"], issue: 8,
-                lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false, isDraggingOff: true)
+                lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false, isDraggingEnabled: false)
             ),
         ]),
     ]
@@ -283,5 +283,5 @@ extension DemoCase {
 
 extension DemoLists {
     /// Only the first list has something in it.
-    fileprivate nonisolated static func one(_ groups: DemoGroup...) -> DemoLists { DemoLists(long: groups, short: []) }
+    fileprivate nonisolated static func one(_ groups: DemoGroup...) -> DemoLists { DemoLists(firstList: groups, secondList: []) }
 }

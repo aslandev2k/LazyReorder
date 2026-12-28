@@ -10,19 +10,19 @@ nonisolated struct RunFailure: Error, Equatable {
 final class RunApp: NSObject, NSApplicationDelegate {
     enum Work {
         case probe
-        case measure(Options.Measure)
+        case measure(DemoCommand.Measure)
         case check(CheckName)
         case firstPress(DemoHeights)
         case scroll(drops: Int)
 
         /// Seconds after which the run is stopped, whatever it is doing.
-        var limit: Double {
+        var timeLimit: Double {
             switch self {
             case .probe: 60
             // Each drop of a run of closing waits for its group to open.
-            case .measure(let measure) where measure.isClosing: 60 + 12 * Double(measure.drops + MeasureRun.spareDrops)
-            case .measure(let measure): 15 + 4 * Double(MeasureRun.series(of: measure.way).count * (measure.drops + MeasureRun.spareDrops))
-            case .check(let name): name.limit
+            case .measure(let measure) where measure.closesOpenedGroup: 60 + 12 * Double(measure.drops + MeasureRun.spareDrops)
+            case .measure(let measure): 15 + 4 * Double(MeasureRun.pulseSettings(for: measure.provider).count * (measure.drops + MeasureRun.spareDrops))
+            case .check(let name): name.timeLimit
             // Up to 20 s of it to wait for a click.
             case .firstPress: 45
             case .scroll(let drops): 75 + 8 * Double(drops)
@@ -41,8 +41,8 @@ final class RunApp: NSObject, NSApplicationDelegate {
     static func start(_ work: Work) -> Never {
         setvbuf(stdout, nil, _IONBF, 0)
         let delegate = RunApp(work)
-        let pointer = delegate.movesPointer ? MouseHand.pointer : nil
-        let limit = work.limit
+        let pointer = delegate.movesPointer ? SimulatedMouse.pointer : nil
+        let limit = work.timeLimit
         DispatchQueue.global().asyncAfter(deadline: .now() + limit) { @Sendable in
             print("stopped: longer than \(Int(limit)) s")
             // The run lets go of an item it holds and ends. If the main thread hangs it can't: then it is ended.
@@ -61,17 +61,17 @@ final class RunApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let pointer = MouseHand.pointer, before = NSWorkspace.shared.frontmostApplication
+        let pointer = SimulatedMouse.pointer, before = NSWorkspace.shared.frontmostApplication
         Self.running = Task {
             var code: Int32 = 0
             do {
                 switch work {
-                case .probe: try await SendProbe().run()
+                case .probe: try await EventDeliveryProbe().run()
                 case .measure(let measure):
                     let run = MeasureRun(measure)
-                    code = DropSummary.exitCode(for: try await measure.isClosing ? run.runClosing() : run.run())
+                    code = DropSummary.exitCode(for: try await measure.closesOpenedGroup ? run.runClosing() : run.run())
                 case .check(let name): if try await !CheckRun().run(name) { code = 1 }
-                case .firstPress(let heights): try await MeasureRun(.init(way: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
+                case .firstPress(let heights): try await MeasureRun(.init(provider: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
                 case .scroll(let drops):
                     let run = try ScrollRun(drops: drops)
                     // Also what is known when it fails or is stopped.
@@ -96,7 +96,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
     /// - Parameters:
     ///   - hasToolbar: the window shows the toolbar of the content, and the content goes under its title bar.
     ///   - isOffScreen: for a test, beside every screen.
-    static func window<Content: View>(_ content: Content, size: CGSize, hasToolbar: Bool = false, holding point: CGPoint? = nil, at anchor: CGPoint = .zero, isOffScreen: Bool = false) throws -> (NSWindow, NSView) {
+    static func openWindow<Content: View>(_ content: Content, size: CGSize, hasToolbar: Bool = false, holding point: CGPoint? = nil, at anchor: CGPoint = .zero, isOffScreen: Bool = false) throws -> (NSWindow, NSView) {
         let screens = NSScreen.screens
         guard let screen = point.flatMap({ point in screens.first { $0.frame.contains(point) } }) ?? screens.first else { throw RunFailure("no screen") }
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: hasToolbar ? [.titled, .fullSizeContentView] : [.titled], backing: .buffered, defer: false, screen: screen)
@@ -112,7 +112,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
             window.styleMask = [.borderless]
             window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
         } else {
-            window.setFrameOrigin(origin(window: window.frame.size, content: size, in: screen.visibleFrame, holding: point, at: anchor, beside: NSEvent.mouseLocation))
+            window.setFrameOrigin(windowOrigin(window: window.frame.size, content: size, in: screen.visibleFrame, holding: point, at: anchor, beside: NSEvent.mouseLocation))
         }
         window.orderFrontRegardless()
         return (window, view)
@@ -122,7 +122,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
     /// - Parameters:
     ///   - anchor: from the top left corner of the content.
     ///   - pointer: where the real one is.
-    nonisolated static func origin(window: CGSize, content: CGSize, in area: CGRect, holding point: CGPoint?, at anchor: CGPoint, beside pointer: CGPoint? = nil) -> CGPoint {
+    nonisolated static func windowOrigin(window: CGSize, content: CGSize, in area: CGRect, holding point: CGPoint?, at anchor: CGPoint, beside pointer: CGPoint? = nil) -> CGPoint {
         guard let point else {
             let middle = CGPoint(x: area.midX - window.width / 2, y: area.midY - window.height / 2)
             guard let pointer, CGRect(origin: middle, size: window).insetBy(dx: -20, dy: -20).contains(pointer) else { return middle }
@@ -143,8 +143,8 @@ final class RunApp: NSObject, NSApplicationDelegate {
     }
 
     /// The apps that have a window over this one.
-    static func above(_ window: NSWindow) -> String {
-        let names = names(above: CGWindowID(window.windowNumber), at: frameFromTop(window))
+    static func coveringAppList(over window: NSWindow) -> String {
+        let names = coveringAppNames(above: CGWindowID(window.windowNumber), at: frameFromTop(window))
         return names.isEmpty ? "none" : names.joined(separator: ", ")
     }
 
@@ -154,14 +154,14 @@ final class RunApp: NSObject, NSApplicationDelegate {
         return CGRect(x: window.frame.minX, y: height - window.frame.maxY, width: window.frame.width, height: window.frame.height)
     }
 
-    /// The same as `above`, from any thread.
-    nonisolated static func names(above window: CGWindowID, at own: CGRect) -> [String] {
-        names(in: CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, window) as? [[String: Any]] ?? [], over: own)
+    /// The same as `coveringAppList(over:)`, from any thread.
+    nonisolated static func coveringAppNames(above window: CGWindowID, at own: CGRect) -> [String] {
+        coveringAppNames(in: CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, window) as? [[String: Any]] ?? [], over: own)
     }
 
     /// - Parameter windows: as the system lists them.
     /// - Returns: the app of each window that covers a part of `own` and can be seen, with its place there.
-    nonisolated static func names(in windows: [[String: Any]], over own: CGRect) -> [String] {
+    nonisolated static func coveringAppNames(in windows: [[String: Any]], over own: CGRect) -> [String] {
         windows.compactMap { one -> String? in
             guard let place = (one[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }), place.intersects(own),
                   (one[kCGWindowAlpha as String] as? Double ?? 1) > 0

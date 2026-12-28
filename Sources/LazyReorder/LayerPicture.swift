@@ -10,32 +10,32 @@ import AppKit
 enum LayerPicture {
     /// - Parameters:
     ///   - area: in the coordinates of `root`.
-    ///   - left: a layer that is left out, with all in it.
-    ///   - isTopLow: whether the top of the picture is at the low end of the root's y axis.
-    static func take(of area: CGRect, in root: CALayer, without left: CALayer? = nil, isTopLow: Bool, scale: CGFloat, space: CGColorSpace?) -> CGImage? {
+    ///   - excludedLayer: a layer that is left out, with all in it.
+    ///   - isFlipped: whether the root's y axis runs downwards, so that the top of the picture is at its low end.
+    static func render(_ area: CGRect, in root: CALayer, excluding excludedLayer: CALayer? = nil, isFlipped: Bool, scale: CGFloat, colorSpace: CGColorSpace?) -> CGImage? {
         let width = Int((area.width * scale).rounded(.up)), height = Int((area.height * scale).rounded(.up))
-        guard width > 0, height > 0, let space = space ?? CGColorSpace(name: CGColorSpace.sRGB),
+        guard width > 0, height > 0, let space = colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
                   data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
               )
         else { return nil }
-        if isTopLow {
+        if isFlipped {
             context.translateBy(x: 0, y: CGFloat(height))
             context.scaleBy(x: scale, y: -scale)
         } else {
             context.scaleBy(x: scale, y: scale)
         }
         context.translateBy(x: -area.minX, y: -area.minY)
-        var drawing = Drawing(context: context, root: root, area: area, left: left)
+        var drawing = Drawing(context: context, root: root, area: area, excludedLayer: excludedLayer)
         drawing.draw(root)
         return context.makeImage()
     }
 
     /// Whether nothing of a layer is seen but what is in it, so that its sublayers can be drawn one by one.
-    static func isOnlyAHolder(_ layer: CALayer) -> Bool {
+    static func onlyHoldsSublayers(_ layer: CALayer) -> Bool {
         // The layer of a view, or a plain one. Any other kind may draw something of its own, or repeat what is in it.
-        guard type(of: layer) == CALayer.self || layer.delegate is NSView, !drawsItsOwnWay(layer) else { return false }
+        guard type(of: layer) == CALayer.self || layer.delegate is NSView, !hasCustomDrawing(layer) else { return false }
         return layer.contents == nil && layer.backgroundColor == nil && layer.borderWidth == 0 && layer.shadowOpacity == 0
             && layer.opacity == 1 && layer.mask == nil && !(layer.masksToBounds && layer.cornerRadius > 0)
             && layer.compositingFilter == nil && layer.filters?.isEmpty != false && layer.backgroundFilters?.isEmpty != false
@@ -44,7 +44,7 @@ enum LayerPicture {
             && layer.sublayers?.contains { $0.compositingFilter != nil } != true
     }
 
-    private static func drawsItsOwnWay(_ layer: CALayer) -> Bool {
+    private static func hasCustomDrawing(_ layer: CALayer) -> Bool {
         layer is CAShapeLayer || layer is CAGradientLayer || layer is CATextLayer || layer is CAReplicatorLayer
             || layer is CAEmitterLayer || layer is CATiledLayer || layer is CATransformLayer || layer is CAMetalLayer
     }
@@ -53,26 +53,26 @@ enum LayerPicture {
         let context: CGContext
         let root: CALayer
         let area: CGRect
-        let left: CALayer?
+        let excludedLayer: CALayer?
         /// What each layer can cover, worked out once.
         private var extents: [ObjectIdentifier: CGRect] = [:]
 
-        init(context: CGContext, root: CALayer, area: CGRect, left: CALayer?) {
+        init(context: CGContext, root: CALayer, area: CGRect, excludedLayer: CALayer?) {
             self.context = context
             self.root = root
             self.area = area
-            self.left = left
+            self.excludedLayer = excludedLayer
         }
 
         mutating func draw(_ layer: CALayer) {
-            guard layer !== left, !layer.isHidden, layer.opacity > 0, extent(of: layer).intersects(area) else { return }
+            guard layer !== excludedLayer, !layer.isHidden, layer.opacity > 0, extent(of: layer).intersects(area) else { return }
             context.saveGState()
             defer { context.restoreGState() }
             let origin = layer.convert(CGPoint.zero, to: root)
             let right = layer.convert(CGPoint(x: 1, y: 0), to: root), up = layer.convert(CGPoint(x: 0, y: 1), to: root)
             // The clip below is a box along the axes of the root.
             let isTurned = abs(right.y - origin.y) > 0.0001 || abs(up.x - origin.x) > 0.0001
-            if let inside = layer.sublayers, LayerPicture.isOnlyAHolder(layer), !(layer.masksToBounds && isTurned) {
+            if let inside = layer.sublayers, LayerPicture.onlyHoldsSublayers(layer), !(layer.masksToBounds && isTurned) {
                 if layer.masksToBounds { context.clip(to: layer.convert(layer.bounds, to: root)) }
                 // Layers of the same height keep their order.
                 for (_, next) in inside.enumerated().sorted(by: { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }) {

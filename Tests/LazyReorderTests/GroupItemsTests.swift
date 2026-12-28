@@ -5,13 +5,13 @@ import Testing
 struct GroupItemsTests {
     private final class Reads { var count = 0 }
     /// Counts how often an id is asked for.
-    private struct Thing: Identifiable {
+    private struct ReadCountingItem: Identifiable {
         let number: Int
         let reads: Reads
         var id: Int { reads.count += 1; return number }
     }
 
-    private func items(_ count: Int, _ reads: Reads = Reads()) -> GroupItems<Int> { GroupItems((0..<count).map { Thing(number: $0, reads: reads) }) }
+    private func items(_ count: Int, _ reads: Reads = Reads()) -> GroupItems<Int> { GroupItems((0..<count).map { ReadCountingItem(number: $0, reads: reads) }) }
 
     @Test func findsEveryItemFromEveryPlace() {
         let five = items(5)
@@ -48,18 +48,18 @@ struct GroupItemsTests {
 
     /// `LazyReorderForEach($items)`: the items themselves, as they were, also when they are gone from the app's data.
     @Test func aBindingIsReadOnce() {
-        var things = (0..<1_000).map { Thing(number: $0, reads: Reads()) }, gets = 0
-        let group = GroupItems<Int>.of(Binding(get: { gets += 1; return things }, set: { things = $0 }))
+        var countingItems = (0..<1_000).map { ReadCountingItem(number: $0, reads: Reads()) }, gets = 0
+        let group = GroupItems<Int>.read(from: Binding(get: { gets += 1; return countingItems }, set: { countingItems = $0 }))
         #expect(gets < 10, "\(gets): once for all of them, not for each")
-        things = []
-        #expect(group.count == 1_000 && group.index(of: 4, near: 0) == 4 && (group.item(4) as? Thing)?.number == 4)
+        countingItems = []
+        #expect(group.count == 1_000 && group.index(of: 4, near: 0) == 4 && (group.item(4) as? ReadCountingItem)?.number == 4)
     }
 
     /// Also a part of an array, whose places do not start at 0.
     @Test func countsFromTheStartOfAnyCollection() {
-        let part = (0..<20).map { Thing(number: $0, reads: Reads()) }[5..<10]
+        let part = (0..<20).map { ReadCountingItem(number: $0, reads: Reads()) }[5..<10]
         let group = GroupItems(part)
         #expect(group.count == 5 && group.id(0) == 5 && group.index(of: 9, near: 0) == 4)
-        #expect((group.item(1) as? Thing)?.number == 6)
+        #expect((group.item(1) as? ReadCountingItem)?.number == 6)
     }
 }

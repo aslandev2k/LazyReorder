@@ -14,8 +14,8 @@ extension MainThreadTests {
 
             init(_ id: String) async throws {
                 let demoCase = try #require(DemoCase.all.first { $0.id == id })
-                #expect(demoCase.way() == .library)
-                model = DemoModel(lists: demoCase.lists, way: .library, look: demoCase.look)
+                #expect(demoCase.provider() == .library)
+                model = DemoModel(lists: demoCase.lists, provider: .library, look: demoCase.look)
                 model.showsScrollers = false
                 let host = NSHostingView(rootView: DemoListsView(model: model))
                 host.sizingOptions = []
@@ -41,7 +41,7 @@ extension MainThreadTests {
             /// From one item to the lower half of the one after it.
             /// - Returns: how many moves the app was told of.
             func drag(_ item: Int, x: CGFloat = 40) async throws -> Int {
-                let before = model.told.count, start = DemoGroup.headingHeight + CGFloat(item) * 40 + 20
+                let before = model.moveHistory.count, start = DemoGroup.headingHeight + CGFloat(item) * 40 + 20
                 for (type, y) in [(.leftMouseDown, start), (.leftMouseDragged, start + 8), (.leftMouseDragged, start + 16), (.leftMouseDragged, start + 50), (.leftMouseDragged, start + 50), (.leftMouseUp, start + 50)] as [(NSEvent.EventType, CGFloat)] {
                     window.sendEvent(try #require(NSEvent.mouseEvent(
                         with: type, location: CGPoint(x: x, y: Self.size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -49,10 +49,10 @@ extension MainThreadTests {
                     )))
                     try await settle()
                 }
-                return model.told.count - before
+                return model.moveHistory.count - before
             }
 
-            var order: [Int] { Array(model.long[0].items.map(\.id).prefix(8)) }
+            var order: [Int] { Array(model.firstList[0].items.map(\.id).prefix(8)) }
         }
 
         @Test func lockedItemsStayAndArePassed() async throws {

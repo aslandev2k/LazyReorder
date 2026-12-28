@@ -13,7 +13,7 @@ A new source file needs a row, and a new suite a group: a test fails without.
 
 About 1 minute. Rules that need no list on screen, and this map.
 
-    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollTests/|GroupItemsTests/|DropTargetTests/|GroupStateTests/|LandingScrollTests/|LocksUseTests/|FarStepTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsUseTests/|PublicUseTests/|WaitTests/|GroupMapTests/)'
+    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollSpeedRuleTests/|GroupItemsTests/|DropTargetTests/|GroupStateTests/|LandingScrollTests/|LocksPublicAPITests/|LostPlaceSearchTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsPublicAPITests/|PublicAPITests/|WaitTests/|GroupMapTests/)'
 
 ### press
 
@@ -31,25 +31,25 @@ About 1 minute. Locked items, and a list whose dragging is off.
 
 About 1 minute. A drag that is cancelled or cut short.
 
-    swift test --filter '^LazyReorderTests\..*(CancelTests/|TwoListsLiveTests/)'
+    swift test --filter '^LazyReorderTests\..*(CancelTests/|TwoListsLocksAndCancelWithMouseTests/)'
 
 ### edge-drops
 
 About 1 minute. A drop at an edge of a list that scrolled, with rows of all heights.
 
-    swift test --filter '^LazyReorderTests\..*(EdgeListDropTests/)'
+    swift test --filter '^LazyReorderTests\..*(DropWhileEdgeScrollingTests/)'
 
 ### edge-scroll
 
 About 1 minute. A list that scrolls by itself while an item is held.
 
-    swift test --filter '^LazyReorderTests\..*(EdgeListTests/)'
+    swift test --filter '^LazyReorderTests\..*(EdgeScrollInListTests/)'
 
 ### groups
 
 About 1 minute. Items in groups, empty ones too, rows that go from one to another, and headings that stay in view.
 
-    swift test --filter '^LazyReorderTests\..*(ShownGroupsTests/|HeadingTests/)'
+    swift test --filter '^LazyReorderTests\..*(HiddenWindowGroupsTests/|HeadingTests/)'
 
 ### closed-groups
 
@@ -61,13 +61,13 @@ About 1 minute. Groups that are closed or empty and take an item by their headin
 
 About 1 minute. Groups while the list scrolls, and a drop far from where the item was taken.
 
-    swift test --filter '^LazyReorderTests\..*(EdgeGroupTests/|FarDropTests/)'
+    swift test --filter '^LazyReorderTests\..*(EdgeScrollAcrossGroupsTests/|FarDropTests/)'
 
 ### two-lists
 
 About 1 minute. Two lists side by side.
 
-    swift test --filter '^LazyReorderTests\..*(ShownBoardTests/|TwoListsEdgeTests/|AcrossWithTheMouseTests/)'
+    swift test --filter '^LazyReorderTests\..*(HiddenWindowListsTests/|TwoListsEdgeTests/|DragBetweenListsWithMouseTests/)'
 
 ### moving-rows
 
@@ -116,7 +116,7 @@ About 1 minute. A lost place while the app shows a bar in its move.
 
 About 1 minute. What is drawn while an item is held and after the drop: the picture, the line, the pulse.
 
-    swift test --filter '^LazyReorderTests\..*(ShownListTests/[a-z])'
+    swift test --filter '^LazyReorderTests\..*(HiddenWindowListTests/[a-z])'
 
 ### app-choices
 
@@ -128,21 +128,21 @@ About 1 minute. What an app can choose and is told, and the examples of the READ
 
 | Files | Groups |
 | --- | --- |
-| `DragState.swift`, `LazyReorderContainer.swift`, `LazyReorderForEach.swift`, `StageView.swift`, `EdgeScroller.swift` | by what the change does |
+| `DragState.swift`, `LazyReorderContainer.swift`, `LazyReorderForEach.swift`, `DragOverlayView.swift`, `EdgeScroller.swift` | by what the change does |
 | `CancelWatch.swift` | cancel |
 | `DrawnPlace.swift` | rules, moving-rows |
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
-| `DropRule.swift`, `DropTarget.swift`, `LazyReorderMove.swift` | rules, groups, two-lists |
-| `EmptySpace.swift` | rules, groups, two-lists, moving-rows |
+| `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift` | rules, groups, two-lists |
+| `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |
 | `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups |
-| `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadings.swift` | closed-groups |
-| `EdgeScroll.swift` | rules, edge-drops, edge-scroll |
-| `FarStep.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
+| `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups |
+| `EdgeScrollSpeed.swift` | rules, edge-drops, edge-scroll |
+| `LostPlaceSearch.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
 | `GroupItems.swift` | rules, locks, groups, two-lists |
 | `GroupOrder.swift` | rules, groups |
 | `LandingScroll.swift` | rules, edge-drops, edge-scroll, groups-at-edges, cut-off-rows, equal-rows, jumped-list, lost-place, lost-place-search, bar-in-move |
 | `LayerPicture.swift` | rules, drawn |
-| `LazyReorderHandle.swift`, `OtherButtons.swift` | press, cancel |
+| `LazyReorderHandle.swift`, `OtherMouseButtonFilter.swift` | press, cancel |
 | `PressWatch.swift` | rules, press |
 | `RowHost.swift` | groups, two-lists |
 
@@ -178,36 +178,36 @@ About 3 minutes. The checks of two lists side by side in the demo.
 
 About 2 minutes. The checks of the held picture, of the ends of a drag, of locks and of heights.
 
-    swift test --filter '^LazyReorderDemoTests\..*(CancelRulesTests/|CancelCheckTests/|CheckRulesTests/|CheckListTests/|PictureRuleTests/|PictureCheckTests/|EdgeChecksTests/|HeightRowsTests/|HeightChecksTests/|LockCasesTests/|ControlRowTests/|ControlChecksTests/|HoverRuleTests/)'
+    swift test --filter '^LazyReorderDemoTests\..*(CancelRulesTests/|CancelCheckTests/|CheckRulesTests/|DemoListWindowTests/|PictureRuleTests/|PictureCheckTests/|EdgeChecksTests/|ExpectedRowsTests/|HeightChecksTests/|LockCasesTests/|ControlRowTests/|ControlChecksTests/|HoverResultTests/)'
 
 ### demo-pages
 
 About 1 minute. The demo's pages and lists, and this map.
 
-    swift test --filter '^LazyReorderDemoTests\..*(DemoCasesTests/|ChangeWhileHeldTests/|CasePageTests/|DemoListsTests/|BuiltItemsTests/|GroupMapTests/)'
+    swift test --filter '^LazyReorderDemoTests\..*(DemoCasesTests/|ChangeWhileHeldTests/|CasePageTests/|DemoListsTests/|BuiltRowCounterTests/|GroupMapTests/)'
 
 ### demo-measuring
 
 About 1 minute. The rules and tools that measure.
 
-    swift test --filter '^LazyReorderDemoTests\..*(MarkedPixelsTests/|MarkAndPulseTests/|DropFramesTests/|MainThreadRulesTests/|DropRecordTests/|DropPlanTests/|RunPlaceTests/|OptionsTests/|ScreenPartTests/|LateChangesTests/|FirstPressTests/|ScrollCostsTests/|ScrollRunTests/|ShortfallsTests/|MainThreadWatchTests/|PlainMovesTests/)'
+    swift test --filter '^LazyReorderDemoTests\..*(MarkedPixelsTests/|MarkAndPulseTests/|DropFramesTests/|MainThreadRulesTests/|DropRecordTests/|DropPlanTests/|RunPlaceTests/|DemoCommandTests/|ScreenPartTests/|LateChangesTests/|FirstPressTests/|ScrollCostsTests/|ScrollRunTests/|ShortfallsTests/|MainThreadWatchTests/|MovesWithoutLibraryTests/)'
 
 ## Files of Sources/LazyReorderDemo
 
 | Files | Groups |
 | --- | --- |
-| `BuiltItems.swift`, `DemoModel.swift`, `DemoListsView.swift`, `DemoData.swift`, `Measure/RunApp.swift` | demo-groups, demo-two-lists, demo-checks, demo-pages, demo-measuring |
+| `BuiltRowCounter.swift`, `DemoModel.swift`, `DemoListsView.swift`, `DemoData.swift`, `Measure/RunApp.swift` | demo-groups, demo-two-lists, demo-checks, demo-pages, demo-measuring |
 | `DemoCase.swift` | demo-groups, demo-two-lists, demo-checks, demo-pages |
-| `Measure/MouseHand.swift` | demo-groups, demo-two-lists, demo-checks, demo-measuring |
+| `Measure/SimulatedMouse.swift` | demo-groups, demo-two-lists, demo-checks, demo-measuring |
 | `Measure/MarkedPixels.swift` | demo-checks, demo-pages, demo-measuring |
-| `Checks/CheckList.swift`, `Checks/CheckRun.swift` | demo-groups, demo-two-lists, demo-checks |
+| `Checks/DemoListWindow.swift`, `Checks/CheckRun.swift` | demo-groups, demo-two-lists, demo-checks |
 | `Checks/GroupChecks.swift` | demo-groups |
-| `Checks/ListChecks.swift` | demo-two-lists |
-| `Checks/CancelChecks.swift`, `Checks/ControlChecks.swift`, `Checks/EdgeChecks.swift`, `Checks/HeightChecks.swift`, `Checks/HoverRule.swift`, `Checks/LockChecks.swift`, `ControlLog.swift` | demo-checks |
-| `DemoApp.swift`, `DemoDesk.swift`, `DemoWindow.swift` | demo-pages |
+| `Checks/ListChecks.swift`, `Checks/TwoListsWindow.swift` | demo-two-lists |
+| `Checks/CancelChecks.swift`, `Checks/ControlChecks.swift`, `Checks/EdgeChecks.swift`, `Checks/HeightChecks.swift`, `Checks/HoverResult.swift`, `Checks/LockChecks.swift`, `ControlLog.swift` | demo-checks |
+| `DemoApp.swift`, `DemoSession.swift`, `DemoWindow.swift`, `ManualDragRecording.swift` | demo-pages |
 | `Measure/DropPlan.swift` | demo-pages, demo-measuring |
-| `Options.swift` | demo-checks, demo-measuring |
-| `Main.swift`, `Measure/Beat.swift`, `Measure/Clock.swift`, `Measure/ClosingRun.swift`, `Measure/DropFrames.swift`, `Measure/DropRecord.swift`, `Measure/FirstPress.swift`, `Measure/LateChanges.swift`, `Measure/MainThread.swift`, `Measure/MeasureRun.swift`, `Measure/Recorder.swift`, `Measure/ScreenEye.swift`, `Measure/ScrollCosts.swift`, `Measure/ScrollRun.swift`, `Measure/SendProbe.swift`, `Measure/Shortfalls.swift` | demo-measuring |
+| `DemoCommand.swift` | demo-checks, demo-measuring |
+| `Main.swift`, `Measure/FrameRateStrip.swift`, `Measure/RecordingClock.swift`, `Measure/MeasureRun+Closing.swift`, `Measure/DropFrames.swift`, `Measure/DropRecord.swift`, `Measure/FirstPress.swift`, `Measure/LateChanges.swift`, `Measure/MainThread.swift`, `Measure/MeasureRun.swift`, `Measure/DragRecorder.swift`, `Measure/ScreenWatch.swift`, `Measure/ScrollCosts.swift`, `Measure/ScrollRun.swift`, `Measure/EventDeliveryProbe.swift`, `Measure/Shortfalls.swift` | demo-measuring |
 
 ## Other files
 

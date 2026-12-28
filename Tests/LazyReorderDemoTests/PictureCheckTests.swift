@@ -17,9 +17,9 @@ struct PictureRuleTests {
         for y in picture where covered?.contains(y) != true {
             if let last = parts.last, last.bottom == y - 1 { parts[parts.count - 1] = PixelRange(top: last.top, bottom: y) } else { parts.append(PixelRange(top: y, bottom: y)) }
         }
-        var look = CheckList.Look(place: 0, line: line, marked: parts, dimmed: [], builtRows: 0)
-        look.faint = pale.filter { covered?.contains($0) != true }.map { PixelRange(top: $0, bottom: $0) }
-        return CheckList.isPicture(look, at: CGPoint(x: 40, y: pointer))
+        var snapshot = DemoListWindow.WindowSnapshot(scrollOffset: 0, line: line, marked: parts, dimmed: [], builtRows: 0)
+        snapshot.faint = pale.filter { covered?.contains($0) != true }.map { PixelRange(top: $0, bottom: $0) }
+        return DemoListWindow.isPicture(snapshot, at: CGPoint(x: 40, y: pointer))
     }
 
     /// Everywhere a line can be, on the whole and half points around the picture and far from it.
@@ -68,52 +68,52 @@ extension MainThreadTests {
     @Suite(.serialized) struct PictureCheckTests {
         /// The marked item, the second of a list of 60, is taken at 86 and held at 470. A row between them grows, so
         /// that the line, at an edge of the row under the pointer, comes to each of `lines`.
-        /// - Parameter place: how far the list is scrolled. The marked row is at 76 less this.
-        private func hold(place: CGFloat, lines: [CGFloat], lower: Bool = false, _ look: (CGFloat, CheckList.Look, CGRect?) -> Void) async throws {
-            let model = DemoModel(lists: DemoLists(long: DemoGroup.sample(items: 60, groups: 1, heights: .same), short: []), way: .library, markedItem: 1, look: DemoLook(hasSecondList: false, hasPulse: false))
+        /// - Parameter scrollOffset: how far the list is scrolled. The marked row is at 76 less this.
+        private func hold(scrollOffset: CGFloat, lines: [CGFloat], lower: Bool = false, _ inspect: (CGFloat, DemoListWindow.WindowSnapshot, CGRect?) -> Void) async throws {
+            let model = DemoModel(lists: DemoLists(firstList: DemoGroup.sample(items: 60, groups: 1, heights: .same), secondList: []), provider: .library, markedItem: 1, look: DemoLook(hasSecondList: false, hasPulse: false))
             model.showsScrollers = false
-            let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: CheckList.size), styleMask: [.borderless], backing: .buffered, defer: false)
+            let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: DemoListWindow.size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            let view = NSHostingView(rootView: CheckList.content(model))
+            let view = NSHostingView(rootView: DemoListWindow.content(model))
             view.sizingOptions = []
             window.contentView = view
             window.orderFrontRegardless()
             #expect(window.screen == nil)
-            let list = CheckList(model: model, window: window, view: view)
+            let list = DemoListWindow(model: model, window: window, view: view)
             defer { list.close() }
             try await RunApp.wait("the rows are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= 16 }
             func mouse(_ type: NSEvent.EventType, _ y: CGFloat) throws {
                 window.sendEvent(try #require(NSEvent.mouseEvent(
-                    with: type, location: CGPoint(x: 40, y: CheckList.size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    with: type, location: CGPoint(x: 40, y: DemoListWindow.size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
                 )))
                 view.layoutSubtreeIfNeeded()
             }
-            let scroller = try #require(list.scroller)
-            scroller.contentView.scroll(to: CGPoint(x: 0, y: place))
-            scroller.reflectScrolledClipView(scroller.contentView)
+            let scrollView = try #require(list.scrollView)
+            scrollView.contentView.scroll(to: CGPoint(x: 0, y: scrollOffset))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
             view.layoutSubtreeIfNeeded()
-            _ = try await list.look()
+            _ = try await list.snapshotAfterNextTurn()
             for (type, y) in [(.leftMouseDown, 86), (.leftMouseDragged, 200), (.leftMouseDragged, 400), (.leftMouseDragged, 470)] as [(NSEvent.EventType, CGFloat)] { try mouse(type, y) }
-            _ = try await list.look(heldAt: CGPoint(x: 40, y: 470))
-            func find(_ view: NSView) -> StageView? { view as? StageView ?? view.subviews.lazy.compactMap(find).first }
-            let stage = try #require(find(view))
+            _ = try await list.snapshot(heldAt: CGPoint(x: 40, y: 470))
+            func find(_ view: NSView) -> DragOverlayView? { view as? DragOverlayView ?? view.subviews.lazy.compactMap(find).first }
+            let dragOverlay = try #require(find(view))
             for line in lines {
-                // The row under the pointer starts at 436 less the place, and ends 40 further down.
-                #expect(model.setHeight(40 + line - (lower ? 476 : 436) + place, of: 4))
-                var now = try await list.look()
+                // The row under the pointer starts at 436 less the scroll offset, and ends 40 further down.
+                #expect(model.setHeight(40 + line - (lower ? 476 : 436) + scrollOffset, of: 4))
+                var now = try await list.snapshotAfterNextTurn()
                 for _ in 0..<100 where now.line != line {
                     view.layoutSubtreeIfNeeded()
                     try await Task.sleep(for: .milliseconds(10))
-                    now = try await list.look()
+                    now = try await list.snapshotAfterNextTurn()
                 }
                 #expect(now.line == line, "waited 1 s in vain for the line at \(line), at last \(now)")
-                look(line, now, stage.heldLayer?.frame)
+                inspect(line, now, dragOverlay.shownPictureLayer?.frame)
             }
             try mouse(.leftMouseUp, -50)
         }
 
-        private func words(_ look: CheckList.Look) -> [String] { look.marked.filter { !look.dimmed.contains($0) }.map { "\($0.top) to \($0.bottom)" } }
+        private func words(_ snapshot: DemoListWindow.WindowSnapshot) -> [String] { snapshot.marked.filter { !snapshot.dimmed.contains($0) }.map { "\($0.top) to \($0.bottom)" } }
 
         /// The picture stays where it was taken, and only the points under the line are gone, also in part.
         @Test(arguments: [
@@ -124,10 +124,10 @@ extension MainThreadTests {
         ] as [(Bool, [CGFloat], [[String]])])
         func theLineAloneHidesPointsOfThePicture(lower: Bool, lines: [CGFloat], wanted: [[String]]) async throws {
             var seen: [[String]] = []
-            try await hold(place: 10, lines: lines, lower: lower) { line, look, picture in
-                seen.append(words(look))
-                #expect(look.line == line && picture == CGRect(x: 0, y: 450, width: 400, height: 40), "\(line): \(look.line as Any), \(picture as Any)")
-                #expect(CheckList.isPicture(look, at: CGPoint(x: 40, y: 470)), "\(line): \(words(look))")
+            try await hold(scrollOffset: 10, lines: lines, lower: lower) { line, snapshot, picture in
+                seen.append(words(snapshot))
+                #expect(snapshot.line == line && picture == CGRect(x: 0, y: 450, width: 400, height: 40), "\(line): \(snapshot.line as Any), \(picture as Any)")
+                #expect(DemoListWindow.isPicture(snapshot, at: CGPoint(x: 40, y: 470)), "\(line): \(words(snapshot))")
             }
             #expect(seen == wanted)
         }
@@ -136,12 +136,12 @@ extension MainThreadTests {
         /// the three below.
         @Test func aPictureOnAHalfPointUnderTheLineIsInItsPlace() async throws {
             var count = 0
-            try await hold(place: 9.5, lines: [452.5]) { line, look, picture in
+            try await hold(scrollOffset: 9.5, lines: [452.5]) { line, snapshot, picture in
                 count += 1
-                #expect(look.line == line && picture == CGRect(x: 0, y: 450.5, width: 400, height: 40), "\(look.line as Any), \(picture as Any)")
-                #expect(words(look) == ["454 to 489"] && look.dimmed == [PixelRange(top: 67, bottom: 105)], "\(words(look)), \(look.dimmed)")
-                #expect(look.faint.contains { $0.top == 450 }, "\(look.faint)")
-                #expect(CheckList.isPicture(look, at: CGPoint(x: 40, y: 470)))
+                #expect(snapshot.line == line && picture == CGRect(x: 0, y: 450.5, width: 400, height: 40), "\(snapshot.line as Any), \(picture as Any)")
+                #expect(words(snapshot) == ["454 to 489"] && snapshot.dimmed == [PixelRange(top: 67, bottom: 105)], "\(words(snapshot)), \(snapshot.dimmed)")
+                #expect(snapshot.faint.contains { $0.top == 450 }, "\(snapshot.faint)")
+                #expect(DemoListWindow.isPicture(snapshot, at: CGPoint(x: 40, y: 470)))
             }
             #expect(count == 1)
         }

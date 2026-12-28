@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 @testable import LazyReorder
 
-/// What the rows of a ``ClickList`` were told.
+/// What the rows of a ``MouseDrivenClickList`` were told.
 @Observable final class Clicked {
     enum Control { case on, disabled, gone }
 
@@ -13,7 +13,7 @@ import Testing
     @ObservationIgnored var buttons = 0
     @ObservationIgnored var rows = 0
     @ObservationIgnored var moves = 0
-    @ObservationIgnored var evaluated = 0
+    @ObservationIgnored var rowEvaluationCount = 0
     /// Each time the pointer came over a row or left it.
     @ObservationIgnored var hovers: [String] = []
 }
@@ -40,12 +40,12 @@ private struct ClickRow: View {
     let item: Item
     let clicked: Clicked
     /// How many clicks count on the row. 0: it takes none.
-    let clicks: Int
-    let hold: CGFloat?
+    let requiredClickCount: Int
+    let longPressMaximumDistance: CGFloat?
 
     var body: some View {
         @Bindable var clicked = clicked
-        let _ = clicked.evaluated += 1
+        let _ = clicked.rowEvaluationCount += 1
         HStack(spacing: 0) {
             Text("Item \(item.id)")
             Spacer(minLength: 0)
@@ -59,9 +59,9 @@ private struct ClickRow: View {
         }
         .frame(height: 40)
         .contentShape(.rect)
-        .gesture(TapGesture(count: max(clicks, 1)).onEnded { clicked.rows += 1 }, isEnabled: clicks > 0)
+        .gesture(TapGesture(count: max(requiredClickCount, 1)).onEnded { clicked.rows += 1 }, isEnabled: requiredClickCount > 0)
         // It takes far longer than any test, so only the movement ends it.
-        .gesture(LongPressGesture(minimumDuration: 60, maximumDistance: hold ?? 0), isEnabled: hold != nil)
+        .gesture(LongPressGesture(minimumDuration: 60, maximumDistance: longPressMaximumDistance ?? 0), isEnabled: longPressMaximumDistance != nil)
         .contextMenu { Button("Menu of \(item.id)") {} }
         .onHover { clicked.hovers.append("\($0 ? "over" : "left") \(item.id)") }
     }
@@ -105,24 +105,25 @@ private func isPointerHidden() -> Bool {
 }
 
 /// Fifty rows of 40, in a window of 300 by 400 that lies beside every screen, with mouse events.
-private final class ClickList {
+private final class MouseDrivenClickList {
     let clicked = Clicked()
     let state = DragState<Int, Int>()
     let window: NSWindow
     let host: NSView
-    private let canDrag: Bool
+    private let usesLibrary: Bool
 
     /// - Parameters:
-    ///   - canDrag: `false`: the same list without the library, to compare with.
-    ///   - hold: of a long press on each row, how far the pointer may move during it. `nil`: the rows take none.
+    ///   - usesLibrary: `false`: the same list without the library, to compare with.
+    ///   - longPressMaximumDistance: of a long press on each row, how far the pointer may move during it. `nil`: the rows
+    ///   take none.
     ///   - scale: of a stack around the list with the library, from its top left corner.
-    init(canDrag: Bool = true, clicks: Int = 1, hold: CGFloat? = nil, scale: CGFloat = 1) {
-        self.canDrag = canDrag
+    init(usesLibrary: Bool = true, requiredClickCount: Int = 1, longPressMaximumDistance: CGFloat? = nil, scale: CGFloat = 1) {
+        self.usesLibrary = usesLibrary
         let clicked = clicked, rows = (0..<50).map { Item(id: $0) }
-        let row = { ClickRow(item: $0, clicked: clicked, clicks: clicks, hold: hold) }
-        if canDrag {
+        let row = { ClickRow(item: $0, clicked: clicked, requiredClickCount: requiredClickCount, longPressMaximumDistance: longPressMaximumDistance) }
+        if usesLibrary {
             let list = ScrollView { LazyVStack(spacing: 0) { LazyReorderForEach(rows, in: 0, row: row) } }
-            let container = ReorderContainer<Item, Int, EmptyView>(groups: [0], pulse: false, move: { _ in clicked.moves += 1 }, picture: nil, state: state)
+            let container = ReorderContainer<Item, Int, EmptyView>(groupIDs: [0], showsDropPulse: false, move: { _ in clicked.moves += 1 }, preview: nil, state: state)
             let host = NSHostingView(rootView: ZStack { list.modifier(container) }.scaleEffect(scale, anchor: .topLeading))
             host.sizingOptions = []
             self.host = host
@@ -145,11 +146,11 @@ private final class ClickList {
 
     /// An event tells of no end of its work, and after some nothing is to happen: waits until the list and its rows
     /// have stood still for some turns, which are also the time in which something could come.
-    func settle() async throws {
-        struct Now: Equatable { let drag: Seen, evaluated: Int, told: [Int], hovers: Int, text: String }
+    func waitUntilStill() async throws {
+        struct ClickListSnapshot: Equatable { let drag: DragSnapshot, evaluated: Int, told: [Int], hovers: Int, text: String }
         try await sleepUntil(
-            still: 5,
-            seen: { Now(drag: Seen(state), evaluated: clicked.evaluated, told: [clicked.rows, clicked.buttons, clicked.moves], hovers: clicked.hovers.count, text: clicked.text) },
+            stillTurns: 5,
+            snapshot: { ClickListSnapshot(drag: DragSnapshot(state), evaluated: clicked.rowEvaluationCount, told: [clicked.rows, clicked.buttons, clicked.moves], hovers: clicked.hovers.count, text: clicked.text) },
             turn: host.layoutSubtreeIfNeeded
         )
     }
@@ -159,9 +160,9 @@ private final class ClickList {
         host.layoutSubtreeIfNeeded()
     }
 
-    func wait(_ what: String, until isDone: () -> Bool) async throws {
+    func wait(_ what: String, until condition: () -> Bool) async throws {
         let end = ContinuousClock.now + .seconds(5)
-        while !isDone() {
+        while !condition() {
             guard ContinuousClock.now < end else { throw Late(what: what) }
             try await turn()
         }
@@ -170,15 +171,15 @@ private final class ClickList {
     struct Late: Error { let what: String }
 
     /// The rows stand in the window, and the library knows where.
-    func ready() async throws {
+    func waitUntilRowsAreReady() async throws {
         try await wait("the rows are there") {
-            clicked.evaluated >= 10 && (!canDrag || state.stage != nil && state.bounds != nil && state.links.count >= 10 && state.links.values.allSatisfy { $0.row != nil })
+            clicked.rowEvaluationCount >= 10 && (!usesLibrary || state.overlay != nil && state.containerBounds != nil && state.rowRecords.count >= 10 && state.rowRecords.values.allSatisfy { $0.row != nil })
         }
-        try await settle()
+        try await waitUntilStill()
     }
 
     /// Nothing of a drag is left.
-    var isFree: Bool { state.held == nil && state.line == nil && state.picture == nil && state.stage?.heldLayer == nil }
+    var isDragCleared: Bool { state.heldItemID == nil && state.line == nil && state.heldPicture == nil && state.overlay?.shownPictureLayer == nil }
 
     func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, clicks: Int = 1) throws -> NSEvent {
         let event = try #require(NSEvent.mouseEvent(
@@ -221,8 +222,8 @@ private final class ClickList {
     /// - Parameter held: the item that is expected to be held then. `nil`: none.
     func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, held: Int? = nil) async throws {
         try send(type, x, y)
-        if let held { try await wait("Item \(held) is held at \(y)") { state.held == held } } else { try await settle() }
-        #expect(state.held == held, "at \(y)")
+        if let held { try await wait("Item \(held) is held at \(y)") { state.heldItemID == held } } else { try await waitUntilStill() }
+        #expect(state.heldItemID == held, "at \(y)")
     }
 
     /// A press in Item 2 that is let go `distance` further down.
@@ -233,7 +234,7 @@ private final class ClickList {
     }
 
     /// From Item 2 to the lower half of Item 6.
-    func drag(_ x: CGFloat, held: Int? = nil) async throws {
+    func dragAndDrop(_ x: CGFloat, held: Int? = nil) async throws {
         try await mouse(.leftMouseDown, x, 90)
         for y in [100, 140, 200, 270] as [CGFloat] { try await mouse(.leftMouseDragged, x, y, held: held) }
         try await mouse(.leftMouseUp, x, 270)
@@ -241,14 +242,14 @@ private final class ClickList {
 }
 
 // One after the other with the other lists: two windows with a pressed button at the same time disturb each other.
-extension ShownListTests {
+extension HiddenWindowListTests {
     @Suite(.serialized) struct ClickTests {
         private nonisolated static let onRow: CGFloat = 60, onField: CGFloat = 200, onButton: CGFloat = 270
 
         @Test func aShakyClickIsAClick() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             for (number, distance) in [0, 3, 3.9].enumerated() {
                 try await list.click(Self.onRow, distance: distance)
                 try await list.wait("the row counts a click of \(distance) points") { list.clicked.rows == number + 1 }
@@ -262,9 +263,9 @@ extension ShownListTests {
 
         /// Nothing in the row takes the press, so only the library says what is shaky.
         @Test func aRowThatTakesNoClickIsHeldFromFourPointsOn() async throws {
-            let list = ClickList(clicks: 0)
+            let list = MouseDrivenClickList(requiredClickCount: 0)
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             for distance in [0, 3, 3.9] as [CGFloat] { try await list.click(Self.onRow, distance: distance) }
             try await list.click(Self.onRow, distance: 5, held: 2)
             #expect(list.clicked.moves == 0)
@@ -274,19 +275,19 @@ extension ShownListTests {
         @Test func everyClickIsWhatItIsWithoutTheLibrary() async throws {
             let distances: [CGFloat] = [0, 3, 3.9, 4.5, 5, 6, 10]
             var without: [[Int]] = []
-            for canDrag in [false, true] {
-                let list = ClickList(canDrag: canDrag)
+            for usesLibrary in [false, true] {
+                let list = MouseDrivenClickList(usesLibrary: usesLibrary)
                 defer { list.close() }
-                try await list.ready()
+                try await list.waitUntilRowsAreReady()
                 for (number, distance) in distances.enumerated() {
                     for x in [Self.onRow, Self.onButton] {
                         for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] where type != .leftMouseDragged || distance > 0 {
                             try list.send(type, x, type == .leftMouseDown ? 90 : 90 + distance)
-                            try await list.settle()
+                            try await list.waitUntilStill()
                         }
                     }
                     var counts: [Int] { [list.clicked.rows, list.clicked.buttons] }
-                    if canDrag { try await list.wait("\(without[number]) clicks at \(distance) points") { counts == without[number] } } else { without.append(counts) }
+                    if usesLibrary { try await list.wait("\(without[number]) clicks at \(distance) points") { counts == without[number] } } else { without.append(counts) }
                 }
             }
             #expect(without.last?.last == distances.count, "\(without)")
@@ -295,29 +296,29 @@ extension ShownListTests {
         /// SwiftUI tells the list of a press on a button only at the release: the item would jump away with nothing seen
         /// before. A field keeps the whole press, so it says nothing of the library's own check.
         @Test(arguments: [onButton, onField]) func aDragThatStartsOnAControlMovesNothing(x: CGFloat) async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             // Twice: the second drag starts from what the first one left behind, which must be nothing.
             for _ in 0..<2 {
-                try await list.drag(x)
-                #expect(list.isFree && list.clicked.moves == 0 && list.clicked.buttons == 0)
+                try await list.dragAndDrop(x)
+                #expect(list.isDragCleared && list.clicked.moves == 0 && list.clicked.buttons == 0)
             }
             // The same way beside it does drag, and evaluates no row.
-            let evaluated = list.clicked.evaluated
-            try await list.drag(Self.onRow, held: 2)
+            let evaluated = list.clicked.rowEvaluationCount
+            try await list.dragAndDrop(Self.onRow, held: 2)
             try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
-            #expect(list.clicked.evaluated == evaluated)
+            #expect(list.clicked.rowEvaluationCount == evaluated)
             // The button is as good as before.
             try await list.click(Self.onButton, distance: 0)
             try await list.wait("the button counts") { list.clicked.buttons == 1 }
         }
 
         /// With no turn of the main thread between the events: a quick hand, or an app that was busy.
-        @Test(arguments: [[270], [96, 270], [100, 140, 200, 270]] as [[CGFloat]], [0, 1, 2]) func eventsWithNoWaitBetweenThemAreADrag(ys: [CGFloat], clicks: Int) async throws {
-            let list = ClickList(clicks: clicks)
+        @Test(arguments: [[270], [96, 270], [100, 140, 200, 270]] as [[CGFloat]], [0, 1, 2]) func eventsWithNoWaitBetweenThemAreADrag(ys: [CGFloat], requiredClickCount: Int) async throws {
+            let list = MouseDrivenClickList(requiredClickCount: requiredClickCount)
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             func quick(_ x: CGFloat) throws {
                 try list.send(.leftMouseDown, x, 90)
                 for y in ys { try list.send(.leftMouseDragged, x, y) }
@@ -325,21 +326,21 @@ extension ShownListTests {
             }
             // From the button to Item 6.
             try quick(Self.onButton)
-            try await list.settle()
-            #expect(list.clicked.moves == 0 && list.clicked.buttons == 0 && list.isFree)
+            try await list.waitUntilStill()
+            #expect(list.clicked.moves == 0 && list.clicked.buttons == 0 && list.isDragCleared)
             try quick(Self.onRow)
             try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
-            try await list.settle()
-            #expect(list.clicked.moves == 1 && list.clicked.rows == 0 && list.isFree)
+            try await list.waitUntilStill()
+            #expect(list.clicked.moves == 1 && list.clicked.rows == 0 && list.isDragCleared)
         }
 
         /// A tap and a long press give the press to the list only a few points out, in points of the window also when
         /// the list is scaled. A slow hand can still drag.
         @Test(arguments: [(1, nil, 1), (2, nil, 1), (0, 10, 1), (2, nil, 2), (0, 10, 2)] as [(Int, CGFloat?, CGFloat)])
-        func aSlowDragOnARowThatTakesThePressIsADrag(clicks: Int, hold: CGFloat?, scale: CGFloat) async throws {
-            let list = ClickList(clicks: clicks, hold: hold, scale: scale)
+        func aSlowDragOnARowThatTakesThePressIsADrag(requiredClickCount: Int, longPressMaximumDistance: CGFloat?, scale: CGFloat) async throws {
+            let list = MouseDrivenClickList(requiredClickCount: requiredClickCount, longPressMaximumDistance: longPressMaximumDistance, scale: scale)
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             // In Item 2, and further down in the window.
             let (press, far): (CGFloat, CGFloat) = scale == 1 ? (90, 270) : (180, 390)
             try list.send(.leftMouseDown, Self.onRow, press)
@@ -348,7 +349,7 @@ extension ShownListTests {
                 try list.send(.leftMouseDragged, Self.onRow, y)
                 try await list.turn()
             }
-            try await list.wait("Item 2 is held") { list.state.held == 2 }
+            try await list.wait("Item 2 is held") { list.state.heldItemID == 2 }
             try await list.mouse(.leftMouseDragged, Self.onRow, far, held: 2)
             try await list.mouse(.leftMouseUp, Self.onRow, far)
             try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
@@ -356,22 +357,22 @@ extension ShownListTests {
 
         /// A long press that lets the pointer move further than the watch does keeps a slow hand: README says it.
         @Test func aLongPressThatReachesFurtherKeepsASlowDrag() async throws {
-            let list = ClickList(clicks: 0, hold: 30)
+            let list = MouseDrivenClickList(requiredClickCount: 0, longPressMaximumDistance: 30)
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             try list.send(.leftMouseDown, Self.onRow, 90)
             for y in stride(from: 92, through: 150, by: 2) as StrideThrough<CGFloat> {
                 try list.send(.leftMouseDragged, Self.onRow, y)
                 try await list.turn()
             }
-            try await list.settle()
-            #expect(list.isFree)
+            try await list.waitUntilStill()
+            #expect(list.isDragCleared)
             try await list.mouse(.leftMouseUp, Self.onRow, 150)
             #expect(list.clicked.moves == 0)
             // One movement past its reach is a drag all the same.
             for (type, y) in [(.leftMouseDown, 90), (.leftMouseDragged, 270), (.leftMouseDragged, 270), (.leftMouseUp, 270)] as [(NSEvent.EventType, CGFloat)] {
                 try list.send(type, Self.onRow, y)
-                try await list.settle()
+                try await list.waitUntilStill()
             }
             try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
         }
@@ -380,53 +381,53 @@ extension ShownListTests {
         /// Further than 12 points nothing is held. Nearer the item is held as in any drag.
         @Test(arguments: [Clicked.Control.disabled, .gone], [95, 110, 200] as [CGFloat])
         func aButtonThatEndsWhilePressedLeavesNothingBehind(button: Clicked.Control, y: CGFloat) async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             try await list.mouse(.leftMouseDown, Self.onButton, 90)
             // With no turn before the button ends: the event counts as over when the list is told, not sooner.
             try list.send(.leftMouseDragged, Self.onButton, y)
             list.clicked.button = button
-            try await list.settle()
-            var held: [Int?] = [list.state.held]
+            try await list.waitUntilStill()
+            var held: [Int?] = [list.state.heldItemID]
             for step in [1, 40, 70] as [CGFloat] {
                 try list.send(.leftMouseDragged, Self.onButton, y + step)
-                try await list.settle()
-                held.append(list.state.held)
+                try await list.waitUntilStill()
+                held.append(list.state.heldItemID)
             }
             let isNear = y == 95
             // Taken away it is told at once, so a near one is held with no movement. Disabled, with the next one.
             #expect(held == (isNear ? [button == .gone ? 2 : nil, 2, 2, 2] : [nil, nil, nil, nil]), "\(held)")
             try list.send(.leftMouseUp, Self.onButton, y + 70)
-            try await list.wait("nothing of the drag is left") { list.isFree && list.clicked.moves == (isNear ? 1 : 0) }
-            try await list.settle()
+            try await list.wait("nothing of the drag is left") { list.isDragCleared && list.clicked.moves == (isNear ? 1 : 0) }
+            try await list.waitUntilStill()
             #expect(list.clicked.moves == (isNear ? 1 : 0) && list.clicked.buttons == 0)
             // The next click and the next drag are as always.
             list.clicked.button = .on
-            try await list.settle()
+            try await list.waitUntilStill()
             let moves = list.clicked.moves
             try await list.click(Self.onButton, distance: 0)
             try await list.wait("the button counts") { list.clicked.buttons == 1 }
-            try await list.drag(Self.onRow, held: 2)
+            try await list.dragAndDrop(Self.onRow, held: 2)
             try await list.wait("the app is told of a move") { list.clicked.moves == moves + 1 }
         }
 
         /// The watch is there before anything is held, and goes with the window also when the app keeps the list.
         @Test func theButtonIsWatchedWhileTheListIsInAWindow() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
-            let watch = try #require(list.state.stage).pressWatch
+            try await list.waitUntilRowsAreReady()
+            let watch = try #require(list.state.overlay).pressWatch
             var stops = 0
-            watch.stopped = { stops += 1 }
+            watch.didStop = { stops += 1 }
             try list.send(.leftMouseDown, Self.onRow, 90)
-            #expect(watch.isOn && watch.path != nil && list.state.held == nil)
+            #expect(watch.isActive && watch.path != nil && list.state.heldItemID == nil)
             try list.send(.leftMouseUp, Self.onRow, 90)
             #expect(watch.path == nil)
             list.window.contentView = NSView()
-            #expect(!watch.isOn && stops == 1)
+            #expect(!watch.isActive && stops == 1)
             list.window.contentView = list.host
-            try await list.wait("the list is watched again") { watch.isOn }
+            try await list.wait("the list is watched again") { watch.isActive }
         }
 
         // MARK: The other buttons
@@ -436,7 +437,7 @@ extension ShownListTests {
 
         /// Sends events of the other buttons as they come out of the app's queue, at Item 6.
         /// - Returns: what the row there was told of them.
-        private func told(_ types: [NSEvent.EventType], in list: ClickList) throws -> [String] {
+        private func told(_ types: [NSEvent.EventType], in list: MouseDrivenClickList) throws -> [String] {
             let events = try types.map { try list.event($0, 170, 250) }
             let counter = try #require(list.host.superview?.hitTest(events[0].locationInWindow) as? OtherButtonsCounter.Counter)
             counter.told = []
@@ -444,15 +445,15 @@ extension ShownListTests {
             return counter.told
         }
 
-        private func hold(_ list: ClickList) async throws {
+        private func hold(_ list: MouseDrivenClickList) async throws {
             try await list.mouse(.leftMouseDown, Self.onRow, 90)
             for y in [100, 140, 200] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y, held: 2) }
         }
 
         /// Still held after it, follows the pointer and lands.
-        private func goOnAndLand(_ list: ClickList) async throws {
-            try await list.settle()
-            #expect(list.state.held == 2 && list.state.line != nil && list.clicked.moves == 0)
+        private func goOnAndLand(_ list: MouseDrivenClickList) async throws {
+            try await list.waitUntilStill()
+            #expect(list.state.heldItemID == 2 && list.state.line != nil && list.clicked.moves == 0)
             let before = list.state.line
             try await list.mouse(.leftMouseDragged, Self.onRow, 270, held: 2)
             #expect(list.state.line != before)
@@ -462,16 +463,16 @@ extension ShownListTests {
 
         /// SwiftUI ends the drag for a press and for a release, and a menu would keep the release from the list.
         @Test func aClickOfAnotherButtonWhileAnItemIsHeldIsNotTold() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             #expect(try told(Self.rightClick, in: list) == ["right down", "right dragged", "right up"])
             #expect(try told(Self.otherClick, in: list) == ["other down", "other dragged", "other up"])
             try await hold(list)
             for click in [Self.rightClick, Self.otherClick] {
                 #expect(try told(click, in: list) == [])
-                try await list.settle()
-                #expect(list.state.held == 2 && list.clicked.moves == 0)
+                try await list.waitUntilStill()
+                #expect(list.state.heldItemID == 2 && list.clicked.moves == 0)
             }
             try await goOnAndLand(list)
             #expect(try told(Self.rightClick, in: list).count == 3 && told(Self.otherClick, in: list).count == 3)
@@ -479,9 +480,9 @@ extension ShownListTests {
 
         /// The app gets both ends of a click or none, also when the item was let go of in between.
         @Test(arguments: [true, false]) func aButtonThatIsLetGoAfterTheDropIsNotTold(comesUp: Bool) async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             // A window gives a release only to a view that had a press before.
             #expect(try told(Self.rightClick, in: list).count == 3)
             try await hold(list)
@@ -498,13 +499,13 @@ extension ShownListTests {
         /// the item. So no drag starts while the button is down, also when it is pressed between the press and the first
         /// movement.
         @Test(arguments: [true, false], [false, true]) func noDragStartsWhileAnotherButtonIsDown(isRight: Bool, isAfterThePress: Bool) async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             let click = isRight ? Self.rightClick : Self.otherClick, name = isRight ? "right" : "other"
             // Events that are made do not change what the system says of the buttons, so it is said here.
             var down = 0, asked = 0
-            try #require(list.state.stage).otherButtons.pressedButtons = { asked += 1; return down }
+            try #require(list.state.overlay).otherButtonFilter.pressedButtons = { asked += 1; return down }
             func pressTheOther() throws {
                 down |= isRight ? 2 : 4
                 #expect(try told([click[0]], in: list) == ["\(name) down"])
@@ -515,22 +516,22 @@ extension ShownListTests {
             if isAfterThePress { try pressTheOther() }
             try await list.mouse(.leftMouseDragged, Self.onRow, 100)
             // For a button that is pressed after the press, SwiftUI itself may give the list no drag.
-            #expect(list.isFree && (isAfterThePress ? asked <= 1 : asked == 1), "asked \(asked)")
+            #expect(list.isDragCleared && (isAfterThePress ? asked <= 1 : asked == 1), "asked \(asked)")
             for y in [140, 200] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y) }
-            #expect(list.isFree && asked <= 1, "also further on, asked \(asked)")
+            #expect(list.isDragCleared && asked <= 1, "also further on, asked \(asked)")
             // It comes up while the left one is still down: nothing is held for the rest of this press.
             down = 1
             #expect(try told([click[2]], in: list) == ["\(name) up"])
-            try await list.settle()
+            try await list.waitUntilStill()
             for y in [101, 140, 200, 270] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y) }
-            #expect(list.isFree)
+            #expect(list.isDragCleared)
             down = 0
             try await list.mouse(.leftMouseUp, Self.onRow, 270)
-            #expect(list.isFree && list.clicked.moves == 0)
+            #expect(list.isDragCleared && list.clicked.moves == 0)
             // A new press drags, and only its start asks again.
             asked = 0
             down = 1
-            try await list.drag(Self.onRow, held: 2)
+            try await list.dragAndDrop(Self.onRow, held: 2)
             try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
             #expect(asked == 1)
         }
@@ -538,47 +539,47 @@ extension ShownListTests {
         /// SwiftUI ends a drag for that release also before it has told the list of it, on a row with a tap from 4 to 5.25
         /// points of the press. It tells the list afterwards, when no other button is down any more.
         @Test(arguments: [true, false]) func aButtonThatComesUpBeforeTheListIsToldOfTheDragMovesNothing(isRight: Bool) async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             let click = isRight ? Self.rightClick : Self.otherClick, name = isRight ? "right" : "other"
             var down = isRight ? 2 : 4
-            try #require(list.state.stage).otherButtons.pressedButtons = { down }
+            try #require(list.state.overlay).otherButtonFilter.pressedButtons = { down }
             #expect(try told([click[0]], in: list) == ["\(name) down"])
             down |= 1
             try await list.mouse(.leftMouseDown, Self.onRow, 90)
             try await list.mouse(.leftMouseDragged, Self.onRow, 95)
             down = 1
             #expect(try told([click[2]], in: list) == ["\(name) up"])
-            try await list.settle()
+            try await list.waitUntilStill()
             for y in [96, 101, 140, 270] as [CGFloat] { try await list.mouse(.leftMouseDragged, Self.onRow, y) }
             try await list.mouse(.leftMouseUp, Self.onRow, 270)
-            #expect(list.isFree && list.clicked.moves == 0)
-            try await list.drag(Self.onRow, held: 2)
+            #expect(list.isDragCleared && list.clicked.moves == 0)
+            try await list.dragAndDrop(Self.onRow, held: 2)
             try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
         }
 
         /// Asked of the watch alone: in a list the release would end the drag, and the watch with it.
         @Test func onlyAButtonThatWasKeptBackIsKeptBackToTheEnd() async throws {
-            let list = ClickList(), buttons = OtherButtons()
+            let list = MouseDrivenClickList(), buttons = OtherMouseButtonFilter()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             #expect(try told([.rightMouseDown], in: list) == ["right down"])
-            buttons.keep(true, in: list.window)
+            buttons.setActive(true, in: list.window)
             #expect(try told(Self.otherClick, in: list) == [])
             #expect(try told([.rightMouseDragged, .rightMouseUp], in: list) == ["right dragged", "right up"])
             #expect(try told(Self.rightClick, in: list) == [])
-            buttons.keep(false)
+            buttons.setActive(false)
             #expect(try told(Self.rightClick, in: list).count == 3)
         }
 
         /// The pointer is the same in every window, and a menu keeps the release from the list wherever it opens.
         @Test func otherWindowsAreNotToldEither() async throws {
-            let list = ClickList(), other = EventWindow(contentRect: CGRect(x: -21_000, y: -20_000, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+            let list = MouseDrivenClickList(), other = EventWindow(contentRect: CGRect(x: -21_000, y: -20_000, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
             other.isReleasedWhenClosed = false
             other.orderFrontRegardless()
             defer { list.close(); other.orderOut(nil) }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             func isTold() throws -> Bool {
                 let events = try [NSEvent.EventType.rightMouseDown, .rightMouseUp].map { type in
                     try #require(NSEvent.mouseEvent(
@@ -597,12 +598,12 @@ extension ShownListTests {
 
         /// The app keeps the list, so nothing of it ends by itself.
         @Test func aListThatLeavesItsWindowWhileAnItemIsHeldKeepsNothingBack() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             try await hold(list)
             #expect(try told([.rightMouseDown], in: list) == [])
-            #expect(list.state.held == 2)
+            #expect(list.state.heldItemID == 2)
             list.window.contentView = NSView()
             for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
                 let event = try list.event(type, 170, 250)
@@ -613,9 +614,9 @@ extension ShownListTests {
 
         /// A window that hides by itself, such as a panel, tells nobody that the drag is over.
         @Test func aListWhoseWindowIsHiddenWhileAnItemIsHeldKeepsNothingBack() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             try await hold(list)
             #expect(try told([.rightMouseDown], in: list) == [])
             list.window.orderOut(nil)
@@ -628,24 +629,24 @@ extension ShownListTests {
 
         /// The app puts the list elsewhere in the same window, and the drag goes on.
         @Test func aListThatStaysInItsWindowStillKeepsTheButtonsBack() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             try await hold(list)
-            let stage = try #require(list.state.stage), window = try #require(stage.window)
+            let stage = try #require(list.state.overlay), window = try #require(stage.window)
             stage.viewWillMove(toWindow: window)
-            #expect(list.state.held == 2)
+            #expect(list.state.heldItemID == 2)
             #expect(try told([.rightMouseDown, .rightMouseUp], in: list) == [])
         }
 
         /// AppKit tells of no hover while a button is down, unless a tracking area asks for it. The dragged events come to the view all the same.
         @Test func noOtherRowIsHoveredWhileAnItemIsHeld() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             do {
                 try await list.hover(90, until: 2, isFirst: true)
-            } catch let late as ClickList.Late where isPointerHidden() {
+            } catch let late as MouseDrivenClickList.Late where isPointerHidden() {
                 withKnownIssue("The test could not begin: the pointer is hidden, and SwiftUI tells no hover then") { throw late }
                 return
             }
@@ -661,11 +662,11 @@ extension ShownListTests {
         }
 
         @Test func aFieldTakesTheClickAndTheText() async throws {
-            let turn = try await FocusTurn.take()
-            defer { turn.done() }
-            let list = ClickList()
+            let focusLock = try await KeyboardFocusLock.acquire()
+            defer { focusLock.release() }
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             var editor: NSTextView? { list.window.firstResponder as? NSTextView }
             #expect(editor == nil)
             try await list.click(Self.onField, distance: 3)
@@ -677,28 +678,28 @@ extension ShownListTests {
             try await list.wait("the text is told") { list.clicked.text == "new" }
             // The field still has the keyboard after a drag.
             let field = first.delegate as? NSView
-            try await list.drag(Self.onRow, held: 2)
+            try await list.dragAndDrop(Self.onRow, held: 2)
             try await list.wait("the app is told of a move") { list.clicked.moves == 1 }
             #expect(field != nil && editor?.delegate as? NSView === field)
         }
 
-        @Test(arguments: [1, 2]) func aDoubleClickReachesTheRow(clicks: Int) async throws {
-            let list = ClickList(clicks: clicks)
+        @Test(arguments: [1, 2]) func aDoubleClickReachesTheRow(requiredClickCount: Int) async throws {
+            let list = MouseDrivenClickList(requiredClickCount: requiredClickCount)
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             for number in [1, 2] {
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { list.window.sendEvent(try list.event(type, Self.onRow, 90, clicks: number)) }
             }
-            try await list.wait("the row counts") { list.clicked.rows == 2 / clicks }
-            try await list.settle()
-            #expect(list.clicked.rows == 2 / clicks && list.isFree && list.clicked.moves == 0)
+            try await list.wait("the row counts") { list.clicked.rows == 2 / requiredClickCount }
+            try await list.waitUntilStill()
+            #expect(list.clicked.rows == 2 / requiredClickCount && list.isDragCleared && list.clicked.moves == 0)
         }
 
         /// The menu AppKit would open. To open it here would wait for a click.
         @Test func aRightClickFindsTheMenuOfTheRow() async throws {
-            let list = ClickList()
+            let list = MouseDrivenClickList()
             defer { list.close() }
-            try await list.ready()
+            try await list.waitUntilRowsAreReady()
             func menu(_ y: CGFloat) throws -> [String]? {
                 let event = try list.event(.rightMouseDown, Self.onRow, y)
                 var view = list.host.superview?.hitTest(event.locationInWindow)
@@ -710,8 +711,8 @@ extension ShownListTests {
             }
             #expect(try menu(90) == ["Menu of 2"] && menu(210) == ["Menu of 5"])
             // After a drag too, with the pulse still there.
-            try await list.drag(Self.onRow, held: 2)
-            list.state.stage?.pulse(around: CGRect(x: 0, y: 70, width: 300, height: 40), in: nil)
+            try await list.dragAndDrop(Self.onRow, held: 2)
+            list.state.overlay?.startPulse(around: CGRect(x: 0, y: 70, width: 300, height: 40), in: nil)
             #expect(try menu(90) == ["Menu of 2"])
         }
     }

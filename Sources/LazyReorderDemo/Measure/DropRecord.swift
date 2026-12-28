@@ -1,14 +1,14 @@
-/// The numbers of one drop, and two that only a whole run has: `plainWork` and `libraryWork`.
+/// The numbers of one drop, and two that only a whole run has: `workWithoutLibrary` and `libraryWork`.
 /// Those with a limit are lines of STANDARDS.md.
 nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, Sendable {
-    case heldWork, dropWork, plainWork, libraryWork, lateFrames, longestStop, allStill, pulseOver, itemStill, heldFrames, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames
+    case heldWork, dropWork, workWithoutLibrary = "plainWork", libraryWork, lateFrames, longestStop, allStill, pulseOver, itemStill, heldFrames, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames
     case moveAt, moveWork, evaluatedRows, builtRows, keptRows
 
     var title: String {
         switch self {
         case .heldWork: "Most work in one turn, held (ms)"
         case .dropWork: "Most work in one turn, 0.5 s after (ms)"
-        case .plainWork: "SwiftUI's own part, the same moves without the library (ms)"
+        case .workWithoutLibrary: "SwiftUI's own part, the same moves without the library (ms)"
         case .libraryWork: "The library's part, the rest of it (ms)"
         case .lateFrames: "Late frames, 0.5 s after"
         case .longestStop: "Longest stop of the main thread, 0.5 s after (ms)"
@@ -38,7 +38,7 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
         case .allStill: (120, 120)
         case .pulseOver: (700, 700)
         case .oldPlaceFrames, .missingFrames, .twiceFrames: (0, 0)
-        case .dropWork, .plainWork, .longestStop, .itemStill, .heldFrames, .unseenFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
+        case .dropWork, .workWithoutLibrary, .longestStop, .itemStill, .heldFrames, .unseenFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
         }
     }
 
@@ -47,7 +47,7 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
     /// A pulse changes the picture for longer than the rest may, so with it nobody sees whether the rest stands still:
     /// only a drop with the pulse turned off tells that. A frame with the item in a wrong place counts in every
     /// drop. All else comes from the drops with the pulse, as people have them, if the run has any.
-    func isTold(byDropWithPulse hasPulse: Bool, inRunWithPulse isPulsing: Bool) -> Bool {
+    func isCounted(byDropWithPulse hasPulse: Bool, inRunWithPulse isPulsing: Bool) -> Bool {
         needsEveryFrame || isProven(byDropWithPulse: hasPulse, inRunWithPulse: isPulsing)
     }
 
@@ -86,12 +86,12 @@ nonisolated enum DropOutcome: Codable, Equatable, Sendable {
     case notShown
 
     /// - Parameters:
-    ///   - wanted: the place in the group the drag aimed at. None for a drag by hand.
+    ///   - wantedIndex: the place in the group the drag aimed at. None for a drag by hand.
     ///   - isShown: whether the last picture shows the item in its place. None: not known.
-    init(calls: Int, wanted: Int?, landed: Int, isOrderRight: Bool = true, isShown: Bool? = nil) {
-        if calls == 0 { self = .noMove }
-        else if calls > 1 { self = .movedTimes(calls) }
-        else if let wanted, wanted != landed { self = .wrongGap(landed: landed) }
+    init(moveCount: Int, wantedIndex: Int?, landedIndex: Int, isOrderRight: Bool = true, isShown: Bool? = nil) {
+        if moveCount == 0 { self = .noMove }
+        else if moveCount > 1 { self = .movedTimes(moveCount) }
+        else if let wantedIndex, wantedIndex != landedIndex { self = .wrongGap(landed: landedIndex) }
         else if !isOrderRight { self = .wrongOrder }
         else if isShown == false { self = .notShown }
         else { self = .landed }
@@ -119,16 +119,16 @@ nonisolated struct DropRecord: Codable, Sendable {
         var framePeriod: Double
         var frames: [ScreenFrame]
         /// Every time the screen was looked at.
-        var looks: [Double]
+        var captureTimes: [Double]
         /// When the recording ended.
-        var until: Double
+        var recordingEnd: Double
         /// Where the marked item was before it was pressed. Empty when another item is dragged.
-        var old: [PixelRange]
+        var rangesBeforePress: [PixelRange]
         /// Where the item belongs now, if known.
         var place: PixelRange?
         var turns: [Turn]
         var ticks: [Tick]
-        var calls: [MoveCall]
+        var moves: [MoveCall]
         var builtRows: Int
         var keptRows: Int
         /// When a row was evaluated.
@@ -146,71 +146,88 @@ nonisolated struct DropRecord: Codable, Sendable {
 
     struct TurnNote: Codable, Equatable, Sendable {
         /// Milliseconds from the release to the start of the turn. Below zero: before it.
-        let ms: Double
-        let length: Double
-        let work: Double
+        let startMs: Double
+        let lengthMs: Double
+        let workMs: Double
+
+        /// The keys of the file a run writes stay as they are, whatever the names here.
+        private enum CodingKeys: String, CodingKey {
+            case startMs = "ms"
+            case lengthMs = "length"
+            case workMs = "work"
+        }
     }
 
     let number: Int
     let hasPulse: Bool
     let isCancel: Bool
-    let wanted: Int?
-    let landed: Int
+    let wantedIndex: Int?
+    let landedIndex: Int
     let outcome: DropOutcome
     /// Why this drop is left out of the summary. None: it counts. With `noPulse` it can break a limit, but prove none.
     let flaw: String?
     /// The first items of the group after the drop.
     let order: [Int]
-    let calls: [MoveCall]
+    let moves: [MoveCall]
     let frames: [FrameNote]
     let turns: [TurnNote]
     /// Milliseconds from the release to each tick of the display.
     let ticks: [Double]
     /// Milliseconds from the release to each time the screen was looked at.
-    let looks: [Double]
+    let captureTimes: [Double]
     /// The stretches in which the main thread was late for a frame.
-    let stops: [TurnNote]
+    let stalls: [TurnNote]
     let values: [Metric: Double]
 
+    /// The keys of the file a run writes stay as they are, whatever the names here.
+    private enum CodingKeys: String, CodingKey {
+        case number, hasPulse, isCancel, outcome, flaw, order, frames, turns, ticks, values
+        case wantedIndex = "wanted"
+        case landedIndex = "landed"
+        case moves = "calls"
+        case captureTimes = "looks"
+        case stalls = "stops"
+    }
+
     /// - Parameters:
-    ///   - wanted: the place in the group the drag aimed at.
-    ///   - landed: the place in the group the item has after the drop.
-    init(number: Int, wanted: Int?, landed: Int, raw: Raw) {
-        let release = raw.release, end = raw.release + DropFrames.window
-        let shown = DropFrames(frames: raw.frames, release: release, old: raw.old, place: raw.place)
-        let late = MainThreadStops.find(turns: raw.turns, ticks: raw.ticks, from: release, to: end, until: raw.until, period: raw.framePeriod)
+    ///   - wantedIndex: the place in the group the drag aimed at.
+    ///   - landedIndex: the place in the group the item has after the drop.
+    init(number: Int, wantedIndex: Int?, landedIndex: Int, raw: Raw) {
+        let release = raw.release, end = raw.release + DropFrames.observedSeconds
+        let shown = DropFrames(frames: raw.frames, release: release, rangesBeforePress: raw.rangesBeforePress, place: raw.place)
+        let late = MainThreadStalls.find(turns: raw.turns, ticks: raw.ticks, from: release, to: end, until: raw.recordingEnd, period: raw.framePeriod)
         self.number = number
         hasPulse = raw.hasPulse
         isCancel = raw.isCancel
-        self.wanted = wanted
-        self.landed = landed
-        outcome = raw.isCancel && !raw.calls.isEmpty ? .movedTimes(raw.calls.count) : DropOutcome(
-            calls: raw.isCancel ? 1 : raw.calls.count, wanted: wanted, landed: landed,
-            isOrderRight: raw.expectedOrder.map { $0 == raw.order } ?? true, isShown: raw.old.isEmpty ? nil : shown.isInPlace
+        self.wantedIndex = wantedIndex
+        self.landedIndex = landedIndex
+        outcome = raw.isCancel && !raw.moves.isEmpty ? .movedTimes(raw.moves.count) : DropOutcome(
+            moveCount: raw.isCancel ? 1 : raw.moves.count, wantedIndex: wantedIndex, landedIndex: landedIndex,
+            isOrderRight: raw.expectedOrder.map { $0 == raw.order } ?? true, isShown: raw.rangesBeforePress.isEmpty ? nil : shown.isInPlace
         )
         // Something changed long after the item stood still, and later than anything but a pulse may.
         let isPulseSeen = raw.hasPulse && shown.allStill > shown.itemStill + (Metric.allStill.limit?.worst ?? 0)
         flaw = raw.flaw ?? (
-            raw.ticks.isEmpty ? "the display never called" : raw.looks.isEmpty ? "the screen was never seen"
+            raw.ticks.isEmpty ? "the display never called" : raw.captureTimes.isEmpty ? "the screen was never seen"
                 // Without a move there is none to see.
-                : raw.hasPulse && !isPulseSeen && !raw.calls.isEmpty ? Self.noPulse : nil
+                : raw.hasPulse && !isPulseSeen && !raw.moves.isEmpty ? Self.noPulse : nil
         )
         order = raw.order
-        calls = raw.calls
+        moves = raw.moves
         frames = shown.notes
         turns = raw.turns.filter { $0.end > raw.pressed && $0.start < end }.map {
-            TurnNote(ms: ($0.start - release) * 1000, length: ($0.end - $0.start) * 1000, work: $0.work * 1000)
+            TurnNote(startMs: ($0.start - release) * 1000, lengthMs: ($0.end - $0.start) * 1000, workMs: $0.workSeconds * 1000)
         }
-        ticks = raw.ticks.map(\.frame).filter { $0 >= release && $0 <= end }.map { ($0 - release) * 1000 }
-        looks = raw.looks.filter { $0 >= release - 0.1 && $0 <= end }.map { ($0 - release) * 1000 }
-        stops = late.map { TurnNote(ms: ($0.lowerBound - release) * 1000, length: ($0.upperBound - $0.lowerBound) * 1000, work: Turn.mostWork(in: raw.turns, from: $0.lowerBound, to: $0.upperBound) * 1000) }
+        ticks = raw.ticks.map(\.frameStart).filter { $0 >= release && $0 <= end }.map { ($0 - release) * 1000 }
+        captureTimes = raw.captureTimes.filter { $0 >= release - 0.1 && $0 <= end }.map { ($0 - release) * 1000 }
+        stalls = late.map { TurnNote(startMs: ($0.lowerBound - release) * 1000, lengthMs: ($0.upperBound - $0.lowerBound) * 1000, workMs: Turn.mostWorkSeconds(in: raw.turns, from: $0.lowerBound, to: $0.upperBound) * 1000) }
 
         var values: [Metric: Double] = [
-            .heldWork: Turn.mostWork(in: raw.turns, from: raw.pressed, to: release) * 1000,
-            .dropWork: Turn.mostWork(in: raw.turns, from: release, to: end) * 1000,
+            .heldWork: Turn.mostWorkSeconds(in: raw.turns, from: raw.pressed, to: release) * 1000,
+            .dropWork: Turn.mostWorkSeconds(in: raw.turns, from: release, to: end) * 1000,
             .lateFrames: Double(late.count),
             .longestStop: (late.map { $0.upperBound - $0.lowerBound }.max() ?? 0) * 1000,
-            .unseenFrames: Double(DropFrames.unseen(looks: raw.looks, from: release, to: end, period: raw.framePeriod)),
+            .unseenFrames: Double(DropFrames.unseen(captureTimes: raw.captureTimes, from: release, to: end, period: raw.framePeriod)),
             .evaluatedRows: Double(raw.evaluations.count { $0 >= release }),
             .builtRows: Double(raw.builtRows),
             .keptRows: Double(raw.keptRows),
@@ -222,7 +239,7 @@ nonisolated struct DropRecord: Codable, Sendable {
             // Whatever still changes after the pulse's limit breaks it.
             values[.pulseOver] = shown.allStill
         }
-        if !raw.old.isEmpty {
+        if !raw.rangesBeforePress.isEmpty {
             values[.itemStill] = shown.itemStill
             values[.heldFrames] = Double(shown.count(.held))
             values[.oldPlaceFrames] = Double(shown.count(.old))
@@ -231,11 +248,11 @@ nonisolated struct DropRecord: Codable, Sendable {
         }
         // It never got there: the time is at least as long as it was waited for, not none.
         if outcome == .notShown {
-            for metric in [Metric.allStill, .itemStill] { values[metric] = values[metric].map { max($0, (raw.until - release) * 1000) } }
+            for metric in [Metric.allStill, .itemStill] { values[metric] = values[metric].map { max($0, (raw.recordingEnd - release) * 1000) } }
         }
-        if let call = raw.calls.first {
-            values[.moveAt] = (call.at - release) * 1000
-            values[.moveWork] = raw.calls.reduce(0) { $0 + $1.work } * 1000
+        if let call = raw.moves.first {
+            values[.moveAt] = (call.time - release) * 1000
+            values[.moveWork] = raw.moves.reduce(0) { $0 + $1.workSeconds } * 1000
         }
         self.values = values
     }
@@ -251,13 +268,13 @@ nonisolated struct DropRecord: Codable, Sendable {
 
     /// One line for one drop.
     var line: String {
-        let moves = calls.map { call in "\(call.item) before \(call.before.map(String.init) ?? "the end") of group \(call.group)\(call.changed ? "" : ", nothing changed")" }
+        let moveTexts = moves.map { call in "\(call.item) before \(call.before.map(String.init) ?? "the end") of group \(call.group)\(call.didChangeOrder ? "" : ", nothing changed")" }
         let numbers = [Metric.itemStill, .allStill, .pulseOver, .dropWork, .heldWork, .lateFrames].compactMap { metric in
             values[metric].map { "\(metric.rawValue) \(Self.short($0))" }
         }
-        let aim = wanted.map { " to \($0)" } ?? ""
+        let aim = wantedIndex.map { " to \($0)" } ?? ""
         let left = flaw.map { " | \($0 == Self.noPulse ? "proves nothing" : "left out"): \($0)" } ?? ""
-        return "\(isCancel ? "cancel" : "drop") \(number)\(aim): \(outcome.text) | move: \(moves.isEmpty ? "none" : moves.joined(separator: "; ")) | \(numbers.joined(separator: ", "))\(left)"
+        return "\(isCancel ? "cancel" : "drop") \(number)\(aim): \(outcome.text) | move: \(moveTexts.isEmpty ? "none" : moveTexts.joined(separator: "; ")) | \(numbers.joined(separator: ", "))\(left)"
     }
 
     static func short(_ value: Double) -> String {
@@ -268,17 +285,17 @@ nonisolated struct DropRecord: Codable, Sendable {
 
 /// What a run was made with. STANDARDS.md asks for a release build, 120 frames a second and 20 drops.
 nonisolated struct RunConditions: Codable, Equatable, Sendable {
-    var way: String
+    var provider: String
     var items: Int
     var heights: String
     /// How the mouse was moved.
     var mouse: String
-    var isRelease: Bool
+    var isReleaseBuild: Bool
     var framesPerSecond: Int
     /// Whether Reduce Motion is on: then the library shows no pulse.
     var isMotionReduced = false
-    /// Whether a strip that changes at every frame kept the display at its full rate, see `Beat`.
-    var hasBeat = false
+    /// Whether a strip that changes at every frame kept the display at its full rate, see `FrameRateStrip`.
+    var hasFrameRateStrip = false
     /// Whether a second recorder looked at the whole screen meanwhile, see `LateChanges`.
     var hasWholeScreen = false
 
@@ -296,14 +313,22 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     /// Why the limits can't be judged with it.
     var problems: [String] {
         (mouse == Self.byHand ? ["drags by hand"] : [])
-            + (isRelease ? [] : ["a debug build"])
+            + (isReleaseBuild ? [] : ["a debug build"])
             + (framesPerSecond == 120 ? [] : ["a display of \(framesPerSecond) frames a second, not 120"])
             + (items >= 10_000 ? [] : ["fewer than 10,000 items"])
             + (isMotionReduced ? ["Reduce Motion is on"] : [])
     }
 
     var text: String {
-        "\(way), \(items) items, heights \(heights), mouse \(mouse), \(isRelease ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasBeat ? ", kept there by a strip at the edge" : "")\(hasWholeScreen ? ", the whole screen recorded too" : "")"
+        "\(provider), \(items) items, heights \(heights), mouse \(mouse), \(isReleaseBuild ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasFrameRateStrip ? ", kept there by a strip at the edge" : "")\(hasWholeScreen ? ", the whole screen recorded too" : "")"
+    }
+
+    /// The keys of the file a run writes stay as they are, whatever the names here.
+    private enum CodingKeys: String, CodingKey {
+        case items, heights, mouse, framesPerSecond, isMotionReduced, hasWholeScreen
+        case provider = "way"
+        case isReleaseBuild = "isRelease"
+        case hasFrameRateStrip = "hasBeat"
     }
 }
 
@@ -335,48 +360,48 @@ nonisolated struct DropSummary: Codable, Sendable {
     let withoutPulse: Int
     let rows: [Row]
 
-    /// - Parameter plainMoves: the most work in one turn of each move made without the library in the same run, in
+    /// - Parameter workWithoutLibraryMs: the most work in one turn of each move made without the library in the same run, in
     ///   milliseconds. None: the library's part of the work is not known, so it is not judged.
-    init(_ records: [DropRecord], conditions: RunConditions, plainMoves: [Double] = []) {
-        let told = records.filter(\.isCounted)
+    init(_ records: [DropRecord], conditions: RunConditions, workWithoutLibraryMs: [Double] = []) {
+        let counted = records.filter(\.isCounted)
         self.conditions = conditions
-        drops = told.count
-        leftOut = records.count - told.count
+        drops = counted.count
+        leftOut = records.count - counted.count
         // The numbers of a miss count, so that none is hidden, but only drops that landed prove something.
         func landed(_ records: [DropRecord]) -> Int { records.count { $0.outcome == .landed } }
-        onTarget = landed(told)
-        pulsingDrops = told.count { $0.hasPulse }
-        withoutPulse = told.count { $0.flaw == DropRecord.noPulse }
+        onTarget = landed(counted)
+        pulsingDrops = counted.count { $0.hasPulse }
+        withoutPulse = counted.count { $0.flaw == DropRecord.noPulse }
         // The drops without a pulse never stand in for those with one, also when none was seen.
         let isPulsing = records.contains { $0.hasPulse }
-        let plain = Self.lowerMiddle(plainMoves)
+        let lowerMiddleWithoutLibrary = Self.lowerMiddle(workWithoutLibraryMs)
         rows = Metric.allCases.compactMap { metric in
-            let counted = told.filter {
+            let counted = counted.filter {
                 // A cancel has no move to run: its frames say what they should.
-                (!metric.needsMove || !$0.calls.isEmpty || $0.isCancel) && metric.isTold(byDropWithPulse: $0.hasPulse, inRunWithPulse: isPulsing)
+                (!metric.needsMove || !$0.moves.isEmpty || $0.isCancel) && metric.isCounted(byDropWithPulse: $0.hasPulse, inRunWithPulse: isPulsing)
             }
             let proving = counted.filter { $0.flaw == nil && metric.isProven(byDropWithPulse: $0.hasPulse, inRunWithPulse: isPulsing) }
             func values(_ records: [DropRecord]) -> [Double] {
                 switch metric {
-                case .plainWork: plainMoves
+                case .workWithoutLibrary: workWithoutLibraryMs
                 // Below zero it stays as it is: cut to zero it would hide that the two can't be compared.
-                case .libraryWork: plain.map { plain in records.compactMap { $0.values[.dropWork].map { $0 - plain } } } ?? []
+                case .libraryWork: lowerMiddleWithoutLibrary.map { withoutLibrary in records.compactMap { $0.values[.dropWork].map { $0 - withoutLibrary } } } ?? []
                 default: records.compactMap { $0.values[metric] }
                 }
             }
             let all = values(counted)
             // The worse one of the two: drops that prove nothing must not make it look better. SwiftUI's own part is
             // the same value that is taken off, so that the three rows add up.
-            let middles = metric == .plainWork ? [plain] : [all, values(proving)].map(Self.middle)
+            let middles = metric == .workWithoutLibrary ? [lowerMiddleWithoutLibrary] : [all, values(proving)].map(Self.middle)
             guard let middle = middles.compactMap(\.self).max(), let worst = all.max() else { return nil }
             var verdict: Verdict?
             if let limit = metric.limit, conditions.problems.isEmpty {
                 // What breaks the limit counts in every drop. To prove that nothing does, enough of them must be fully seen.
                 let sawAll = !metric.needsEveryFrame || proving.count { $0.sawEveryFrame && $0.outcome == .landed } >= RunConditions.neededDrops
                 // What is taken off must be as sure as what it is taken off from.
-                let hasPlain = metric != .libraryWork || plainMoves.count >= RunConditions.neededDrops
+                let hasWithoutLibrary = metric != .libraryWork || workWithoutLibraryMs.count >= RunConditions.neededDrops
                 if middle > limit.middle || worst > limit.worst { verdict = .missed }
-                else { verdict = landed(proving) >= RunConditions.neededDrops && sawAll && hasPlain ? .met : .notProven }
+                else { verdict = landed(proving) >= RunConditions.neededDrops && sawAll && hasWithoutLibrary ? .met : .notProven }
             }
             return Row(metric: metric, drops: all.count, middle: middle, worst: worst, verdict: verdict)
         }
@@ -411,7 +436,7 @@ nonisolated struct DropSummary: Codable, Sendable {
         }
         let head = String(repeating: " ", count: title) + cell("middle", 8) + cell("worst", 8) + cell("drops", 6)
         let problems = conditions.problems.isEmpty ? [] : ["The limits are not judged: \(conditions.problems.joined(separator: ", "))."]
-        let isPartUnknown = conditions.way == DragWay.library.rawValue && !rows.contains { $0.metric == .plainWork }
+        let isPartUnknown = conditions.provider == ReorderProvider.library.rawValue && !rows.contains { $0.metric == .workWithoutLibrary }
         let part = isPartUnknown ? ["The library's part of the work is not judged: no moves were made without it."] : []
         let target = "On target: \(onTarget) of \(drops)\(leftOut == 0 ? "" : ", \(leftOut) more left out")"
         let missing = withoutPulse == 0 ? [] : ["No pulse was seen after \(withoutPulse) drops that should have shown one: they count where they break a limit, and prove nothing."]

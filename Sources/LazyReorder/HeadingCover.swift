@@ -4,10 +4,10 @@ import CoreGraphics
 nonisolated struct HeadingFrame: Equatable, Sendable {
     let frame: CGRect
     /// The part of the container in which its list can be seen. `nil`: the list does not scroll.
-    let visible: CGRect?
+    let viewport: CGRect?
 
     /// The part of the heading that can be seen.
-    var seen: CGRect { visible.map(frame.intersection) ?? frame }
+    var visiblePart: CGRect { viewport.map(frame.intersection) ?? frame }
 }
 
 /// What the headings of a list lie over. Nothing says that one stays in view, so it is told by where it stands: one that
@@ -21,16 +21,16 @@ nonisolated enum HeadingCover {
     /// much of the list is left as an item needs to be seen.
     /// - Parameters:
     ///   - area: of the list, with its margins or without.
-    ///   - visible: where the list is seen, without them.
+    ///   - viewport: where the list is seen, without them.
     ///   - headings: those of all lists.
     /// - Returns: the area as it was when no heading lies over the list.
-    static func cut(_ area: CGRect, of visible: CGRect, under headings: [HeadingFrame]) -> CGRect {
-        var edge = visible.minY
-        for heading in headings where heading.frame.minY <= visible.minY + 1 && LandingScroll.isSameList(heading.visible, visible) {
+    static func areaBelowHeadings(_ area: CGRect, of viewport: CGRect, under headings: [HeadingFrame]) -> CGRect {
+        var edge = viewport.minY
+        for heading in headings where heading.frame.minY <= viewport.minY + 1 && LandingScroll.isSameList(heading.viewport, viewport) {
             edge = max(edge, heading.frame.maxY)
         }
-        edge = min(edge, visible.maxY - LandingScroll.leastSeen)
-        guard edge > visible.minY else { return area }
+        edge = min(edge, viewport.maxY - LandingScroll.minimumVisibleHeight)
+        guard edge > viewport.minY else { return area }
         let top = min(max(area.minY, edge), area.maxY)
         return CGRect(x: area.minX, y: top, width: area.width, height: area.maxY - top)
     }
@@ -38,9 +38,9 @@ nonisolated enum HeadingCover {
     /// The part of an area of a list around one height of it that no heading of that list lies over, wherever it stands:
     /// one that is pushed out is still seen in a margin, above the rows of another.
     /// - Parameter y: a height of the area that is on no heading.
-    static func part(of area: CGRect, around y: CGFloat, of visible: CGRect, without headings: [HeadingFrame]) -> CGRect {
+    static func areaBetweenHeadings(_ area: CGRect, around y: CGFloat, of viewport: CGRect, without headings: [HeadingFrame]) -> CGRect {
         var top = area.minY, bottom = area.maxY
-        for heading in headings where LandingScroll.isSameList(heading.visible, visible) {
+        for heading in headings where LandingScroll.isSameList(heading.viewport, viewport) {
             if heading.frame.maxY <= y { top = max(top, heading.frame.maxY) }
             if heading.frame.minY > y { bottom = min(bottom, heading.frame.minY) }
         }

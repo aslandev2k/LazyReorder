@@ -4,7 +4,7 @@ import Testing
 @testable import LazyReorderDemo
 
 struct DemoCasesTests {
-    private func ids(_ lists: DemoLists) -> [Int] { (lists.long + lists.short).flatMap(\.items).map(\.id) }
+    private func ids(_ lists: DemoLists) -> [Int] { (lists.firstList + lists.secondList).flatMap(\.items).map(\.id) }
 
     private func demoCase(_ id: String) throws -> DemoCase { try #require(DemoCase.all.first { $0.id == id }) }
 
@@ -33,7 +33,7 @@ struct DemoCasesTests {
         #expect(Set(DemoCase.all.map(\.id)).count == DemoCase.all.count)
         #expect(Set(DemoCase.sections.map(\.id)).count == DemoCase.sections.count)
         for demoCase in DemoCase.all {
-            let items = ids(demoCase.lists), groups = (demoCase.lists.long + demoCase.lists.short).map(\.id)
+            let items = ids(demoCase.lists), groups = (demoCase.lists.firstList + demoCase.lists.secondList).map(\.id)
             #expect(Set(items).count == items.count, "\(demoCase.id)")
             #expect(Set(groups).count == groups.count, "\(demoCase.id)")
         }
@@ -45,7 +45,7 @@ struct DemoCasesTests {
         for demoCase in DemoCase.all {
             #expect(!demoCase.title.isEmpty && !demoCase.toTry.isEmpty && !demoCase.toExpect.isEmpty, "\(demoCase.id)")
             #expect(!demoCase.standards.isEmpty && known.isSuperset(of: demoCase.standards), "\(demoCase.id)")
-            #expect(demoCase.look.hasSecondList == !demoCase.lists.short.isEmpty, "\(demoCase.id)")
+            #expect(demoCase.look.hasSecondList == !demoCase.lists.secondList.isEmpty, "\(demoCase.id)")
         }
         // These can't be seen by hand: a run measures them, or a unit test proves them.
         #expect(known.subtracting(DemoCase.all.flatMap(\.standards)) == ["4.1", "4.2", "4.3", "4.5", "4.6", "6.4"])
@@ -63,45 +63,45 @@ struct DemoCasesTests {
     }
 
     @Test func theListsAreWhatTheTitlesSay() throws {
-        func filled(_ id: String) throws -> [Bool] { try demoCase(id).lists.long.map { !$0.items.isEmpty } }
+        func filled(_ id: String) throws -> [Bool] { try demoCase(id).lists.firstList.map { !$0.items.isEmpty } }
         #expect(try demoCase("ten-thousand").lists.itemCount == 10_000)
         #expect(try demoCase("single").lists.itemCount == 1)
-        #expect(try demoCase("heights").lists.long[0].items[4].height > 1_200)
+        #expect(try demoCase("heights").lists.firstList[0].items[4].height > 1_200)
         #expect(try filled("empty-first") == [false, true, true])
         #expect(try filled("empty-last") == [true, true, false])
         #expect(try filled("empty-in-a-row") == [true, false, false, true])
-        #expect(try demoCase("empty-list").lists.short.flatMap(\.items).isEmpty)
-        #expect(try demoCase("closed-groups").lists.long.map(\.isOpen) == [true, false, true, false])
+        #expect(try demoCase("empty-list").lists.secondList.flatMap(\.items).isEmpty)
+        #expect(try demoCase("closed-groups").lists.firstList.map(\.isOpen) == [true, false, true, false])
         #expect(try filled("empty-headings") == [true, false, false, true])
-        #expect(try demoCase("locked").lists.long[0].items.filter(\.isLocked).map(\.id) == [2, 5, 6])
+        #expect(try demoCase("locked").lists.firstList[0].items.filter(\.isLocked).map(\.id) == [2, 5, 6])
     }
 
     /// A drag by hand can be compared with one of `--measure --heights mixed`.
-    @Test func theCaseOfTodayHasTheListsOfARun() {
+    @Test func theFirstCaseHasTheListsOfAMeasuringRun() {
         #expect(DemoCase.first.lists == .sample() && DemoCase.first.look == DemoLook())
         #expect(DemoCase.all.filter(\.canRecord).map(\.id) == [DemoCase.first.id])
     }
 
     @Test func everyCaseIsDraggedByTheLibrary() throws {
-        let all = DragWay.allCases
+        let all = ReorderProvider.allCases
         for demoCase in DemoCase.all {
-            #expect(demoCase.way(possible: all) == .library && demoCase.ways(possible: all).contains(.system) == demoCase.worksWithSystem, "\(demoCase.id)")
+            #expect(demoCase.provider(possible: all) == .library && demoCase.providers(possible: all).contains(.system) == demoCase.worksWithSystem, "\(demoCase.id)")
         }
         // To compare with, where the system can do it.
-        #expect(DemoCase.first.ways(possible: all) == all && DemoCase.first.state(possible: all).contains("compare"))
+        #expect(DemoCase.first.providers(possible: all) == all && DemoCase.first.dragDescription(possible: all).contains("compare"))
         let own = try demoCase("own-picture"), quiet = try demoCase("no-pulse")
-        #expect(own.ways(possible: all) == [.none, .library] && own.state(possible: all) == "Dragged by the library.")
+        #expect(own.providers(possible: all) == [.none, .library] && own.dragDescription(possible: all) == "Dragged by the library.")
         #expect(own.look.hasOwnPicture && own.look.hasPulse && !quiet.look.hasPulse && !quiet.look.hasOwnPicture)
-        #expect(try demoCase("dragging-off").state(possible: all).contains("turned off"))
+        #expect(try demoCase("dragging-off").dragDescription(possible: all).contains("turned off"))
         // Before macOS 27 too.
-        #expect(DemoCase.first.way(possible: [.none, .library]) == .library)
+        #expect(DemoCase.first.provider(possible: [.none, .library]) == .library)
     }
 
     @Test func aChangeIsMadeToOneItem() {
-        let start = DemoLists(long: DemoGroup.sample(items: 4, groups: 1, heights: .same), short: [])
+        let start = DemoLists(firstList: DemoGroup.sample(items: 4, groups: 1, heights: .same), secondList: [])
         var lists = start
         var changed = lists.apply(.height(of: 1))
-        #expect(changed && lists.long[0].items.map(\.height) == [40, 120, 40, 40])
+        #expect(changed && lists.firstList[0].items.map(\.height) == [40, 120, 40, 40])
         changed = lists.apply(.height(of: 1))
         #expect(changed && lists == start)
         changed = lists.apply(.add(after: 1))
@@ -109,7 +109,7 @@ struct DemoCasesTests {
         changed = lists.apply(.delete(1))
         #expect(changed && ids(lists) == [0, 4, 2, 3])
         let after = lists
-        for change in [HoldChange.delete(1), .height(of: 1), .add(after: 1)] {
+        for change in [ChangeWhileHeld.delete(1), .height(of: 1), .add(after: 1)] {
             changed = lists.apply(change)
             #expect(!changed && lists == after)
         }
@@ -119,29 +119,29 @@ struct DemoCasesTests {
         let model = DemoModel(DemoCase.first)
         model.move(0, toGroup: 1, before: nil)
         model.move(0, toGroup: 1, before: 0)
-        #expect(model.told.map(model.words) == ["Item 0 into Group 2, at the end", "Item 0 into Group 2, before Item 0 (nothing changed)"])
-        // The recorder forgets its calls at each press. The window does not.
-        model.calls = []
-        #expect(model.told.count == 2)
+        #expect(model.moveHistory.map(model.words) == ["Item 0 into Group 2, at the end", "Item 0 into Group 2, before Item 0 (nothing changed)"])
+        // The recorder forgets the moves since the reset at each press. The window does not.
+        model.movesSinceReset = []
+        #expect(model.moveHistory.count == 2)
     }
 
     @Test func aClickOnAHeadingOpensAndClosesItsGroup() throws {
         let model = DemoModel(try demoCase("closed-groups"))
         model.toggle(1)
-        #expect(model.lists.long.map(\.isOpen) == [true, true, true, false])
+        #expect(model.lists.firstList.map(\.isOpen) == [true, true, true, false])
         model.toggle(1)
         #expect(model.lists == (try demoCase("closed-groups")).lists)
     }
 
     @Test func startingOverPutsEverythingBack() throws {
-        let desk = DemoDesk(try demoCase("empty-first"))
-        let old = desk.model
+        let session = DemoSession(try demoCase("empty-first"))
+        let old = session.model
         old.move(0, toGroup: 0, before: nil)
-        #expect(old.lists != desk.current.lists)
-        desk.startOver()
-        #expect(desk.model !== old && desk.model.lists == desk.current.lists && desk.model.told.isEmpty)
-        desk.open(try demoCase("locked"))
-        #expect(desk.current.id == "locked" && desk.model.lists == desk.current.lists && desk.model.way == .library)
+        #expect(old.lists != session.current.lists)
+        session.startOver()
+        #expect(session.model !== old && session.model.lists == session.current.lists && session.model.moveHistory.isEmpty)
+        session.open(try demoCase("locked"))
+        #expect(session.current.id == "locked" && session.model.lists == session.current.lists && session.model.provider == .library)
     }
 }
 
@@ -150,14 +150,14 @@ extension MainThreadTests {
     /// never at the same time as they.
     @Suite(.serialized) struct ChangeWhileHeldTests {
         @Test func theListChangesOnlyWhileAnItemIsHeld() async throws {
-            let lists = DemoLists(long: DemoGroup.sample(items: 4, groups: 1), short: [])
+            let lists = DemoLists(firstList: DemoGroup.sample(items: 4, groups: 1), secondList: [])
             let model = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
             model.note(.initial)
             model.note(.active)
             #expect(model.lists == lists)
             try await RunApp.wait("the item is deleted", limit: 2) { model.lists.itemCount == 3 }
 
-            let short = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
+            let releasedEarly = DemoModel(lists: lists, change: .delete(1), changeDelay: .milliseconds(20))
             /// Waits for the change of one that is held on: it starts now and its delay is longer, so when it has its
             /// change, the time of those that were let go before is over too.
             func waitForAHeldOne() async throws {
@@ -165,10 +165,10 @@ extension MainThreadTests {
                 held.note(.active)
                 try await RunApp.wait("the item of the one held on is deleted", limit: 2) { held.lists.itemCount == 3 }
             }
-            short.note(.active)
-            short.note(.ended(.cancel))
+            releasedEarly.note(.active)
+            releasedEarly.note(.ended(.cancel))
             try await waitForAHeldOne()
-            #expect(short.lists == lists)
+            #expect(releasedEarly.lists == lists)
 
             // Let go when the time is over, before the change could run.
             let late = DemoModel(lists: lists, change: .delete(1), changeDelay: .zero)
@@ -184,22 +184,22 @@ extension MainThreadTests {
         /// The words above the lists must not make the page higher than the window.
         @Test func everyCaseFitsTheWindow() async throws {
             func parts(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(parts) }
-            let desk = DemoDesk(), size = CGSize(width: 1_040, height: 760)
+            let session = DemoSession(), size = CGSize(width: 1_040, height: 760)
             let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
-            let view = NSHostingView(rootView: DemoWindow(desk: desk))
+            let view = NSHostingView(rootView: DemoWindow(session: session))
             view.sizingOptions = []
             window.contentView = view
             for demoCase in DemoCase.all {
-                desk.open(demoCase)
+                session.open(demoCase)
                 view.layoutSubtreeIfNeeded()
                 try await RunApp.wait("the page of \(demoCase.id) is open", limit: 2) { window.title == demoCase.title }
-                let built = desk.model.built
+                let built = session.model.built
                 #expect((min(demoCase.lists.itemCount, 5)...60).contains(built.inList.now), "\(demoCase.id)")
-                let scrollers = parts(view).filter { $0 is NSScrollView }.map { $0.convert($0.bounds, to: nil) }
+                let scrollViews = parts(view).filter { $0 is NSScrollView }.map { $0.convert($0.bounds, to: nil) }
                 // The sidebar and the lists.
-                #expect(scrollers.count == (demoCase.look.hasSecondList ? 3 : 2), "\(demoCase.id)")
-                #expect(scrollers.allSatisfy { CGRect(origin: .zero, size: size).contains($0) && $0.height > 300 }, "\(demoCase.id): \(scrollers)")
+                #expect(scrollViews.count == (demoCase.look.hasSecondList ? 3 : 2), "\(demoCase.id)")
+                #expect(scrollViews.allSatisfy { CGRect(origin: .zero, size: size).contains($0) && $0.height > 300 }, "\(demoCase.id): \(scrollViews)")
             }
             #expect(!window.isVisible)
             window.contentView = nil
@@ -212,9 +212,9 @@ extension MainThreadTests {
             window.isReleasedWhenClosed = false
             defer { window.contentView = nil; window.orderOut(nil) }
             // A first group with nothing in it: see GroupCasesTests.
-            for demoCase in DemoCase.all where demoCase.way() == .library && !demoCase.lists.long[0].items.isEmpty && !demoCase.look.isDraggingOff && demoCase.look.rows != .handle {
+            for demoCase in DemoCase.all where demoCase.provider() == .library && !demoCase.lists.firstList[0].items.isEmpty && demoCase.look.isDraggingEnabled && demoCase.look.rows != .handle {
                 let model = DemoModel(
-                    lists: demoCase.lists, way: .library, look: demoCase.look, change: demoCase.change, changeDelay: .milliseconds(20)
+                    lists: demoCase.lists, provider: .library, look: demoCase.look, change: demoCase.change, changeDelay: .milliseconds(20)
                 )
                 let view = NSHostingView(rootView: DemoListsView(model: model))
                 view.sizingOptions = []
@@ -235,33 +235,33 @@ extension MainThreadTests {
                 try await RunApp.wait("the rows of \(demoCase.id) are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= min(demoCase.lists.itemCount, 5) }
                 try await settle()
                 // Item 0, over the lower half of Item 1 when there is one.
-                let start = DemoGroup.headingHeight + 10, items = demoCase.lists.long[0].items
+                let start = DemoGroup.headingHeight + 10, items = demoCase.lists.firstList[0].items
                 let end = items.count > 1 ? DemoGroup.headingHeight + items[0].height + items[1].height * 0.75 : start + 20
                 try await mouse(.leftMouseDown, start)
                 for y in [start + 8, start + 16, end, end] { try await mouse(.leftMouseDragged, y) }
                 if demoCase.change != nil {
                     try await RunApp.wait("the list of \(demoCase.id) changes", limit: 2) { model.lists != demoCase.lists }
                 }
-                #expect(model.told.isEmpty, "\(demoCase.id)")
+                #expect(model.moveHistory.isEmpty, "\(demoCase.id)")
                 try await mouse(.leftMouseUp, end)
-                let first = Array(model.long[0].items.map(\.id).prefix(2))
-                #expect(model.told.count == (items.count > 1 ? 1 : 0), "\(demoCase.id)")
+                let first = Array(model.firstList[0].items.map(\.id).prefix(2))
+                #expect(model.moveHistory.count == (items.count > 1 ? 1 : 0), "\(demoCase.id)")
                 #expect(first == (items.count > 1 ? [1, 0] : [0]), "\(demoCase.id): \(first)")
                 #expect(!model.isHeld, "\(demoCase.id)")
             }
         }
 
         @Test func everyCaseBuildsOnlyWhatIsSeen() async throws {
-            let desk = DemoDesk()
+            let session = DemoSession()
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 820, height: 760), styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
             for demoCase in DemoCase.all {
-                desk.open(demoCase)
-                let view = NSHostingView(rootView: DemoCasePage(desk: desk))
+                session.open(demoCase)
+                let view = NSHostingView(rootView: DemoCasePage(session: session))
                 view.sizingOptions = []
                 window.contentView = view
                 view.layoutSubtreeIfNeeded()
-                let count = demoCase.lists.itemCount, built = desk.model.built
+                let count = demoCase.lists.itemCount, built = session.model.built
                 try await RunApp.wait("the rows of \(demoCase.id) are built", limit: 2) { built.inList.now >= min(count, 5) }
                 #expect(built.inList.highest <= min(count, 60), "\(demoCase.id)")
             }

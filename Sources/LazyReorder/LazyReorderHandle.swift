@@ -41,7 +41,7 @@ final class RowHandles {
 
     #if DEBUG
     /// How often an edge of a handle was told: a test counts it.
-    var edgesTold = 0
+    var edgeUpdateCount = 0
     #endif
 
     func appeared(_ handle: Handle) {
@@ -52,7 +52,7 @@ final class RowHandles {
 
     /// - Parameter point: from the top left corner of the row.
     /// - Returns: `true` for any point when the row has no handle.
-    func allow(_ point: CGPoint) -> Bool {
+    func canStartDrag(at point: CGPoint) -> Bool {
         shown.isEmpty || shown.contains { $0.frame?.contains(point) == true }
     }
 }
@@ -74,7 +74,7 @@ private struct ReorderHandle: ViewModifier {
             .onDrawnEdgeChange(in: RowSpace()) { edge, frame in
                 if edge == .top { handle.top = frame } else { handle.bottom = frame }
                 #if DEBUG
-                handles?.edgesTold += 1
+                handles?.edgeUpdateCount += 1
                 #endif
             }
             .onAppear { handles?.appeared(handle) }

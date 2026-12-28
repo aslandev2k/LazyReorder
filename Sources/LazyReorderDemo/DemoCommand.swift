@@ -1,0 +1,158 @@
+/// How the mouse events of a run reach the app.
+nonisolated enum MouseEventRoute: String, CaseIterable, Codable, Sendable {
+    /// Put into the app's own queue of events. The real pointer stays where it is.
+    case queue
+    /// Sent by the system to this process only. The real pointer stays where it is.
+    case process
+    /// As `queue`, and the real pointer is moved along.
+    case pointer
+}
+
+/// Checks that a run makes by itself with real mouse events, by the name they are asked for.
+nonisolated enum CheckName: String, CaseIterable, Sendable {
+    /// Scrolling at the edges and with the wheel while an item is held.
+    case edges
+    /// Items that go to other groups, empty ones among them.
+    case groups
+    /// Items that go to another list, an empty one and one that refuses among them.
+    case lists
+    /// Clicks, a button, a text field, the menu and hover in rows that can be dragged.
+    case controls
+    /// What ends a drag without a move: Esc, the keyboard going elsewhere, a drop outside or on its own place.
+    case cancel
+    /// Locked items, a handle, and dragging turned off.
+    case locks
+    /// Heights that change, with nothing held and while an item is held.
+    case heights
+
+    /// Seconds after which the run is stopped.
+    var timeLimit: Double {
+        switch self {
+        case .edges: 90
+        case .groups: 90
+        case .lists: 60
+        case .controls: 60
+        case .cancel: 60
+        case .locks: 60
+        case .heights: 60
+        }
+    }
+}
+
+/// What the demo is asked to do on the command line.
+nonisolated enum DemoCommand: Equatable, Sendable {
+    struct Measure: Equatable, Sendable {
+        var provider = ReorderProvider.system
+        var drops = 20
+        /// The library's own drag needs the app's events only. The system's lands at the real pointer.
+        var mouse = MouseEventRoute.pointer
+        var heights = DemoHeights.same
+        var outputPath: String?
+        /// Also records the whole screen, to tell where a late change of the picture comes from.
+        var recordsWholeScreen = false
+        /// `--measure closing`: drops and cancels that close a group of 500 above the item, which the held item had opened.
+        var closesOpenedGroup = false
+    }
+
+    case window
+    case help
+    case probe
+    case measure(Measure)
+    case check(CheckName)
+    /// One drag with the library, the first of this process.
+    case firstPress(DemoHeights)
+    /// What scrolling a long list costs, and a drop far away, with so many drops.
+    case scroll(drops: Int)
+
+    struct UsageError: Error, Equatable { let message: String }
+
+    static let helpText = """
+        LazyReorderDemo                 opens the window, to drag by hand
+        LazyReorderDemo --probe         finds out whether mouse events sent to the app alone drive a drag
+        LazyReorderDemo --measure WAY   drags by itself and prints how smooth it was; WAY: system, library
+                                        ends with code 2 when a limit is missed or not proven, 1 when it could not run
+        LazyReorderDemo --measure closing
+                                        as above with the library, for drops and cancels that close a group of 500 above the
+                                        item, which the held item had opened
+            --drops N                   how many drops, 20 if not given; for library as many
+                                        again with the pulse turned off
+            --mouse pointer|queue|process
+                                        pointer moves the real pointer, the others leave it;
+                                        if not given: pointer for system, queue for library
+            --heights same|mixed        plain rows (as given), or rows of very different heights
+            --file PATH                 writes every frame, turn and move as JSON
+            --whole-screen              for library only: records the whole screen beside the demo's own windows,
+                                        and says where a late change of the picture came from
+                                        after a drop without the pulse
+        LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
+        LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
+                                        line that starts with "first-press"; start it 20 times for 20 of them
+            --heights same|mixed        as above
+        LazyReorderDemo --scroll        scrolls 10,000 items with and without the library and with an item held, drops
+                                        items near, after a jump, and once after scrolling through the rows, and
+                                        prints the work of each; no limit is judged
+            --drops N                   how many drops near and after a jump, 20 if not given
+        """
+
+    /// - Parameter arguments: without the name of the program.
+    static func parse(_ arguments: [String]) throws(UsageError) -> DemoCommand {
+        var rest = arguments[...]
+        guard let first = rest.popFirst() else { return .window }
+        switch first {
+        case "--help", "-h": return .help
+        case "--probe":
+            guard rest.isEmpty else { throw UsageError(message: "--probe takes nothing more") }
+            return .probe
+        case "--measure":
+            var measure = Measure()
+            if rest.first == "closing" {
+                rest.removeFirst()
+                (measure.provider, measure.closesOpenedGroup) = (.library, true)
+            } else {
+                measure.provider = try value(first, &rest, ReorderProvider.init)
+            }
+            guard measure.provider != .none else { throw UsageError(message: "--measure needs a way to drag") }
+            if measure.provider == .library { measure.mouse = .queue }
+            while let name = rest.popFirst() {
+                switch name {
+                case "--drops": measure.drops = try value(name, &rest, drops)
+                case "--mouse": measure.mouse = try value(name, &rest, MouseEventRoute.init)
+                case "--heights": measure.heights = try value(name, &rest, DemoHeights.init)
+                case "--file": measure.outputPath = try value(name, &rest) { $0 }
+                case "--whole-screen": measure.recordsWholeScreen = true
+                default: throw UsageError(message: "unknown: \(name)")
+                }
+            }
+            // The system draws its drag in another app's window: with it the two pictures always differ.
+            guard !measure.recordsWholeScreen || measure.provider == .library else { throw UsageError(message: "--whole-screen is for library only") }
+            return .measure(measure)
+        case "--check":
+            let name = try value(first, &rest, CheckName.init)
+            guard rest.isEmpty else { throw UsageError(message: "--check takes one name") }
+            return .check(name)
+        case "--first-press":
+            var heights = DemoHeights.same
+            while let name = rest.popFirst() {
+                guard name == "--heights" else { throw UsageError(message: "unknown: \(name)") }
+                heights = try value(name, &rest, DemoHeights.init)
+            }
+            return .firstPress(heights)
+        case "--scroll":
+            var count = 20
+            while let name = rest.popFirst() {
+                guard name == "--drops" else { throw UsageError(message: "unknown: \(name)") }
+                count = try value(name, &rest, drops)
+            }
+            return .scroll(drops: count)
+        default: throw UsageError(message: "unknown: \(first)")
+        }
+    }
+
+    private static func drops(_ text: String) -> Int? { Int(text).flatMap { (1...100).contains($0) ? $0 : nil } }
+
+    private static func value<Value>(_ name: String, _ rest: inout ArraySlice<String>, _ read: (String) -> Value?) throws(UsageError) -> Value {
+        guard let text = rest.popFirst() else { throw UsageError(message: "\(name) needs a value") }
+        guard let value = read(text) else { throw UsageError(message: "\(name) does not know \(text)") }
+        return value
+    }
+}

@@ -95,12 +95,12 @@ item is shown in its old place, and the drop has no pulse. To refuse a move, lea
 In any list, another change that moves the rows, such as showing a bar, belongs right there too: what you put on the
 main queue in `move` runs after the library has looked at the list. A scroll may be queued.
 
-When your data is not an array, move the item in your own store. `before` is the item it now stands before, or `nil`
+When your data is not an array, move the item in your own store. `nextItemID` is the item that now follows it, or `nil`
 when it is the last one of its group:
 
 ```swift
 .lazyReorderContainer(for: Item.self) { move in
-    store.move(move.item, before: move.before)
+    store.move(move.itemID, before: move.nextItemID)
 }
 ```
 
@@ -139,7 +139,7 @@ ScrollView {
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
   one below. A heading that lies over rows is another matter, see below, and so is that of a group that is closed or
   empty and [takes the item](#closed-and-empty-groups).
-- `move.group` is the group the item was dropped into.
+- `move.groupID` is the group the item was dropped into.
 
 ## Headings
 
@@ -220,47 +220,47 @@ ScrollView {
 .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
     move.apply(to: &groups, items: \.items)
     // Dropped on the heading: open that group, to show where the item went.
-    if move.isOnHeading, let index = groups.firstIndex(where: { $0.id == move.group }) {
+    if move.wasDroppedOnHeading, let index = groups.firstIndex(where: { $0.id == move.groupID }) {
         groups[index].isOpen = true
     }
 }
-.lazyReorderHeadings(openAfter: .seconds(1), close: .atEnd, takesDrop: true)
+.lazyReorderHeadingBehavior(opensGroupAfter: .seconds(1), closesGroup: .whenDragEnds, acceptsDrop: true)
 ```
 
 - Give all items of the group, also while it is closed. The library shows the rows while `isOpen` is true or the held
   item has opened the group, and never writes to your data.
 - While a group shows no rows, all of its heading takes the item, and its background changes then. A group that is
   empty has no space of its own. An open group with rows is as any other.
-- A drop on the heading puts the item into the group. `move.isOnHeading` says so, for an app that places it itself;
+- A drop on the heading puts the item into the group. `move.wasDroppedOnHeading` says so, for an app that places it itself;
   `move.apply` puts it at the end.
 - An item that is held on the heading for a second opens the group for the time of the drag, and can be dropped between
   its rows, or in the space of an empty one. `heading.isOpenedByDrag` says so, for your arrow.
 - `heading.isTargeted` says that the item is over the heading of a closed or empty group. A drop there moves nothing
-  with `takesDrop: false`, or when the item is in that group already.
-- `lazyReorderHeadings(openAfter:close:takesDrop:)` goes around the headings and sets it, both on by default:
-  `openAfter: nil` opens no group, and `takesDrop: false` takes no drop. `close:` says when an opened group closes:
-  `.atEnd` at the end of the drag, `.onLeave` as soon as the pointer leaves it, `.after(_:)` so long after it left.
-  The last two can move rows under the pointer.
+  with `acceptsDrop: false`, or when the item is in that group already.
+- `lazyReorderHeadingBehavior(opensGroupAfter:closesGroup:acceptsDrop:)` goes around the headings and sets it, both on by
+  default: `opensGroupAfter: nil` opens no group, and `acceptsDrop: false` takes no drop. `closesGroup:` says when an opened
+  group closes: `.whenDragEnds` at the end of the drag, `.whenPointerLeaves` as soon as the pointer leaves it,
+  `.afterPointerLeaves(_:)` so long after it left. The last two can move rows under the pointer.
 - At the end of a drag every group is as your app says. To keep one open, set that in `move`: set later, a frame shows
   it closed.
 - After the drop the list stays where it was, though a group above has closed. Near the start of a list there is nothing
   to scroll back, and then what is below the closed group moves up. When the item is not shown, the pulse goes around
   the heading of its group.
-- A group that refuses the item with `canDrop` does not change its background and does not open.
+- A group that refuses the item with `acceptsDrop` does not change its background and does not open.
 - A closed group needs its heading wrapped: without one it takes nothing, and a debug build says so. A group without
   `isOpen:` behaves as described above.
 
 ## Two lists and more
 
 To move items between lists too, put one container around all of them and give it the groups of all.
-Each list is a `ScrollView` of its own. `canDrop` refuses an item for a group:
+Each list is a `ScrollView` of its own. `acceptsDrop` refuses an item for a group:
 
 ```swift
 HStack {
     ForEach(columns) { column in
         ScrollView {
             LazyVStack {
-                LazyReorderForEach(column.items, in: column.id, canDrop: { !$0.isDraft }) { item in
+                LazyReorderForEach(column.items, in: column.id, acceptsDrop: { !$0.isDraft }) { item in
                     Row(item: item)
                 }
             }
@@ -272,7 +272,7 @@ HStack {
 }
 ```
 
-- `canDrop` is asked once for each drag, when the item first comes to the group. A group that refuses
+- `acceptsDrop` is asked once for each drag, when the item first comes to the group. A group that refuses
   it shows no line and takes nothing. Within its own group an item can always be moved.
 - An empty list with nothing else in it takes an item anywhere, and all of it changes its background.
 - The container can also go around a `NavigationSplitView` with lists in its columns, as long as `scaleEffect` does not
@@ -303,20 +303,20 @@ LazyReorderForEach(items, canDrag: { !$0.isLocked }) { item in
 
 ## The picture and the pulse
 
-A picture of the row follows the pointer. Give `picture:` to draw your own, and `pulse: false` for a drop without the
-pulse, one band in the accent color that goes once around the item:
+A picture of the row follows the pointer. Give `preview:` to draw your own, and `showsDropPulse: false` for a drop without
+the pulse, one band in the accent color that goes once around the item:
 
 ```swift
-.lazyReorderContainer(for: Item.self, pulse: false) { move in
+.lazyReorderContainer(for: Item.self, showsDropPulse: false) { move in
     move.apply(to: &items)
-} picture: { item in
+} preview: { item in
     Text(item.title).padding(8).background(.tint, in: .capsule)
 }
 ```
 
-- Your picture may have any size. It is offered the size of what is seen of the row, so `.frame(maxWidth: .infinity)` makes
+- Your preview may have any size. It is offered the size of what is seen of the row, so `.frame(maxWidth: .infinity)` makes
   it as wide.
-- What you set on the rows, such as a font, does not reach your picture. Set it in `picture:`, or around the container.
+- What you set on the rows, such as a font, does not reach your preview. Set it in `preview:`, or around the container.
 - The line, and the background of an empty group or a heading while an item is over it, have the color of `.tint` on the
   container. The pulse has the accent color that macOS gives your app, not your `.tint`.
 
@@ -387,9 +387,9 @@ What is not right yet:
   line, and the list moves by the least that shows it.
 - When rows in any list of the container had different heights since it was shown, a far scroll that your app makes
   directly in the move, or directly in `onChange` of your data, can be taken back. Queue it in the move instead, with
-  `DispatchQueue.main.async { proxy.scrollTo(move.item) }` or `Task { proxy.scrollTo(move.item) }`. The library turns
+  `DispatchQueue.main.async { proxy.scrollTo(move.itemID) }` or `Task { proxy.scrollTo(move.itemID) }`. The library turns
   animations off until the drop is drawn, so for an animated scroll wait a moment first:
-  `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.item) } }`.
+  `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.itemID) } }`.
 - When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the
   rest of that press can drag the row. From further away nothing is dragged.
 - A row with a long press whose `maximumDistance` is above 12 points can't be dragged slowly. SwiftUI's own default is fine.

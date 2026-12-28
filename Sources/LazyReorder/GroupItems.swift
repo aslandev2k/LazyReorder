@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The items of a group as the app gave them, also those that are not built. Nothing is copied, but for a
-/// list of bindings: see `of`.
+/// list of bindings: see `read`.
 struct GroupItems<ItemID: Hashable> {
     let count: Int
     /// By the place in the group, from 0.
@@ -10,7 +10,7 @@ struct GroupItems<ItemID: Hashable> {
     /// Whether the app lets an item be dragged, asked anew each time.
     private(set) var canDrag: (Int) -> Bool = { _ in true }
     /// Whether an item of another group may be dropped here. `nil`: every one.
-    var canTake: ((Any) -> Bool)?
+    var acceptsDrop: ((Any) -> Bool)?
     /// The app's own bindings, when it gave a list of them, which was read.
     let binding: ((Int) -> any BoundItem)?
 
@@ -76,13 +76,13 @@ enum IDReads { static var count = 0 }
 
 extension GroupItems {
     /// - Parameter data: what this was made of.
-    func allowing<Data: RandomAccessCollection>(_ canDrag: ((Data.Element) -> Bool)?, in data: Data) -> Self
+    func withCanDrag<Data: RandomAccessCollection>(_ canDrag: ((Data.Element) -> Bool)?, in data: Data) -> Self
     where Data.Element: Identifiable, Data.Element.ID == ItemID {
         guard let canDrag else { return self }
         var items = self
         items.canDrag = { [id, item, binding] index in
             // The place that a binding of a list stands for may be gone: it is asked about as it was read.
-            if let binding { return (binding(index).keeping(item(index)) as? Data.Element).map(canDrag) ?? true }
+            if let binding { return (binding(index).fixed(to: item(index)) as? Data.Element).map(canDrag) ?? true }
             // A binding is read as it is now: the item may be gone, which is found out elsewhere.
             guard index < data.count else { return true }
             let item = data[data.index(data.startIndex, offsetBy: index)]
@@ -96,7 +96,7 @@ extension GroupItems {
     ///
     /// A list of bindings, as `$items.filter { ... }` gives, is read once, here: each binding stands for a place
     /// in the app's data, where another item, or none, may be later.
-    static func of<Data: RandomAccessCollection>(_ data: Data) -> Self where Data.Element: Identifiable, Data.Element.ID == ItemID {
+    static func read<Data: RandomAccessCollection>(from data: Data) -> Self where Data.Element: Identifiable, Data.Element.ID == ItemID {
         // Before the elements are looked at: those of a binding are bindings too.
         if let items = (data as? any BoundItems)?.items() as? Self { return items }
         if Data.Element.self is any BoundItem.Type {
@@ -113,3 +113,39 @@ private protocol BoundItems {
 extension Binding: BoundItems where Value: RandomAccessCollection, Value.Element: Identifiable {
     func items() -> Any { GroupItems(wrappedValue) }
 }
+
+extension GroupItems {
+    /// The same items, with what the app says of an item that comes from another group.
+    /// - Parameter acceptsDrop: `nil`: the group takes every item.
+    func withAcceptsDrop<Element>(_ acceptsDrop: ((Element) -> Bool)?) -> Self {
+        guard let acceptsDrop else { return self }
+        var items = self
+        items.acceptsDrop = { held in
+            if let item: Element = Self.element(held) { return acceptsDrop(item) }
+            // There is nothing the app could be asked.
+            #if DEBUG
+            ItemTypeMismatch.warn(held, Element.self)
+            #endif
+            return false
+        }
+        return items
+    }
+
+    /// The held item as the elements of this group are: a binding where the app gave one.
+    private static func element<Element>(_ held: Any) -> Element? {
+        held as? Element ?? (Element.self as? any BoundItem.Type)?.bound(held) as? Element
+    }
+}
+
+#if DEBUG
+enum ItemTypeMismatch {
+    /// How often it was told: a test counts it.
+    private(set) static var count = 0
+
+    static func warn(_ held: Any, _ wanted: Any.Type) {
+        guard count == 0 else { return }
+        count += 1
+        print("LazyReorder: an item of the type \(type(of: held)) came to a group of \(wanted). Its acceptsDrop can't be asked about it, so the group takes no such item.")
+    }
+}
+#endif

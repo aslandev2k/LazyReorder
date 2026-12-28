@@ -3,7 +3,7 @@ import SwiftUI
 /// The rows of a lazy list that can be dragged to another place.
 ///
 /// Use it in place of `ForEach`, inside a `LazyVStack` in a `ScrollView`, and put
-/// `lazyReorderContainer(for:isEnabled:pulse:move:)` around the scroll view:
+/// `lazyReorderContainer(for:isEnabled:showsDropPulse:move:)` around the scroll view:
 ///
 /// ```swift
 /// ScrollView {
@@ -17,35 +17,36 @@ import SwiftUI
 /// Only rows in or near the visible area are built, as with `ForEach`.
 ///
 /// In a list with groups, and in several lists side by side, each group has its own `LazyReorderForEach`,
-/// see `lazyReorderContainer(for:in:isEnabled:pulse:move:)`.
+/// see `lazyReorderContainer(for:in:isEnabled:showsDropPulse:move:)`.
 public struct LazyReorderForEach<Data: RandomAccessCollection, GroupID: Hashable & Sendable, Row: View, Empty: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let data: Data
-    private let group: GroupID
+    private let groupID: GroupID
     /// Whether the app has the group open. `nil`: the group did not opt in.
     private let isOpen: Bool?
     private let canDrag: ((Data.Element) -> Bool)?
-    private let canDrop: ((Data.Element) -> Bool)?
+    private let acceptsDrop: ((Data.Element) -> Bool)?
     private let row: (Data.Element) -> Row
     private let empty: () -> Empty
-    @State private var link = GroupLink<Data.Element.ID>()
+    @State private var record = GroupRecord<Data.Element.ID>()
     @Environment(DragState<Data.Element.ID, GroupID>.self) private var state: DragState<Data.Element.ID, GroupID>?
 
     /// The rows of one group of a list.
     /// - Parameters:
     ///   - data: the items of the group, in their order.
-    ///   - group: says which group it is when an item is dropped into it. No two groups in one
+    ///   - groupID: says which group it is when an item is dropped into it. No two groups in one
     ///     container share one, and no two items share an id.
     ///   - isOpen: whether your app has the group open. Given, the group takes a held item by its heading too, which
     ///     must be a ``LazyReorderHeading``, and its rows are shown while it is open or the held item has opened it. Give
     ///     all items of the group all the same, also while it is closed. While it has no rows to show it takes an item by
-    ///     its heading alone, with no space of its own. See `lazyReorderHeadings(openAfter:close:takesDrop:)`. Left out:
-    ///     the rows are always shown, and the heading takes nothing.
+    ///     its heading alone, with no space of its own. See
+    ///     `lazyReorderHeadingBehavior(opensGroupAfter:closesGroup:acceptsDrop:)`. Left out: the rows are always shown,
+    ///     and the heading takes nothing.
     ///   - canDrag: whether an item can be dragged. One that can't is locked: its clicks and its menu
     ///     work, and others can still be moved past it. If left out, every item can be dragged. An item
     ///     that is locked while it is held is let go, with no move: at once if the lock is in the items or
     ///     in something `@Observable`, otherwise when the button goes up.
-    ///   - canDrop: whether an item of another group may be dropped into this one. Asked once for each drag,
+    ///   - acceptsDrop: whether an item of another group may be dropped into this one. Asked once for each drag,
     ///     when the item first comes to the group. Refused, the group shows no line and takes nothing. Within
     ///     its own group an item can always be moved. Left out: every item may. An item of another type than
     ///     those of this group is refused without asking, but taken where this is left out.
@@ -61,14 +62,14 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     alignment: .leading)` for the full width. Left out, or with nothing inside: a clear space 32
     ///     points high.
     public init(
-        _ data: Data, in group: GroupID, isOpen: Bool? = nil, canDrag: ((Data.Element) -> Bool)? = nil, canDrop: ((Data.Element) -> Bool)? = nil,
+        _ data: Data, in groupID: GroupID, isOpen: Bool? = nil, canDrag: ((Data.Element) -> Bool)? = nil, acceptsDrop: ((Data.Element) -> Bool)? = nil,
         @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }
     ) {
         self.data = data
-        self.group = group
+        self.groupID = groupID
         self.isOpen = isOpen
         self.canDrag = canDrag
-        self.canDrop = canDrop
+        self.acceptsDrop = acceptsDrop
         self.row = row
         self.empty = empty
     }
@@ -77,49 +78,49 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     public var body: some View {
         let data = data
         // Not observed by any view, so it is safe to write here.
-        let items = GroupItems.of(data).allowing(canDrag, in: data).taking(canDrop)
-        let _ = link.items = items
-        let _ = link.show = Self.show(data, read: items, row)
-        let _ = link.turn += 1
-        let _ = link.isOpen = isOpen
-        let _ = state?.note(link, for: group)
+        let items = GroupItems.read(from: data).withCanDrag(canDrag, in: data).withAcceptsDrop(acceptsDrop)
+        let _ = record.items = items
+        let _ = record.showContent = Self.makeShowContent(data, read: items, row)
+        let _ = record.updateCount += 1
+        let _ = record.isOpen = isOpen
+        let _ = state?.updateItems(record, for: groupID)
         // Only a group that opted in asks, and is evaluated when the held item opens or closes it.
-        let headed = isOpen == nil ? nil : state?.headings.group(group)
-        let _ = headed?.rows = link
+        let headed = isOpen == nil ? nil : state?.headings.status(of: groupID)
+        let _ = headed?.groupRecord = record
         let isOpened = headed?.isOpenedByDrag == true
-        let turn = link.turn
+        let turn = record.updateCount
         #if DEBUG
-        let _ = MissingContainer.tell(state == nil)
+        let _ = MissingContainer.warn(state == nil)
         #endif
         // One branch while it is shown for one reason or the other, so an app that opens it in its move keeps the rows.
         if isOpen.map({ $0 || isOpened }) ?? true {
             ForEach(data) { item in
-                RowHost(id: item.id, group: group, items: link, canDrag: canDrag?(item) ?? true, state: state, row: row(item))
+                RowHost(id: item.id, group: groupID, groupRecord: record, canDrag: canDrag?(item) ?? true, state: state, row: row(item))
                     // In this same update, when all groups were evaluated: nothing observed may be written before.
-                    .onChange(of: turn) { state?.follow() }
+                    .onChange(of: turn) { state?.updateRowsThatChangedGroup() }
             }
         }
         // A group that opted in has no space of its own: its heading takes the item, and once it has opened it, the space.
         if data.isEmpty, isOpen == nil || isOpened {
             // Another group in the same place is another space, though nothing that is seen changes.
-            EmptySpace(group: group, items: link, state: state, content: empty).id(SpaceID(group: group))
+            EmptyGroupView(group: groupID, groupRecord: record, state: state, content: empty).id(EmptyGroupID(group: groupID))
         }
     }
 
     /// Holds the items and the closure only: with the whole view it would hold itself, and a closed list stay in memory.
     /// - Parameter items: the same, as they were read.
-    static func show(_ data: Data, read items: GroupItems<Data.Element.ID>? = nil, _ row: @escaping (Data.Element) -> Row) -> (AnyObject, Data.Element.ID, Int) -> Bool {
+    static func makeShowContent(_ data: Data, read items: GroupItems<Data.Element.ID>? = nil, _ row: @escaping (Data.Element) -> Row) -> (AnyObject, Data.Element.ID, Int) -> Bool {
         { content, id, index in
             guard let content = content as? RowContent<Row> else { return false }
             if let items, let binding = items.binding {
                 // A list of bindings: the place each stands for may be gone when the row is asked for. A part of a
                 // binding makes its elements only then, so not even they are taken from it here.
-                let item = items.index(of: id, near: index).flatMap { binding($0).keeping(items.item($0)) as? Data.Element }
-                content.moved = { item.map(row) }
+                let item = items.index(of: id, near: index).flatMap { binding($0).fixed(to: items.item($0)) as? Data.Element }
+                content.contentFromNewGroup = { item.map(row) }
                 return true
             }
             // Looked up each time: a binding may have fewer items by then, or others.
-            content.moved = {
+            content.contentFromNewGroup = {
                 GroupItems(data).index(of: id, near: index).map { row(data[data.index(data.startIndex, offsetBy: $0)]) }
             }
             return true
@@ -151,11 +152,11 @@ extension LazyReorderForEach where GroupID == LazyReorderSingleGroup {
 
 #if DEBUG
 private enum MissingContainer {
-    private static var isTold = false
+    private static var hasWarned = false
 
-    static func tell(_ isMissing: Bool) {
-        guard isMissing, !isTold else { return }
-        isTold = true
+    static func warn(_ isMissing: Bool) {
+        guard isMissing, !hasWarned else { return }
+        hasWarned = true
         print("LazyReorder: a LazyReorderForEach has no lazyReorderContainer around it with the same types of ids, so its rows can't be dragged.")
     }
 }
@@ -164,30 +165,30 @@ private enum MissingContainer {
 /// Tells the container where a row is, and dims it while its item is held.
 struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: ViewModifier {
     let id: ItemID
-    let link: RowLink<ItemID, GroupID>
+    let record: RowRecord<ItemID, GroupID>
     /// Whether the app lets this item be dragged.
     let canDrag: Bool
     let state: DragState<ItemID, GroupID>?
 
     func body(content: Content) -> some View {
         // A row that is built while its item is held is dimmed in its first frame.
-        let isDimmed = link.isDimmed ?? (state?.isHeld(id, link) == true)
+        let isDimmed = record.isDimmed ?? (state?.isHeld(id, record) == true)
         // Not observed by any view, so it is safe to write here.
-        let _ = state?.allow(canDrag, id, link)
+        let _ = state?.updateCanDrag(canDrag, for: id, record)
         #if DEBUG
-        let _ = state?.rowsChecked += 1
+        let _ = state?.rowEvaluationCount += 1
         #endif
         content
-            .environment(\.rowHandles, link.handles)
+            .environment(\.rowHandles, record.handles)
             .coordinateSpace(.named(RowSpace()))
             .opacity(isDimmed ? 0.4 : 1)
             .onDrawnPlaceChange(in: ContainerSpace()) { place in
-                guard let group = link.group else { return }
-                link.size = place.size
-                state?.placed(RowFrame(id: id, group: group, frame: place.frame, visible: place.visible), link, isInWindow: place.isInWindow)
+                guard let group = record.groupID else { return }
+                record.size = place.size
+                state?.placed(RowFrame(id: id, group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
             }
-            .onAppear { state?.appeared(id, link) }
-            .onDisappear { state?.disappeared(id, link) }
+            .onAppear { state?.appeared(id, record) }
+            .onDisappear { state?.disappeared(id, record) }
     }
 }
 

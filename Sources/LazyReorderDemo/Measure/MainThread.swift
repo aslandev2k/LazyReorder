@@ -7,25 +7,25 @@ nonisolated struct Turn: Codable, Equatable, Sendable {
     let start: Double
     let end: Double
     /// Processor time in between, in seconds.
-    let work: Double
+    let workSeconds: Double
 
     /// The most work in one turn that ran, at least in part, in the given time.
-    static func mostWork(in turns: [Turn], from: Double, to: Double) -> Double {
-        turns.filter { $0.end > from && $0.start < to }.map(\.work).max() ?? 0
+    static func mostWorkSeconds(in turns: [Turn], from: Double, to: Double) -> Double {
+        turns.filter { $0.end > from && $0.start < to }.map(\.workSeconds).max() ?? 0
     }
 }
 
 /// One call of the display to the main thread, for one frame.
 nonisolated struct Tick: Codable, Equatable, Sendable {
     /// When the frame began, in seconds of the media clock.
-    let frame: Double
+    let frameStart: Double
     /// When the main thread came to it.
-    let served: Double
+    let servedAt: Double
 }
 
-nonisolated enum MainThreadStops {
+nonisolated enum MainThreadStalls {
     /// The stretches of time in which the main thread was late for a frame by one or more. What
-    /// overlaps is one stop: that is what is seen.
+    /// overlaps is one stall: that is what is seen.
     ///
     /// Late is a turn longer than a frame, a tick whose turn ends after its frame, and a frame the
     /// display never got to call for.
@@ -33,23 +33,23 @@ nonisolated enum MainThreadStops {
     static func find(turns: [Turn], ticks: [Tick], from: Double, to: Double, until: Double, period: Double) -> [ClosedRange<Double>] {
         var late = turns.filter { $0.end - $0.start > period }.map { $0.start...$0.end }
         for tick in ticks {
-            guard let turn = turns.first(where: { $0.start <= tick.served && $0.end >= tick.served }) else { continue }
-            if turn.end > tick.frame + period { late.append(tick.frame...turn.end) }
+            guard let turn = turns.first(where: { $0.start <= tick.servedAt && $0.end >= tick.servedAt }) else { continue }
+            if turn.end > tick.frameStart + period { late.append(tick.frameStart...turn.end) }
         }
-        let frames = ticks.map(\.frame)
+        let frames = ticks.map(\.frameStart)
         for (one, next) in zip(frames, frames.dropFirst()) where ((next - one) / period).rounded() >= 2 {
             late.append((one + period)...next)
         }
         if let last = frames.last { if ((until - last) / period).rounded() >= 3 { late.append((last + period)...until) } }
         else if from < until { late.append(from...until) }
 
-        var stops: [ClosedRange<Double>] = []
+        var stalls: [ClosedRange<Double>] = []
         for one in late.sorted(by: { $0.lowerBound < $1.lowerBound }) where one.upperBound > from && one.lowerBound < to {
-            if let last = stops.last, one.lowerBound <= last.upperBound {
-                stops[stops.count - 1] = last.lowerBound...max(last.upperBound, one.upperBound)
-            } else { stops.append(one) }
+            if let last = stalls.last, one.lowerBound <= last.upperBound {
+                stalls[stalls.count - 1] = last.lowerBound...max(last.upperBound, one.upperBound)
+            } else { stalls.append(one) }
         }
-        return stops
+        return stalls
     }
 }
 
@@ -64,42 +64,42 @@ final class MainThreadWatch: NSObject {
     var onTick: (() -> Void)?
 
     private var observers: [CFRunLoopObserver] = []
-    private var link: CADisplayLink?
+    private var displayLink: CADisplayLink?
     private var turnStart: (at: Double, work: Double)?
 
     func start(on screen: NSScreen) {
         stop()
         // First after waking and last before sleeping, so that layout and drawing of the turn are inside.
-        observe(.afterWaiting, order: .min) { $0.turnStart = (CACurrentMediaTime(), Clock.threadWork()) }
+        observe(.afterWaiting, order: .min) { $0.turnStart = (CACurrentMediaTime(), RecordingClock.threadCPUSeconds()) }
         observe(.beforeWaiting, order: .max) { watch in
             guard let start = watch.turnStart else { return }
-            watch.ended.append(Turn(start: start.at, end: CACurrentMediaTime(), work: Clock.threadWork() - start.work))
+            watch.ended.append(Turn(start: start.at, end: CACurrentMediaTime(), workSeconds: RecordingClock.threadCPUSeconds() - start.work))
             watch.turnStart = nil
         }
-        let link = screen.displayLink(target: self, selector: #selector(tick))
+        let displayLink = screen.displayLink(target: self, selector: #selector(tick))
         let most = Float(screen.maximumFramesPerSecond)
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: most, maximum: most, preferred: most)
-        link.add(to: .main, forMode: .common)
-        self.link = link
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: most, maximum: most, preferred: most)
+        displayLink.add(to: .main, forMode: .common)
+        self.displayLink = displayLink
     }
 
     func stop() {
         observers.forEach { CFRunLoopRemoveObserver(CFRunLoopGetMain(), $0, .commonModes) }
         observers = []
-        link?.invalidate()
-        link = nil
+        displayLink?.invalidate()
+        displayLink = nil
         turnStart = nil
     }
 
     /// All turns, with the one that runs now up to this moment.
     var turns: [Turn] {
-        ended + (turnStart.map { [Turn(start: $0.at, end: CACurrentMediaTime(), work: Clock.threadWork() - $0.work)] } ?? [])
+        ended + (turnStart.map { [Turn(start: $0.at, end: CACurrentMediaTime(), workSeconds: RecordingClock.threadCPUSeconds() - $0.work)] } ?? [])
     }
 
     /// Forgets what was over before a time.
     func clear(before time: Double) {
         ended.removeAll { $0.end < time }
-        ticks.removeAll { $0.frame < time - 0.1 }
+        ticks.removeAll { $0.frameStart < time - 0.1 }
     }
 
     private func observe(_ activity: CFRunLoopActivity, order: CFIndex, _ note: @escaping (MainThreadWatch) -> Void) {
@@ -111,8 +111,8 @@ final class MainThreadWatch: NSObject {
         observers.append(observer)
     }
 
-    @objc private func tick(_ link: CADisplayLink) {
-        ticks.append(Tick(frame: link.timestamp, served: CACurrentMediaTime()))
+    @objc private func tick(_ displayLink: CADisplayLink) {
+        ticks.append(Tick(frameStart: displayLink.timestamp, servedAt: CACurrentMediaTime()))
         onTick?()
     }
 }

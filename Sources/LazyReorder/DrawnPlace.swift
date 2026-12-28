@@ -4,29 +4,29 @@ extension View {
     /// Tells where this view is drawn, also while the app animates it.
     ///
     /// For a view that is upright in the space: one place is told for each step of a scroll, so it is read once.
-    func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, _ told: @escaping (DrawnPlace) -> Void) -> some View {
-        overDrawn {
+    func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, _ onChange: @escaping (DrawnPlace) -> Void) -> some View {
+        withEdgeProbes {
             Color.clear.overlay(alignment: .bottom) {
-                DrawnEdge { DrawnPlace(edge: $0, in: .named(space), isInWindow: $0.bounds(of: .named(space)) == nil) } told: { told($0) }
+                DrawnEdge { DrawnPlace(edge: $0, in: .named(space), isInWindow: $0.bounds(of: .named(space)) == nil) } onChange: { onChange($0) }
             }
         }
     }
 
     /// The same in the window, so also when what is around the view moves it.
-    func onDrawnWindowPlaceChange(_ told: @escaping (DrawnPlace) -> Void) -> some View {
-        overDrawn {
-            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, in: .global) } told: { told($0) } }
+    func onDrawnWindowPlaceChange(_ onChange: @escaping (DrawnPlace) -> Void) -> some View {
+        withEdgeProbes {
+            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, in: .global) } onChange: { onChange($0) } }
         }
     }
 
     /// Tells the box around this view as it is drawn, also turned or mirrored.
     ///
     /// All four corners are those of its two edges, so the box is the one around both. Each is told alone.
-    func onDrawnEdgeChange<Space: Hashable & Sendable>(in space: Space, _ told: @escaping (VerticalEdge, CGRect) -> Void) -> some View {
-        overDrawn {
+    func onDrawnEdgeChange<Space: Hashable & Sendable>(in space: Space, _ onChange: @escaping (VerticalEdge, CGRect) -> Void) -> some View {
+        withEdgeProbes {
             Color.clear
-                .overlay(alignment: .top) { DrawnEdge { $0.frame(in: .named(space)) } told: { told(.top, $0) } }
-                .overlay(alignment: .bottom) { DrawnEdge { $0.frame(in: .named(space)) } told: { told(.bottom, $0) } }
+                .overlay(alignment: .top) { DrawnEdge { $0.frame(in: .named(space)) } onChange: { onChange(.top, $0) } }
+                .overlay(alignment: .bottom) { DrawnEdge { $0.frame(in: .named(space)) } onChange: { onChange(.bottom, $0) } }
         }
     }
 
@@ -36,7 +36,7 @@ extension View {
     ///
     /// A group stands on whole pixels, and its lower edge too: a row could then end a pixel below the start of the next
     /// one. These views show nothing, so they can have pixels that are as good as none: rows that touch are told so.
-    private func overDrawn(@ViewBuilder _ edges: () -> some View) -> some View {
+    private func withEdgeProbes(@ViewBuilder _ edges: () -> some View) -> some View {
         // Nobody needs the size, but SwiftUI (macOS 27.3) needs something to be told of the view itself where an `if` or a
         // `switch` is around what it shows. Without that a text field in a row is another one, with no focus, once its
         // item goes to another group (`theFocusStaysInARowThatGoesToAnotherGroup`), and a second empty group is not
@@ -59,15 +59,15 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
     /// In its own points: others than those of the frame when the list is scaled.
     let size: CGSize
     /// The part of the space in which its list can be seen. `nil`: the list does not scroll.
-    let visible: CGRect?
-    /// SwiftUI does not find the space, and `frame` and `visible` are in the window: so it is for a view in a column of a
+    let viewport: CGRect?
+    /// SwiftUI does not find the space, and `frame` and `viewport` are in the window: so it is for a view in a column of a
     /// split view that the space is around (macOS 27.3).
     var isInWindow = false
 
-    init(frame: CGRect, size: CGSize, visible: CGRect? = nil) {
+    init(frame: CGRect, size: CGSize, viewport: CGRect? = nil) {
         self.frame = frame
         self.size = size
-        self.visible = visible
+        self.viewport = viewport
     }
 
     /// - Parameter edge: of the view at the lower edge.
@@ -80,7 +80,7 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
         let height = own.maxY * scale.height
         frame = CGRect(x: end.minX, y: end.maxY - height, width: end.width, height: height)
         // Told in its own points, from its own corner.
-        visible = edge.bounds(of: .scrollView).map {
+        viewport = edge.bounds(of: .scrollView).map {
             CGRect(
                 x: end.minX + $0.minX * scale.width, y: end.minY + $0.minY * scale.height,
                 width: $0.width * scale.width, height: $0.height * scale.height
@@ -89,11 +89,11 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
     }
 
     /// A place in the window, counted from this view.
-    func inside(_ place: CGRect) -> CGRect { place.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+    func convertFromWindow(_ place: CGRect) -> CGRect { place.offsetBy(dx: -frame.minX, dy: -frame.minY) }
 
     /// The same view at another place, as large as it was.
     func moved(to origin: CGPoint) -> DrawnPlace {
-        DrawnPlace(frame: CGRect(origin: origin, size: frame.size), size: size, visible: visible)
+        DrawnPlace(frame: CGRect(origin: origin, size: frame.size), size: size, viewport: viewport)
     }
 
     /// A point of the view, in its own points, that stays where it is in the space while the view goes to another place.
@@ -112,12 +112,12 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
 /// One point at an edge of a view.
 private struct DrawnEdge<Value: Equatable & Sendable>: View {
     let read: @Sendable (GeometryProxy) -> Value
-    let told: (Value) -> Void
+    let onChange: (Value) -> Void
 
     var body: some View {
         Color.clear
             .frame(height: 1)
-            .onGeometryChange(for: Value.self, of: read, action: told)
+            .onGeometryChange(for: Value.self, of: read, action: onChange)
             .geometryGroup()
     }
 }

@@ -6,19 +6,19 @@ struct PlaceGuessTests {
     private let list = CGRect(x: 0, y: 0, width: 200, height: 200)
 
     /// Rows of 40 from the top of a list, by their groups.
-    private func rows(_ groups: [String], in list: CGRect) -> [SpaceFrame<String>] {
-        groups.enumerated().map { SpaceFrame(group: $1, frame: CGRect(x: list.minX, y: CGFloat($0) * 40, width: list.width, height: 40), visible: list) }
+    private func rows(_ groups: [String], in list: CGRect) -> [EmptyGroupFrame<String>] {
+        groups.enumerated().map { EmptyGroupFrame(group: $1, frame: CGRect(x: list.minX, y: CGFloat($0) * 40, width: list.width, height: 40), viewport: list) }
     }
 
     /// Of the row at 80 to 120, where the list is seen.
-    private func guess(_ shown: [String], beside other: [String] = [], _ groups: [(String, Int?)], at place: (CGFloat, CGFloat)?) -> [Int] {
-        let own = rows(shown, in: list), row = RowFrame(id: 1, group: own[2].group, frame: own[2].frame, visible: list)
-        return PlaceGuess.indexes(
+    private func guess(_ shown: [String], beside other: [String] = [], _ groups: [(String, Int?)], at offsetAndHeight: (CGFloat, CGFloat)?) -> [Int] {
+        let own = rows(shown, in: list), row = RowFrame(id: 1, group: own[2].group, frame: own[2].frame, viewport: list)
+        return PlaceGuess.likelyIndexes(
             of: row, among: own + rows(other, in: list.offsetBy(dx: 300, dy: 0)), count: groups.first { $0.0 == row.group }.flatMap(\.1) ?? 0,
             groups: {
                 #expect(Set(shown).count == 1, "what is in view tells it: thousands of groups are not asked for")
                 return groups.map { (id: $0.0, count: $0.1) }
-            }, at: place
+            }, at: offsetAndHeight
         )
     }
 

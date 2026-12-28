@@ -10,52 +10,52 @@ import SwiftUI
 struct RowHost<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable, Row: View>: View {
     let id: ItemID
     let group: GroupID
-    let items: GroupLink<ItemID>
+    let groupRecord: GroupRecord<ItemID>
     /// Whether the app lets this item be dragged.
     let canDrag: Bool
     let state: DragState<ItemID, GroupID>?
     let row: Row
-    @State private var link = RowLink<ItemID, GroupID>()
+    @State private var record = RowRecord<ItemID, GroupID>()
     @State private var content = RowContent<Row>()
 
     var body: some View {
         // Not observed by any view, so it is safe to write here.
-        let _ = link.content = content
-        let _ = link.hasMoved ? () : link.enter(group, items)
-        (content.row() ?? row).modifier(ReorderRow(id: id, link: link, canDrag: link.lock?() ?? canDrag, state: state))
+        let _ = record.content = content
+        let _ = record.hasChangedGroup ? () : record.moveToGroup(group, groupRecord)
+        (content.row() ?? row).modifier(ReorderRow(id: id, record: record, canDrag: record.canDragInNewGroup?() ?? canDrag, state: state))
     }
 }
 
 /// What a row shows since its item went to another group. `nil`: it never did, and its `ForEach` tells it.
 @Observable final class RowContent<Row> {
     /// Asks the closure of the group it is in. `nil` from it: the item is not there any more.
-    var moved: (() -> Row?)?
-    @ObservationIgnored private var last: Row?
+    var contentFromNewGroup: (() -> Row?)?
+    @ObservationIgnored private var lastContent: Row?
 
     /// Called while the row is evaluated, so that a change of what the app's closure reads is seen here too.
     func row() -> Row? {
-        if let new = moved?() { last = new }
-        return last
+        if let new = contentFromNewGroup?() { lastContent = new }
+        return lastContent
     }
 }
 
 /// The items of a group as its view knows them. SwiftUI keeps that view when the group is deleted, and
 /// shows it again when the group comes back, with nothing evaluated.
-final class GroupLink<ItemID: Hashable> {
+final class GroupRecord<ItemID: Hashable> {
     var items: GroupItems<ItemID>?
     /// Which group it was last. In sections by their place it may be another one after each update.
-    var group: AnyHashable?
+    var groupID: AnyHashable?
     /// Whether the app has the group open. `nil`: it did not opt in.
     var isOpen: Bool?
     /// Gives a row that came from another group its content: a `RowContent`, the item, and its place in this group.
     /// - Returns: `false` when the rows of this group are of another type.
-    var show: ((AnyObject, ItemID, Int) -> Bool)?
+    var showContent: ((AnyObject, ItemID, Int) -> Bool)?
 
     /// Where an item of the group was last found: the next one that is looked for is mostly beside it.
-    var found = 0
+    var lastFoundIndex = 0
 
     /// Counts the updates of the group.
-    var turn = 0
+    var updateCount = 0
 
     init(_ items: GroupItems<ItemID>? = nil) { self.items = items }
 }

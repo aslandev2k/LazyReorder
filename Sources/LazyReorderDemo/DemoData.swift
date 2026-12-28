@@ -52,17 +52,17 @@ extension DemoGroup {
 
 /// The two lists of the window, as plain values.
 nonisolated struct DemoLists: Equatable, Sendable {
-    var long: [DemoGroup]
-    var short: [DemoGroup]
+    var firstList: [DemoGroup]
+    var secondList: [DemoGroup]
 
     static func sample(heights: DemoHeights = .mixed) -> DemoLists {
         DemoLists(
-            long: DemoGroup.sample(items: 10_000, groups: 20, heights: heights),
-            short: DemoGroup.sample(items: 10, groups: 3, heights: heights, firstID: 100_000)
+            firstList: DemoGroup.sample(items: 10_000, groups: 20, heights: heights),
+            secondList: DemoGroup.sample(items: 10, groups: 3, heights: heights, firstID: 100_000)
         )
     }
 
-    var itemCount: Int { (long + short).reduce(0) { $0 + $1.items.count } }
+    var itemCount: Int { (firstList + secondList).reduce(0) { $0 + $1.items.count } }
 
     /// Takes an item out and puts it before another one, or at the end of the group.
     /// Returns whether the order is another one now. It is not when the item is dropped on its own
@@ -81,7 +81,7 @@ nonisolated struct DemoLists: Equatable, Sendable {
     }
 
     /// Returns whether there was something to change.
-    mutating func apply(_ change: HoldChange) -> Bool {
+    mutating func apply(_ change: ChangeWhileHeld) -> Bool {
         switch change {
         case .height(let id):
             guard let place = place(of: id) else { return false }
@@ -90,7 +90,7 @@ nonisolated struct DemoLists: Equatable, Sendable {
             guard let place = place(of: id) else { return false }
             self[place.list][place.group].items.remove(at: place.index)
         case .add(let id):
-            guard let place = place(of: id), let last = (long + short).flatMap(\.items).map(\.id).max() else { return false }
+            guard let place = place(of: id), let last = (firstList + secondList).flatMap(\.items).map(\.id).max() else { return false }
             let item = DemoItem(id: last + 1, height: 40, hue: DemoItem.hue(of: last + 1))
             self[place.list][place.group].items.insert(item, at: place.index + 1)
         }
@@ -126,7 +126,7 @@ nonisolated struct DemoLists: Equatable, Sendable {
         return nil
     }
 
-    private static let all: [WritableKeyPath<DemoLists, [DemoGroup]> & Sendable] = [\.long, \.short]
+    private static let all: [WritableKeyPath<DemoLists, [DemoGroup]> & Sendable] = [\.firstList, \.secondList]
 
     private subscript(list: WritableKeyPath<DemoLists, [DemoGroup]>) -> [DemoGroup] {
         get { self[keyPath: list] }
