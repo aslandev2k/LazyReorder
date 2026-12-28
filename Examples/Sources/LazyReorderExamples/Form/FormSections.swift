@@ -1,11 +1,11 @@
 import LazyReorder
 import SwiftUI
 
-/// The form: one list with a group for each section, whose headings stay in view.
+/// The form: one list with a group for each section, whose headings stay in view, and its map beside it.
 struct FormSections: View {
     let editor: FormEditor
-    let refusals: RefusalReasons<FormGroupID>
     let drag: FormDragState
+    let refusals: RefusalReasons<FormGroupID>
     @FocusState.Binding var focus: FormFocus?
 
     var body: some View {
@@ -13,76 +13,55 @@ struct FormSections: View {
         let questionnaire = editor.questionnaire, numbers = questionnaire.questionNumbersByBlockID
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10, pinnedViews: .sectionHeaders) {
+                LazyVStack(alignment: .leading, spacing: FormSpace.part, pinnedViews: .sectionHeaders) {
                     ForEach(questionnaire.groups.filter { $0.id != .bank }) { group in
                         Section {
                             LazyReorderForEach(group.blocks, in: group.id, canDrag: { !$0.kind.isLocked }) { block in
                                 FormBlockRow(
-                                    block: block, isInBank: false, number: numbers[block.id],
-                                    conditionNote: note(of: block, questionnaire, numbers), isNotchedIntoBlockAbove: isBelowItsQuestion(block, questionnaire),
-                                    editor: editor, focus: $focus
+                                    block: block, groupID: group.id,
+                                    note: questionnaire.note(on: block, askedQuestionNumber: block.condition.flatMap { numbers[$0.questionID] }),
+                                    number: numbers[block.id], editor: editor, drag: drag, focus: $focus
                                 )
                             } empty: {
-                                FormEmptySpace(groupID: group.id, text: "Nothing asked here yet")
+                                FormEmptySpace(groupID: group.id, text: "Nothing is asked here yet", advice: "Drop a question here, there is room for six.")
                             }
                         } header: {
-                            LazyReorderHeading(of: group.id) { FormSectionHeading(group: group, drag: drag) }
+                            LazyReorderHeading(of: group.id) {
+                                FormHeading(title: group.id.title) {
+                                    FormRoomNote(section: group.id, room: questionnaire.roomSentence(for: group.id), drag: drag, refusals: refusals)
+                                }
+                                .padding(.bottom, FormSpace.part)
+                                .background(FormColor.ground)
+                                // Else a click on it would reach the block that lies hidden below.
+                                .contentShape(.rect)
+                                .onTapGesture {}
+                                // The space of the list is there already.
+                                .padding(.bottom, -FormSpace.part)
+                            }
+                        } footer: {
+                            // With the space of the list before and after it, a section begins 24 points below the last one.
+                            Color.clear.frame(height: 0)
                         }
                     }
                 }
             }
-            .contentMargins(.horizontal, FormColumns.margin, for: .scrollContent)
-            .contentMargins(.bottom, FormColumns.margin, for: .scrollContent)
+            .contentMargins(.bottom, FormSpace.section, for: .scrollContent)
             .onChange(of: editor.blockToShow) { _, shown in
                 // In the middle, so that the heading that stays in view does not lie over it.
                 if let shown { Task { proxy.scrollTo(shown.blockID, anchor: .center) } }
             }
         }
-        .overlay(alignment: .bottom) {
-            ZStack { ForEach(FormGroupID.sections, id: \.self) { FormRefusalSign(groupID: $0, refusals: refusals) } }
-        }
-    }
-
-    private func note(of block: FormBlock, _ questionnaire: FormQuestionnaire, _ numbers: [String: Int]) -> String? {
-        guard let condition = block.condition, let number = numbers[condition.questionID],
-              let answer = questionnaire.block(withID: condition.questionID)?.options.first(where: { $0.id == condition.optionID })
-        else { return nil }
-        return "Shown if question \(number) is “\(answer.text)”"
-    }
-
-    private func isBelowItsQuestion(_ block: FormBlock, _ questionnaire: FormQuestionnaire) -> Bool {
-        guard let condition = block.condition else { return false }
-        return questionnaire.blockNotched(intoBlockID: condition.questionID)?.id == block.id
-    }
-}
-
-/// The name of a section, and six holes with a peg for each of its questions.
-private struct FormSectionHeading: View {
-    let group: FormGroup
-    let drag: FormDragState
-
-    var body: some View {
-        let questions = group.blocks.filter(\.kind.asksQuestion)
-        HStack(spacing: 12) {
-            Text(group.id.title).font(.form(22, .black)).foregroundStyle(FormColor.bone).lineLimit(1).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            HStack(spacing: 4) {
-                ForEach(0..<FormRules.questionLimitPerSection, id: \.self) { index in
-                    Circle()
-                        .fill(questions.indices.contains(index) ? questions[index].kind.paint.face : FormColor.recess)
-                        .frame(width: 12, height: 12)
-                }
+        .overlay(alignment: .bottom) { FormListEnd(ground: FormColor.ground) }
+        .overlay(alignment: .topTrailing) {
+            FormMap(questionnaire: questionnaire, selectedBlockID: editor.selectedBlockID, drag: drag) { blockID in
+                editor.select(blockID)
+                editor.show(blockID)
+                focus = .lists
             }
-            .accessibilityHidden(true)
-            Text("\(questions.count) of \(FormRules.questionLimitPerSection)")
-                .font(.form(13, .bold))
-                .monospacedDigit()
-                .foregroundStyle(FormColor.quiet)
-                .help("A section takes six questions at most")
+            // In the middle between this column and the next one, beside the first block.
+            .frame(width: FormSpace.area)
+            .padding(.top, FormSize.heading)
+            .offset(x: FormSpace.area)
         }
-        .frame(height: 48)
-        .frame(maxWidth: .infinity)
-        // As wide as the list: the blocks go by below it.
-        .background { FormSectionMark(groupID: group.id, drag: drag).padding(.horizontal, -FormColumns.margin) }
     }
 }

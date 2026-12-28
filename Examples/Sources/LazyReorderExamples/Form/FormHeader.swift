@@ -1,48 +1,36 @@
 import SwiftUI
 
-/// The name of the form, its numbers, and what works on all of it. No control in the top 52 points: the window's title
-/// bar lies there.
+/// The name of the form, whether it is ready, and what works on all of it. No control in the top 52 points: the window's
+/// title bar lies there.
 struct FormHeader: View {
     let editor: FormEditor
+    let margin: CGFloat
     @Binding var showsHelp: Bool
     @FocusState.Binding var focus: FormFocus?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Tell us about your day")
-                .font(.form(38, .black))
-                .tracking(-0.5)
-                .foregroundStyle(FormColor.bone)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-                .frame(height: 46)
-                .padding(.top, 14)
-            HStack(spacing: 8) {
-                numbers
-                Spacer(minLength: 16)
-                controls
+        // The buttons are higher than the sentence, and stand on its baseline.
+        HStack(alignment: .lastTextBaseline, spacing: FormSpace.word) {
+            VStack(alignment: .leading, spacing: FormSpace.line) {
+                Text("Tell us about your day")
+                    .font(.formTitle)
+                    .foregroundStyle(FormColor.bone)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                FormReadiness(editor: editor)
             }
-            .frame(height: 32)
-            .padding(.top, 4)
-            .padding(.bottom, 16)
+            Spacer(minLength: 0)
+            controls
         }
-        .padding(.horizontal, FormColumns.margin)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .topTrailing) { FormHeaderShelf() }
-    }
-
-    private var numbers: some View {
-        let questionnaire = editor.questionnaire
-        let count = questionnaire.questionNumbersByBlockID.count, minutes = questionnaire.minutesToAnswer
-        return Text("\(count) \(count == 1 ? "question" : "questions"), about \(minutes) \(minutes == 1 ? "minute" : "minutes")")
-            .font(.form(15, .bold))
-            .monospacedDigit()
-            .foregroundStyle(FormColor.quiet)
-            .lineLimit(1)
+        .padding(.top, FormSpace.section)
+        // The text stands on the edge of the library's texts below.
+        .padding(.leading, margin + FormSpace.textEdge)
+        .padding(.trailing, margin)
+        .padding(.bottom, FormSpace.area)
     }
 
     private var controls: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: FormSpace.word) {
             Button { editor.keepingFocus($focus) { editor.undo() } } label: { Image(systemName: "arrow.uturn.backward") }
                 .disabled(!editor.canUndo)
                 .help("Undo (Command-Z)")
@@ -52,58 +40,45 @@ struct FormHeader: View {
                 .help("Redo (Shift-Command-Z)")
                 .accessibilityLabel("Redo")
             Button("Start over") { editor.startOver() }
-                .disabled(editor.isPreviewOnly)
-                .help("Back to the first form. You can undo it.")
+                .disabled(editor.isFormLocked)
+                .help("Go back to the form you started with. You can undo it.")
+            Button(editor.isFormLocked ? "Unlock form" : "Lock form") { editor.isFormLocked.toggle() }
+                .help(editor.isFormLocked ? "Lets you move and edit the questions again" : "Keeps the form as it is: nothing can be moved or edited")
             Button("What to try") { showsHelp = true }
-            Toggle("Preview only", isOn: Bindable(editor).isPreviewOnly)
-                .toggleStyle(FormSwitchStyle())
-                .help("Turns editing and dragging off")
-                .padding(.leading, 8)
         }
         .buttonStyle(FormButtonStyle())
         .fixedSize()
     }
 }
 
-/// A shelf with blocks nearly the color of the ground, above the controls.
-private struct FormHeaderShelf: View {
-    private static let kinds: [FormBlockKind] = [.consent, .longText, .date, .shortText, .rating, .choice, .welcome]
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            ForEach(Self.kinds, id: \.self) { kind in
-                FormPieceShape(kind: kind, partCount: 3, isCutOnBothSides: true, cornerRadius: 3)
-                    .fill(FormColor.raised.opacity(0.7))
-                    .frame(width: 40, height: kind == .consent ? 20 : 36)
-            }
-        }
-        .padding(.top, 16)
-        .padding(.trailing, FormColumns.margin)
-        .accessibilityHidden(true)
-    }
-}
-
-/// The floor all columns stand on: what was done last, and the keys.
-struct FormGroundSlab: View {
+/// How long the form is, and whether it can go out to visitors. Where words are missing, a click leads to the first such
+/// place.
+private struct FormReadiness: View {
     let editor: FormEditor
 
     var body: some View {
-        HStack(spacing: 24) {
-            LastActionText(message: editor.lastAction)
-                .font(.form(13, .bold))
-                .foregroundStyle(FormColor.bone)
-            Spacer(minLength: 0)
-            if !editor.isPreviewOnly {
-                Text("Arrows select, Option-arrows move")
-                    .font(.form(12, .semibold))
-                    .foregroundStyle(FormColor.quiet)
-                    .lineLimit(1)
-                    .fixedSize()
+        let blockIDs = editor.questionnaire.blockIDsMissingWords
+        HStack(alignment: .firstTextBaseline, spacing: FormSpace.line) {
+            Text("A form with \(editor.questionnaire.lengthSentence).\(blockIDs.isEmpty ? " Ready for visitors." : "")").foregroundStyle(FormColor.quiet)
+            if let first = blockIDs.first {
+                Button {
+                    editor.select(first)
+                    editor.show(first)
+                } label: {
+                    Text(blockIDs.count == 1 ? "1 block still needs words" : "\(blockIDs.count) blocks still need words")
+                        .underline()
+                        .foregroundStyle(FormColor.needsYou)
+                        // Easier to hit, and no higher than the words beside it.
+                        .padding(.vertical, FormSpace.line)
+                        .contentShape(.rect)
+                        .padding(.vertical, -FormSpace.line)
+                }
+                .buttonStyle(FormQuietButtonStyle())
+                .help("Show the first one")
             }
         }
-        .padding(.horizontal, FormColumns.margin)
-        .frame(height: FormColumns.groundHeight)
-        .background(FormColor.raised)
-        .overlay(alignment: .top) { FormColor.edge.frame(height: 3) }
+        .font(.formText)
+        .monospacedDigit()
+        .lineLimit(1)
     }
 }

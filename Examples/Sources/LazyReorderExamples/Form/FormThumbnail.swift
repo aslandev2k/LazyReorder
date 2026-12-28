@@ -1,27 +1,25 @@
 import SwiftUI
 
-/// The page in small, for the sidebar: a few blocks of the tower on the aubergine floor.
+/// The page in small, for the sidebar: three blocks that click together.
 struct FormThumbnail: View {
-    private static let rows: [[(kind: FormBlockKind, width: CGFloat, height: CGFloat)]] = [
-        [(.welcome, 11, 8), (.rating, 12, 12), (.consent, 12, 6)],
-        [(.shortText, 10, 10), (.choice, 12, 16)],
-        [(.date, 11, 13), (.longText, 12, 13)],
-    ]
+    private static let kinds: [FormBlockKind] = [.shortText, .choice, .longText]
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 1) {
-            ForEach(Self.rows.indices, id: \.self) { column in
-                VStack(spacing: 0) {
-                    ForEach(Self.rows[column].indices, id: \.self) { row in
-                        let piece = Self.rows[column][row]
-                        FormPiece(kind: piece.kind, partCount: 3, isCutOnBothSides: true, cornerRadius: 1, sideHeight: 1)
-                            .frame(width: piece.width, height: piece.height)
-                    }
+        VStack(spacing: 2) {
+            ForEach(Self.kinds, id: \.self) { kind in
+                HStack(spacing: 0) {
+                    kind.paint.face.frame(width: 6)
+                    FormColor.edge.overlay(alignment: .leading) { Capsule().fill(FormColor.quiet).frame(width: 14, height: 2).offset(x: 4) }
                 }
+                .frame(width: 32, height: 7)
+                .clipShape(.rect(cornerRadius: 2))
+                .overlay(alignment: .bottomLeading) {
+                    if kind != .longText { kind.paint.face.frame(width: 3, height: 3).offset(x: 1.5, y: 3) }
+                }
+                .zIndex(1)
             }
         }
-        .padding(.bottom, 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(FormColor.ground, in: .rect(cornerRadius: 4))
     }
 }

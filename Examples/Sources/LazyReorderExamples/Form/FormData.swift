@@ -8,7 +8,7 @@ enum FormData {
     ])
 
     private static let aboutYou = [
-        FormBlock(id: "welcome", kind: .welcome, title: "Hello, explorer!", helpText: "A few questions about your day at the museum. Parents may help."),
+        FormBlock(id: "welcome", kind: .welcome, title: "Hello, explorer!", helpText: "A few questions about your day at the museum."),
         FormBlock(id: "name", kind: .shortText, title: "What should we call you?", helpText: "Your first name, or one you made up."),
         choice("age", "How old are you?", "It helps us build rooms for everybody.", ["Under 5", "5 to 7", "8 to 10", "11 to 13", "14 or older"]),
         choice("school", "Did you come with your school?", "Clubs and holiday camps count too.", ["Yes", "No"]),
@@ -28,7 +28,7 @@ enum FormData {
             id: "fun", kind: .rating, title: "How much fun was it?", helpText: "Climb as high as you like.",
             lowestGradeName: "Not much", highestGradeName: "Best day ever"
         ),
-        choice("broken", "Did anything not work?", "Things that get touched all day get tired.", ["Yes", "No", "I'm not sure"]),
+        choice("broken", "Did anything not work?", "Things that get touched all day get tired.", ["Yes", "No", "I’m not sure"]),
         FormBlock(
             id: "what broke", kind: .longText, title: "What was broken, and where was it?", helpText: "We fix it the same evening.",
             condition: FormCondition(questionID: "broken", optionID: "Yes")
@@ -38,9 +38,9 @@ enum FormData {
     private static let closing = [
         FormBlock(
             id: "read out", kind: .statement, title: "Every idea gets read out loud",
-            helpText: "On Monday mornings, by somebody in a lab coat. Last year a visitor of six asked for a slide between the floors. It opens in spring."
+            helpText: "On Monday mornings, by somebody in a lab coat. Last year a visitor of six asked for a slide. It opens in spring."
         ),
-        FormBlock(id: "own room", kind: .longText, title: "If you could build a room here, what would be in it?", helpText: "Nothing is too big, too loud or too wet."),
+        FormBlock(id: "own room", kind: .longText, title: "What would you build here, if you could?", helpText: "Nothing is too big, too loud or too wet."),
         FormBlock(
             id: "again", kind: .rating, title: "Would you come again?", helpText: "The top step means tomorrow.",
             lowestGradeName: "Never", highestGradeName: "Tomorrow"

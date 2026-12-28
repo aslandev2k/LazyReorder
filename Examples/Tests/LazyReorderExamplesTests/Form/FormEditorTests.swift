@@ -38,7 +38,7 @@ struct FormEditorTests {
         editor.moveSelected(stepsForward: -1)
         #expect(ids(editor, .aboutYou).last == "class")
         editor.moveSelected(stepsForward: -1)
-        #expect(ids(editor, .aboutYou).last == "class" && editor.lastAction.contains("comes after it"), "and it says why not further")
+        #expect(ids(editor, .aboutYou).last == "class" && editor.notice?.text.contains("below that one") == true, "and it says why not further")
     }
 
     @Test func aBlockOfTheBankGoesIntoTheFirstSectionThatTakesIt() {
@@ -54,10 +54,10 @@ struct FormEditorTests {
         #expect(ids(editor, .yourVisit).last == "town")
         editor.select("school")
         editor.moveSelectedToBank()
-        #expect(ids(editor, .aboutYou).contains("school") && editor.lastAction.hasPrefix("Question 4 is shown"))
+        #expect(ids(editor, .aboutYou).contains("school") && editor.notice?.text.hasPrefix("Question 4 waits for it.") == true)
     }
 
-    @Test func aStepInTheBoxIsOneBlockThatIsSeen() {
+    @Test func aStepInTheLibraryIsOneBlockThatIsSeen() {
         let editor = FormEditor()
         editor.bankKind = .shortText
         #expect(editor.shownBankBlocks.map(\.id) == ["machine", "scientist", "town"])
@@ -103,7 +103,7 @@ struct FormEditorTests {
         editor.redo()
         #expect(editor.questionnaire == typed, "with what was typed")
         editor.duplicate("fun")
-        #expect(editor.questionnaire == typed && editor.lastAction.contains("six questions"))
+        #expect(editor.questionnaire == typed && editor.notice?.text.contains("section is full") == true)
     }
 
     @Test func optionsComeAndGoAndNineAreTheMost() throws {
@@ -132,7 +132,7 @@ struct FormEditorTests {
         #expect(editor.questionnaire == FormData.start)
     }
 
-    @Test func aBlockThatGoesBackIsSeenInTheBankWhateverItShows() {
+    @Test func aBlockThatGoesBackIsSeenInTheLibraryWhateverItShows() {
         let editor = FormEditor()
         editor.bankKind = .date
         #expect(editor.shownBankBlocks.map(\.id) == ["birthday", "last visit"])
@@ -142,14 +142,35 @@ struct FormEditorTests {
         #expect(editor.bankKind == nil)
     }
 
-    @Test func previewOnlyLeavesAllAsItIs() {
+    @Test func aLockedFormStaysAsItIs() {
         let editor = FormEditor()
         editor.select("name")
-        editor.isPreviewOnly = true
+        editor.isFormLocked = true
         editor.moveSelected(stepsForward: 1)
         editor.moveSelectedToBank()
         editor.duplicate("name")
         editor.delete("name")
         #expect(editor.questionnaire == FormData.start)
+    }
+
+    @Test func aNoticeTellsWhatHappenedAndUndoIsOfferedOnlyForAChange() {
+        let editor = FormEditor()
+        #expect(editor.notice == nil && !editor.hasMovedABlock)
+        editor.select("machine")
+        editor.moveSelectedIntoForm()
+        #expect(editor.notice?.text == "Moved to “About you”. It is question 5 now." && editor.notice?.tellsOfChange == true && editor.hasMovedABlock)
+        editor.performIfAllowed(editor.move(ofBlockID: "museum", toEndOfGroupID: .closing))
+        #expect(editor.notice?.text == "Moved to “Closing”.", "a picture is no question")
+        editor.moveSelectedToBank()
+        #expect(editor.notice?.text == "Put “What is your favorite machine?” back into the library.")
+        editor.select("school")
+        editor.moveSelectedToBank()
+        #expect(editor.notice?.tellsOfChange == false, "nothing was changed, so Undo would take back something else")
+        editor.delete("name")
+        #expect(editor.notice?.tellsOfChange == true)
+        _ = editor.addOption(toBlockID: "age")
+        #expect(editor.notice?.text == "Added an option." && editor.notice?.tellsOfChange == true, "Undo takes back what the sentence tells of")
+        editor.undo()
+        #expect(editor.notice?.tellsOfChange == false)
     }
 }

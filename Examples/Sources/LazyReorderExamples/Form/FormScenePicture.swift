@@ -2,7 +2,7 @@ import SwiftUI
 
 nonisolated enum FormScene: Equatable, Sendable { case museum, planets }
 
-/// The pictures of the form, put together from the same shapes as the blocks.
+/// The pictures of the form, put together from the same shapes as the signs of the blocks.
 struct FormScenePicture: View {
     let scene: FormScene
     /// For the visitor: the same picture in the tones of the ground.
@@ -16,7 +16,7 @@ struct FormScenePicture: View {
             }
         }
         .background(FormColor.ink)
-        .clipShape(.rect(cornerRadius: 8))
+        .clipShape(.rect(cornerRadius: FormSize.smallCorner))
         .accessibilityElement()
         .accessibilityLabel(scene == .museum ? "Picture of the museum" : "Picture of the planets")
         .accessibilityAddTraits(.isImage)
@@ -35,9 +35,7 @@ struct FormScenePicture: View {
         return .color(FormColor.ink.mix(with: FormColor.quiet, by: isShade ? tone * 0.6 : tone))
     }
 
-    private func piece(_ kind: FormBlockKind, _ count: Int, _ rect: CGRect) -> Path {
-        FormPieceShape(kind: kind, partCount: count, isCutOnBothSides: true, cornerRadius: 1).path(in: rect)
-    }
+    private func shape(_ kind: FormBlockKind, _ rect: CGRect) -> Path { FormKindShape(kind: kind).path(in: rect) }
 
     private func drawStars(in canvas: inout GraphicsContext, _ size: CGSize) {
         // The same sky each time: places that spread evenly without a pattern.
@@ -75,9 +73,9 @@ struct FormScenePicture: View {
         var hall = canvas
         hall.clip(to: Path(rect(-3.2, 0, 6.6, 4.4)))
         hall.fill(door, with: .color(FormColor.ink))
-        canvas.fill(piece(.rating, 5, rect(3.4, 0, 3.6, 5.2)), with: color(.rating))
-        canvas.fill(piece(.welcome, 1, rect(4.45, 5.2, 1.5, 1.9)), with: color(.statement))
-        canvas.fill(piece(.shortText, 1, rect(8, 0.6, 2.2, 2.6)), with: color(.date))
+        canvas.fill(shape(.rating, rect(3.4, 0, 3.6, 5.2)), with: color(.rating))
+        canvas.fill(shape(.welcome, rect(4.45, 5.2, 1.5, 1.9)), with: color(.statement))
+        canvas.fill(shape(.shortText, rect(8, 0.6, 2.2, 2.6)), with: color(.date))
         canvas.fill(Path(rect(8.95, 0, 0.3, 1.6)), with: color(.date, isShade: true))
         var meadow = Path()
         meadow.move(to: CGPoint(x: 0, y: size.height))

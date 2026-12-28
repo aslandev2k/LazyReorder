@@ -1,47 +1,42 @@
 import SwiftUI
 
-/// "What to try", on a sheet of bare wood. A click beside it or Esc takes it away.
+/// "What to try". A click beside it or Esc takes it away.
 struct FormHelp: View {
     let close: () -> Void
     @FocusState private var isFocused: Bool
 
-    private static let lines: [(kind: FormBlockKind, text: String)] = [
-        (.shortText, "Take a block out of the box by its colored piece and hold it over the form. Each section says if it fits."),
-        (.date, "Hold question 4 above question 3. It is shown by an answer to that one, so it stays below."),
-        (.choice, "Add an option to a choice: its edge gets a tooth more, here and in the tower."),
-        (.longText, "Click into a question of the box, type, and drag it into the form. You can go on typing."),
-        (.rating, "Click a block, then use the arrow keys. With Option they move it, Delete takes it out."),
-        (.picture, "Answer the form at the right. “Yes” to question 3 brings up question 4."),
+    private static let lines = [
+        "Take a question from the library by its colored side and hold it over the form. Each section says if it fits in.",
+        "Hold question 4 above question 3. Only visitors who came with their school are asked it, so it has to come after.",
+        "Point at a question and click any of its texts to edit it. The plus adds an option.",
+        "Edit a question in the library, then drag it into the form. You can go on typing.",
+        "Click a block and use the arrow keys. With Option they move it, and Delete takes it out.",
+        "Fill in the form at the right. “Yes” to question 3 brings up question 4.",
     ]
 
     var body: some View {
         ZStack {
-            FormColor.recess.opacity(0.82)
+            Color.black.opacity(0.6)
                 .contentShape(.rect)
                 .onTapGesture(perform: close)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: FormSpace.inset) {
                 HStack {
-                    Text("What to try").font(.form(28, .black)).accessibilityAddTraits(.isHeader)
+                    Text("What to try").font(.formSection).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button(action: close) { Image(systemName: "xmark").font(.form(14, .black)).frame(width: 28, height: 28).contentShape(.rect) }
-                        .buttonStyle(FormInkButtonStyle())
+                    Button(action: close) { Image(systemName: "xmark").font(.formText).frame(width: FormSize.smallButton, height: FormSize.smallButton).contentShape(.rect) }
+                        .buttonStyle(FormQuietButtonStyle())
                         .help("Close")
                         .accessibilityLabel("Close")
                 }
-                ForEach(Self.lines, id: \.text) { line in
-                    HStack(alignment: .top, spacing: 16) {
-                        FormPiece(kind: line.kind, partCount: 3, isCutOnBothSides: true, cornerRadius: 1.5, sideHeight: 3)
-                            .frame(width: 32, height: 34)
-                        Text(line.text).font(.form(14, .bold)).fixedSize(horizontal: false, vertical: true)
-                    }
+                ForEach(Self.lines, id: \.self) { line in
+                    Text(line).font(.formText).formWrappedText()
                 }
             }
-            .foregroundStyle(FormColor.ink)
-            .padding(28)
-            .frame(width: 460)
-            .background(FormColor.bone, in: .rect(cornerRadius: 14))
-            .background(Color.black.opacity(0.5), in: .rect(cornerRadius: 14).offset(x: 10, y: 12))
+            .foregroundStyle(FormColor.bone)
+            .padding(FormSpace.area)
+            .frame(width: 480)
+            .background(FormColor.surface, in: .rect(cornerRadius: FormSize.corner))
         }
         .focusable()
         .focused($isFocused)

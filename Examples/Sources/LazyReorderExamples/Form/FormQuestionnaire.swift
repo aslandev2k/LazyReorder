@@ -8,7 +8,7 @@ nonisolated enum FormGroupID: String, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .bank: "The box"
+        case .bank: "Question library"
         case .aboutYou: "About you"
         case .yourVisit: "Your visit"
         case .closing: "Closing"
@@ -28,6 +28,9 @@ nonisolated enum FormBlockKind: String, CaseIterable, Sendable {
         }
     }
 
+    /// It shows more than its texts.
+    var hasAnswer: Bool { self != .statement && self != .welcome }
+
     /// The welcome and the consent have their place in the form.
     var isLocked: Bool { self == .welcome || self == .consent }
 
@@ -35,11 +38,11 @@ nonisolated enum FormBlockKind: String, CaseIterable, Sendable {
         switch self {
         case .shortText: "Short answer"
         case .longText: "Long answer"
-        case .choice: "Choice"
+        case .choice: "Pick one"
         case .rating: "Rating"
         case .date: "Date"
         case .picture: "Picture"
-        case .statement: "Statement"
+        case .statement: "Message"
         case .welcome: "Welcome"
         case .consent: "Consent"
         }
@@ -115,13 +118,6 @@ struct FormQuestionnaire: Equatable {
     func block(withID blockID: String) -> FormBlock? {
         for group in groups { if let block = group.blocks.first(where: { $0.id == blockID }) { return block } }
         return nil
-    }
-
-    /// The block right below another one in its section, when an answer to that one shows it.
-    func blockNotched(intoBlockID blockID: String) -> FormBlock? {
-        guard let place = place(ofBlockID: blockID), place.groupID != .bank else { return nil }
-        let below = blocks(in: place.groupID).dropFirst(place.indexInGroup + 1).first
-        return below?.condition?.questionID == blockID ? below : nil
     }
 
     mutating func editBlock(withID blockID: String, _ edit: (inout FormBlock) -> Void) {

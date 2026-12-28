@@ -32,22 +32,22 @@ struct FormRulesTests {
     }
 
     @Test func nothingGoesBeforeTheWelcome() {
-        #expect(reason("machine", to: .aboutYou, at: 0) == "Nothing goes before the welcome.")
-        #expect(reason("age", to: .aboutYou, at: 0) == "Nothing goes before the welcome.")
+        #expect(reason("machine", to: .aboutYou, at: 0) == "The welcome always comes first. Try below it.")
+        #expect(reason("age", to: .aboutYou, at: 0) == "The welcome always comes first. Try below it.")
         #expect(reason("machine", to: .aboutYou, at: 1) == nil)
         #expect(reason("fun", to: .yourVisit, at: 0) == nil, "the welcome is in the first section only")
     }
 
     @Test func nothingGoesAfterTheConsent() {
-        #expect(reason("machine", to: .closing, at: 4) == "Nothing goes after the consent.")
-        #expect(reason("again", to: .closing, at: 3) == "Nothing goes after the consent.", "the index counts without the block itself")
+        #expect(reason("machine", to: .closing, at: 4) == "The consent always comes last. Try above it.")
+        #expect(reason("again", to: .closing, at: 3) == "The consent always comes last. Try above it.", "the index counts without the block itself")
         #expect(reason("machine", to: .closing, at: 3) == nil)
         #expect(reason("again", to: .closing, at: 1) == nil)
     }
 
     @Test func theWelcomeAndTheConsentStay() {
-        #expect(reason("welcome", to: .yourVisit, at: 1) == "The welcome always comes first.")
-        #expect(reason("consent", to: .aboutYou, at: 1) == "The consent always comes last.")
+        #expect(reason("welcome", to: .yourVisit, at: 1) == "The welcome always comes first, so it stays where it is.")
+        #expect(reason("consent", to: .aboutYou, at: 1) == "The consent always comes last, so it stays where it is.")
         #expect(reason("welcome", to: .bank, at: 0) != nil && reason("consent", to: .bank, at: 0) != nil)
     }
 
@@ -56,23 +56,23 @@ struct FormRulesTests {
         #expect(reason("machine", to: .yourVisit, at: 2) == nil, "the sixth")
         let full = start(moving: "machine", to: .yourVisit, at: 2)
         #expect(full.questionCount(in: .yourVisit) == 6)
-        #expect(reason("birthday", to: .yourVisit, at: 2, in: full) == "“Your visit” has six questions already. Take one out first.")
+        #expect(reason("birthday", to: .yourVisit, at: 2, in: full) == "This section is full. Move a question out first.")
         #expect(reason("name", to: .yourVisit, at: 2, in: full) != nil, "from another section too")
         #expect(reason("machine", to: .yourVisit, at: 0, in: full) == nil, "within a full section all can move")
         #expect(reason("lost", to: .yourVisit, at: 0, in: full) == nil, "what asks nothing does not count")
     }
 
     @Test func aQuestionComesAfterTheOneItDependsOn() {
-        let after = "This is shown by an answer to question 3, so it comes after it."
+        let after = "It has to follow question 3. Try below that one."
         #expect(reason("class", to: .aboutYou, at: 1) == after)
         #expect(reason("class", to: .aboutYou, at: 3) == after, "right before it")
         #expect(reason("class", to: .aboutYou, at: 4) == nil, "right after it")
         #expect(reason("class", to: .yourVisit, at: 0) == nil, "in a later section")
-        #expect(reason("what broke", to: .aboutYou, at: 5) == "This is shown by an answer to question 8, so it comes after it.", "in an earlier one")
+        #expect(reason("what broke", to: .aboutYou, at: 5) == "It has to follow question 8. Try below that one.", "in an earlier one")
     }
 
     @Test func aQuestionComesBeforeThoseThatDependOnIt() {
-        let before = "Question 4 is shown by an answer given here, so this one comes before it."
+        let before = "Question 4 depends on it. Try above that one."
         #expect(reason("school", to: .aboutYou, at: 4) == before)
         #expect(reason("school", to: .aboutYou, at: 1) == nil)
         #expect(reason("school", to: .closing, at: 0) == before, "over all sections")
@@ -83,7 +83,7 @@ struct FormRulesTests {
     }
 
     @Test func aQuestionWaitsUntilTheOneItDependsOnIsInTheForm() {
-        #expect(reason("meal", to: .closing, at: 1) == "This is shown by an answer to “Did you eat at the café?”. Put that one into the form first.")
+        #expect(reason("meal", to: .closing, at: 1) == "Put the question it goes with into the form first.")
         #expect(reason("meal", to: .closing, at: 1, in: start(moving: "café", to: .aboutYou, at: 1)) == nil)
     }
 
@@ -91,18 +91,18 @@ struct FormRulesTests {
         #expect(reason("name", to: .bank, at: 0) == nil)
         #expect(reason("museum", to: .bank, at: 3) == nil)
         #expect(reason("class", to: .bank, at: 0) == nil)
-        #expect(reason("school", to: .bank, at: 0) == "Question 4 is shown by an answer given here. Take that one out first.")
+        #expect(reason("school", to: .bank, at: 0) == "Question 4 waits for it. Put that one back first.")
         #expect(reason("school", to: .bank, at: 0, in: start(moving: "class", to: .bank, at: 0)) == nil)
     }
 
     @Test func whatOthersDependOnIsNotDeleted() {
-        #expect(FormRules.refusalReason(forDeletingBlockID: "school", in: start) == "Question 4 is shown by an answer given here. Delete that one first.")
-        #expect(FormRules.refusalReason(forDeletingBlockID: "café", in: start) == "“What did you have?” is shown by an answer given here. Delete that one first.")
+        #expect(FormRules.refusalReason(forDeletingBlockID: "school", in: start) == "“Which school, and which class?” waits for an answer to this question. Delete that one first.")
+        #expect(FormRules.refusalReason(forDeletingBlockID: "café", in: start) == "“What did you have?” waits for an answer to this question. Delete that one first.")
         #expect(FormRules.refusalReason(forDeletingBlockID: "welcome", in: start) != nil)
         #expect(FormRules.refusalReason(forDeletingBlockID: "class", in: start) == nil)
-        #expect(FormRules.refusalReason(forRemovingOptionID: "Yes", ofBlockID: "broken", in: start) == "Question 9 is shown by this answer.")
+        #expect(FormRules.refusalReason(forRemovingOptionID: "Yes", ofBlockID: "broken", in: start) == "“What was broken, and where was it?” is asked after this answer, so it has to stay.")
         #expect(FormRules.refusalReason(forRemovingOptionID: "No", ofBlockID: "broken", in: start) == nil)
-        #expect(FormRules.refusalReason(forRemovingOptionID: "No", ofBlockID: "school", in: start) == "A choice needs two options.")
+        #expect(FormRules.refusalReason(forRemovingOptionID: "No", ofBlockID: "school", in: start) == "Visitors need at least two options to pick from.")
     }
 
     @Test func onlyWhatAsksInTheFormHasANumber() {

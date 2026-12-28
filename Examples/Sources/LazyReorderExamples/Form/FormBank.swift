@@ -1,101 +1,132 @@
 import LazyReorder
 import SwiftUI
 
-/// The box of questions that are not in the form: a compartment for each, with its piece in it.
+/// The library of questions that are not in the form.
 struct FormBank: View {
     let editor: FormEditor
-    let refusals: RefusalReasons<FormGroupID>
     let drag: FormDragState
+    let refusals: RefusalReasons<FormGroupID>
     @FocusState.Binding var focus: FormFocus?
 
     var body: some View {
-        HStack(spacing: 0) {
-            box
-            FormGroupRim(groupID: .bank, drag: drag)
-        }
-        .background(FormColor.recess)
-    }
-
-    private var box: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading
-            FormKindFilter(shownKind: Bindable(editor).bankKind)
-                .padding(.leading, FormColumns.margin)
-                .padding(.trailing, 16)
-                .padding(.bottom, 12)
+        VStack(alignment: .leading, spacing: FormSpace.part) {
+            // It says how to begin until somebody has.
+            FormHeading(title: FormGroupID.bank.title) {
+                Text(editor.hasMovedABlock || editor.isFormLocked ? editor.bankCountSentence : "Drag one into the form")
+                    .modifier(FormRefusalInPlace(groupID: .bank, refusals: refusals))
+            }
+            FormKindFilter(editor: editor).modifier(FormClearWhileRefused(groupID: .bank))
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(spacing: FormSpace.part) {
                         LazyReorderForEach(editor.shownBankBlocks, in: FormGroupID.bank) { block in
-                            FormBlockRow(block: block, isInBank: true, editor: editor, focus: $focus)
+                            FormBlockRow(block: block, groupID: .bank, editor: editor, drag: drag, focus: $focus)
                         } empty: {
-                            FormEmptySpace(groupID: .bank, text: editor.bankKind.map { "No \($0.name.lowercased()) in the box" } ?? "The box is empty")
+                            FormEmptySpace(
+                                groupID: .bank, text: editor.bankKind == nil ? "All questions are in the form" : "No more of this kind",
+                                advice: editor.isFormLocked ? nil : "Drop one here to keep it for later."
+                            )
                         }
                     }
                 }
+                .contentMargins(.bottom, FormSpace.section, for: .scrollContent)
+                .overlay(alignment: .bottom) { FormListEnd(ground: FormColor.ground) }
                 .onChange(of: editor.blockToShow) { _, shown in
                     if let shown { Task { proxy.scrollTo(shown.blockID) } }
                 }
             }
-            .overlay(alignment: .bottom) { FormRefusalSign(groupID: .bank, refusals: refusals) }
-            .overlay(alignment: .top) { FormColor.edge.frame(height: 2) }
         }
-    }
-
-    private var heading: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(FormGroupID.bank.title).font(.form(20, .black)).foregroundStyle(FormColor.bone).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            Text("\(editor.questionnaire.blocks(in: .bank).count)")
-                .font(.form(20, .black))
-                .monospacedDigit()
-                .foregroundStyle(FormColor.quiet)
-                .help("Blocks in the box")
-        }
-        .padding(.leading, FormColumns.margin)
-        .padding(.trailing, 16)
-        .frame(height: 48)
     }
 }
 
-/// Shows one kind of block only. A second click shows all again.
-private struct FormKindFilter: View {
-    @Binding var shownKind: FormBlockKind?
+/// Where a list goes on below its end, it goes into the dark instead of being cut.
+struct FormListEnd: View {
+    let ground: Color
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(FormBlockKind.allCases.filter { !$0.isLocked }, id: \.self) { kind in
-                if kind != .shortText { Spacer(minLength: 0).frame(maxWidth: 14) }
-                FormKindButton(kind: kind, isShown: shownKind == nil || shownKind == kind, isChosen: shownKind == kind) {
-                    shownKind = shownKind == kind ? nil : kind
+        LinearGradient(colors: [ground.opacity(0), ground], startPoint: .top, endPoint: .bottom)
+            .frame(height: FormSpace.section)
+            .allowsHitTesting(false)
+    }
+}
+
+/// The heading of a column or of a section, on the edge of the texts below it.
+struct FormHeading<Sentence: View>: View {
+    let title: String
+    var textEdge = FormSpace.textEdge
+    @ViewBuilder let sentence: Sentence
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FormSpace.line) {
+            Text(title).font(.formSection).foregroundStyle(FormColor.bone).fixedSize().accessibilityAddTraits(.isHeader)
+            sentence.font(.formText).monospacedDigit().foregroundStyle(FormColor.quiet).lineLimit(1)
+        }
+        .padding(.leading, textEdge)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension FormHeading where Sentence == Text {
+    init(title: String, textEdge: CGFloat = FormSpace.textEdge, sentence: String) {
+        self.init(title: title, textEdge: textEdge) { Text(sentence) }
+    }
+}
+
+/// Shows one kind of question only. The choices open below the button, each with the sign of its kind.
+private struct FormKindFilter: View {
+    let editor: FormEditor
+    @State private var isOpen = false
+
+    private static let kinds = [nil] + FormBlockKind.allCases.filter { !$0.isLocked }.map(Optional.some)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            FormKindChoice(
+                name: isOpen ? "Which kind?" : editor.bankKind?.name ?? "Every kind", kind: isOpen ? nil : editor.bankKind,
+                symbol: isOpen ? "chevron.up" : "chevron.down"
+            ) { isOpen.toggle() }
+                .help("Choose which kind of question to show")
+                .accessibilityLabel("Show \(editor.bankKind?.name ?? "every kind")")
+            if isOpen {
+                ForEach(Self.kinds, id: \.self) { kind in
+                    FormKindChoice(name: kind?.name ?? "Every kind", kind: kind, symbol: kind == editor.bankKind ? "checkmark" : nil) {
+                        editor.bankKind = kind
+                        isOpen = false
+                    }
+                    .accessibilityLabel(kind.map { "Show only \($0.name)" } ?? "Show all questions")
                 }
             }
         }
+        .background(FormColor.recess, in: .rect(cornerRadius: FormSize.corner))
     }
 }
 
-private struct FormKindButton: View {
-    let kind: FormBlockKind
-    let isShown: Bool
-    let isChosen: Bool
+/// One line of the filter: the sign hangs left of the text, as it does in the blocks.
+private struct FormKindChoice: View {
+    let name: String
+    let kind: FormBlockKind?
+    let symbol: String?
     let choose: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: choose) {
-            FormPiece(kind: kind, partCount: 3, isCutOnBothSides: true, cornerRadius: 1, sideHeight: 2)
-                .frame(width: 20, height: 20)
-                .opacity(isShown || isHovered ? 1 : 0.35)
-                .frame(height: 32)
-                // The pieces stand on the line of the texts, so their ground reaches over.
-                .background { RoundedRectangle(cornerRadius: 6).fill(isChosen || isHovered ? FormColor.raised : .clear).padding(.horizontal, -4) }
-                .overlay(alignment: .bottom) { if isChosen { FormColor.bone.frame(height: 2) } }
-                .contentShape(Rectangle().inset(by: -2))
+            HStack(spacing: FormSpace.word) {
+                Text(name).foregroundStyle(FormColor.bone)
+                Spacer(minLength: 0)
+                if let symbol { Image(systemName: symbol).foregroundStyle(FormColor.quiet) }
+            }
+            .font(.formText)
+            .padding(.leading, FormSpace.textEdge)
+            .padding(.trailing, FormSpace.inset)
+            .frame(height: FormSize.control)
+            .overlay(alignment: .leading) {
+                if let kind { FormKindSign(kind: kind).frame(width: FormSize.blockSide) }
+            }
+            .background(isHovered ? FormColor.surface : .clear, in: .rect(cornerRadius: FormSize.corner))
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("\(isChosen ? "Show all kinds" : "Show only: \(kind.name)")")
-        .accessibilityLabel("Show only \(kind.name)")
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }

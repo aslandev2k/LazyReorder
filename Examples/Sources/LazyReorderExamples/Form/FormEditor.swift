@@ -3,6 +3,15 @@ import SwiftUI
 
 typealias FormMove = LazyReorderMove<String, FormGroupID>
 
+/// What was done last, or why it could not be done, for the place below the lists.
+struct FormNotice: Equatable {
+    let text: String
+    /// Whether it tells of a change that Undo takes back.
+    let tellsOfChange: Bool
+    /// Tells two notices with the same words apart.
+    let count: Int
+}
+
 /// The form that is put together, and all that can be done with it. A drop, the menu and the keys end in the same places.
 @Observable final class FormEditor {
     /// A block that was just put down, for the mark that fades on it. The count tells two landings of one block apart.
@@ -17,18 +26,31 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
 
     private(set) var questionnaire = FormData.start
     private(set) var selectedBlockID: String?
-    private(set) var lastAction = "Take a block by its cut edge."
+    private(set) var notice: FormNotice?
+    /// Until the first drop, the page says how to begin.
+    private(set) var hasMovedABlock = false
     private(set) var landing: Landing?
     /// The block the lists are asked to show.
     private(set) var blockToShow: Landing?
     /// Shows only one kind of question in the bank.
     var bankKind: FormBlockKind?
-    var isPreviewOnly = false { didSet { lastAction = isPreviewOnly ? "Preview only: nothing can be changed." : "Editing again." } }
+    /// Nothing can be changed then. The form can still be filled in, as a visitor does.
+    var isFormLocked = false {
+        didSet { if isFormLocked { say("The form is locked. You can still fill it in at the right.") } else { hideNotice() } }
+    }
+    private var noticeCount = 0
     private var undoStack = UndoStack<FormQuestionnaire>()
     private var copyCount = 0
 
     var shownBankBlocks: [FormBlock] {
         questionnaire.blocks(in: .bank).filter { bankKind == nil || $0.kind == bankKind }
+    }
+
+    /// How many questions the library has, or how many of the chosen kind.
+    var bankCountSentence: String {
+        let count = questionnaire.blocks(in: .bank).count
+        guard bankKind != nil else { return "\(count) to choose from" }
+        return shownBankBlocks.isEmpty ? "None of this kind left" : "\(shownBankBlocks.count) of \(count) are of this kind"
     }
 
     // MARK: Moves
@@ -52,19 +74,24 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
     func perform(_ move: FormMove) {
         // The data first, so that the first frame is right.
         guard let move = move.apply(to: &questionnaire.groups, items: \.blocks) else { return }
+        hasMovedABlock = true
         undoStack.record(move) { move, questionnaire in _ = move.apply(to: &questionnaire.groups, items: \.blocks) }
         if move.destination.groupID == .bank { clearBankKind(hiding: move.itemID) }
         noteLanding(of: move.itemID)
         guard let block = questionnaire.block(withID: move.itemID) else { return }
-        let number = questionnaire.questionNumbersByBlockID[move.itemID].map { ", as question \($0)" } ?? ""
-        lastAction = "Moved “\(block.title)” to \(move.destination.groupID == .bank ? "the box" : move.destination.groupID.title)\(number)."
+        if move.destination.groupID == .bank {
+            say("Put “\(block.title)” back into the library.", isChange: true)
+        } else {
+            let place = "Moved to “\(move.destination.groupID.title)”"
+            say(questionnaire.questionNumbersByBlockID[move.itemID].map { "\(place). It is question \($0) now." } ?? "\(place).", isChange: true)
+        }
     }
 
-    /// A move of the menu or the keys: made only when the rules allow it, else the line at the bottom says why not.
+    /// A move of the menu or the keys: made only when the rules allow it, else a notice says why not.
     func performIfAllowed(_ move: FormMove?) {
-        guard !isPreviewOnly, let move else { return }
+        guard !isFormLocked, let move else { return }
         if let reason = refusalReason(for: move) {
-            lastAction = reason
+            say(reason)
         } else {
             perform(move)
             show(move.itemID)
@@ -73,7 +100,7 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
 
     /// One place up or down, at the end of a section into the next one.
     func move(ofBlockID blockID: String, stepsForward: Int) -> FormMove? {
-        // One step is one block that is seen, also while the box shows only one kind.
+        // One step is one block that is seen, also while the library shows only one kind.
         let shownGroups = questionnaire.groups.map { $0.id == .bank ? FormGroup(id: .bank, blocks: shownBankBlocks) : $0 }
         if let move = FormMove(itemID: blockID, stepsForwardInGroup: stepsForward, in: shownGroups, items: \.blocks) { return move }
         guard let groupID = questionnaire.place(ofBlockID: blockID)?.groupID,
@@ -157,13 +184,14 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
         let insert = Self.insertion(of: kept, at: index, blockID: blockID), remove = Self.removal(of: kept, blockID: blockID)
         insert(&questionnaire)
         undoStack.record(undo: remove, redo: insert)
-        lastAction = "Added an option to “\(block.title)”."
+        // Said, although one sees it: else Undo would stand beside the sentence of the change before.
+        say("Added an option.", isChange: true)
         return optionID
     }
 
     func removeOption(withID optionID: String, fromBlockID blockID: String) {
         if let reason = FormRules.refusalReason(forRemovingOptionID: optionID, ofBlockID: blockID, in: questionnaire) {
-            lastAction = reason
+            say(reason)
             return
         }
         guard let block = questionnaire.block(withID: blockID), let index = block.options.firstIndex(where: { $0.id == optionID }) else { return }
@@ -171,13 +199,13 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
         let insert = Self.insertion(of: kept, at: index, blockID: blockID), remove = Self.removal(of: kept, blockID: blockID)
         remove(&questionnaire)
         undoStack.record(undo: insert, redo: remove)
-        lastAction = "Removed “\(kept.value.text)” from “\(block.title)”."
+        say(kept.value.text.isEmpty ? "Removed an option." : "Removed the option “\(kept.value.text)”.", isChange: true)
     }
 
     func duplicate(_ blockID: String) {
-        guard !isPreviewOnly, var copy = questionnaire.block(withID: blockID), !copy.kind.isLocked, let place = questionnaire.place(ofBlockID: blockID) else { return }
+        guard !isFormLocked, var copy = questionnaire.block(withID: blockID), !copy.kind.isLocked, let place = questionnaire.place(ofBlockID: blockID) else { return }
         if let reason = FormRules.refusalReason(forAddingBlockOfKind: copy.kind, toGroupID: place.groupID, in: questionnaire) {
-            lastAction = reason
+            say(reason)
             return
         }
         copyCount += 1
@@ -192,13 +220,13 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
         noteLanding(of: copyID)
         select(copyID)
         show(copyID)
-        lastAction = "Duplicated “\(copy.title)”."
+        say("Made a copy, right below.", isChange: true)
     }
 
     func delete(_ blockID: String) {
-        guard !isPreviewOnly, let place = questionnaire.place(ofBlockID: blockID) else { return }
+        guard !isFormLocked, let place = questionnaire.place(ofBlockID: blockID) else { return }
         if let reason = FormRules.refusalReason(forDeletingBlockID: blockID, in: questionnaire) {
-            lastAction = reason
+            say(reason)
             return
         }
         guard let block = questionnaire.removeBlock(withID: blockID) else { return }
@@ -212,24 +240,24 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
             let left = questionnaire.blocks(in: place.groupID)
             select(left.isEmpty ? nil : left[min(place.indexInGroup, left.count - 1)].id)
         }
-        lastAction = "Deleted “\(block.title)”."
+        say("Deleted “\(block.title)”.", isChange: true)
     }
 
     // MARK: Undo
 
-    var canUndo: Bool { undoStack.canUndo && !isPreviewOnly }
-    var canRedo: Bool { undoStack.canRedo && !isPreviewOnly }
+    var canUndo: Bool { undoStack.canUndo && !isFormLocked }
+    var canRedo: Bool { undoStack.canRedo && !isFormLocked }
 
     func undo() {
         guard canUndo else { return }
         undoStack.undo(in: &questionnaire)
-        finishStep(named: "Undone.")
+        finishStep(saying: "Undone.")
     }
 
     func redo() {
         guard canRedo else { return }
         undoStack.redo(in: &questionnaire)
-        finishStep(named: "Done again.")
+        finishStep(saying: "Done again.")
     }
 
     /// The form as it was at first. It can be undone like all else.
@@ -238,13 +266,22 @@ typealias FormMove = LazyReorderMove<String, FormGroupID>
         func swapForms(_ questionnaire: inout FormQuestionnaire) { swap(&questionnaire, &other.value) }
         swapForms(&questionnaire)
         undoStack.record(undo: swapForms, redo: swapForms)
-        finishStep(named: "Back to the first form.")
+        finishStep(saying: "This is the form you started with.", isChange: true)
     }
 
-    private func finishStep(named name: String) {
+    private func finishStep(saying text: String, isChange: Bool = false) {
         bankKind = nil
         if let selectedBlockID, questionnaire.place(ofBlockID: selectedBlockID) == nil { select(nil) }
-        lastAction = name
+        say(text, isChange: isChange)
+    }
+
+    // MARK: Notices
+
+    func hideNotice() { if notice != nil { notice = nil } }
+
+    private func say(_ text: String, isChange: Bool = false) {
+        noticeCount += 1
+        notice = FormNotice(text: text, tellsOfChange: isChange, count: noticeCount)
     }
 
     // MARK: Parts

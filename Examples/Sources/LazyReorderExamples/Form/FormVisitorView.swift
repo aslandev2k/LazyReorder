@@ -15,43 +15,31 @@ struct FormAnswers {
     }
 }
 
-/// The form as the one who fills it in sees it, and it can be filled in. It is calm: the toy is the tool, not the form.
-/// It lies outside the container, so nothing in it is dragged.
+/// The form as the one who fills it in sees it, and it can be filled in. It lies outside the container, so nothing in it
+/// is dragged.
 struct FormVisitorView: View {
     let questionnaire: FormQuestionnaire
     @FocusState.Binding var focus: FormFocus?
     @State private var answers = FormAnswers()
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("What a visitor sees")
-                    .font(.form(12, .bold))
-                    .foregroundStyle(FormColor.quiet)
-                    .padding(.horizontal, 20)
-                    .frame(height: 36)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
-                        ForEach(questionnaire.formBlocks.filter { answers.shows($0, in: questionnaire) }) { block in
-                            FormVisitorBlock(block: block, answers: $answers, focus: $focus)
-                        }
+        VStack(alignment: .leading, spacing: FormSpace.part) {
+            FormHeading(title: "What a visitor sees", textEdge: FormSpace.inset, sentence: "Try it, no answer is kept")
+            ScrollView {
+                VStack(alignment: .leading, spacing: FormSpace.section) {
+                    ForEach(questionnaire.formBlocks.filter { answers.shows($0, in: questionnaire) }) { block in
+                        FormVisitorBlock(block: block, answers: $answers, focus: $focus)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 4)
-                    .padding(.bottom, 28)
                 }
+                .padding(FormSpace.inset)
             }
-            .background(Self.screenColor)
-            .clipShape(.rect(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(FormColor.edge, lineWidth: 3) }
-            // The foot it stands on.
-            FormPieceShape(kind: .consent, isCutOnBothSides: true, cornerRadius: 0).fill(FormColor.edge).frame(width: 96, height: 14)
+            .background(FormColor.recess)
+            .overlay(alignment: .bottom) { FormListEnd(ground: FormColor.recess) }
+            .clipShape(.rect(cornerRadius: FormSize.corner))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("visitor")
     }
-
-    static let screenColor = Color(red: 0.208, green: 0.094, blue: 0.235)
 }
 
 private struct FormVisitorBlock: View {
@@ -60,15 +48,17 @@ private struct FormVisitorBlock: View {
     @FocusState.Binding var focus: FormFocus?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if block.kind == .picture { FormScenePicture(scene: block.scene, isQuiet: true).frame(height: 104).padding(.bottom, 4) }
-            Text(block.title)
-                .font(.form(block.kind == .welcome ? 24 : block.kind == .picture ? 12 : 15, block.kind == .picture ? .medium : .bold))
-                .foregroundStyle(block.kind == .picture ? FormColor.quiet : FormColor.bone)
-            if !block.helpText.isEmpty { Text(block.helpText).font(.form(12.5, .medium)).foregroundStyle(FormColor.quiet) }
+        VStack(alignment: .leading, spacing: FormSpace.part) {
+            if block.kind == .picture { FormScenePicture(scene: block.scene, isQuiet: true).frame(height: 96) }
+            VStack(alignment: .leading, spacing: FormSpace.line) {
+                Text(block.title)
+                    .font(block.kind == .welcome ? .formSection : block.kind == .picture ? .formText : .formNarrowQuestion)
+                    .foregroundStyle(block.kind == .picture ? FormColor.quiet : FormColor.bone)
+                if !block.helpText.isEmpty { Text(block.helpText).font(.formText).foregroundStyle(FormColor.quiet) }
+            }
             answer
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .formWrappedText()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -80,20 +70,18 @@ private struct FormVisitorBlock: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(block.options) { option in choice(option) }
             }
-            .padding(.top, 4)
         case .rating: rating
         case .date:
-            HStack(spacing: 6) {
+            HStack(spacing: FormSpace.word) {
                 ForEach(["Day", "Month", "Year"], id: \.self) { part in textField(lineCount: 1, part: part) }
             }
         case .consent:
             if let option = block.options.first {
                 Button { answers.hasConsented.toggle() } label: {
-                    mark(isChosen: answers.hasConsented, shape: .rect(cornerRadius: 4), text: option.text)
+                    mark(isChosen: answers.hasConsented, shape: .rect(cornerRadius: FormSize.smallCorner), text: option.text)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(FormQuietButtonStyle())
                 .accessibilityAddTraits(answers.hasConsented ? .isSelected : [])
-                .padding(.top, 4)
             }
         case .picture, .statement, .welcome: EmptyView()
         }
@@ -105,22 +93,17 @@ private struct FormVisitorBlock: View {
         let text = answers.texts[answerID] ?? ""
         return TextField("", text: Binding { text } set: { answers.texts[answerID] = $0 }, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.form(14, .medium))
+            .font(.formText)
             .foregroundStyle(FormColor.bone)
             .tint(FormColor.bone)
             .lineLimit(lineCount...6)
             .focused($focus, equals: .answer(answerID))
             .overlay(alignment: .leading) {
-                if text.isEmpty { Text(part).font(.form(14, .medium)).foregroundStyle(FormColor.quiet).allowsHitTesting(false).accessibilityHidden(true) }
+                if text.isEmpty { Text(part).font(.formText).foregroundStyle(FormColor.quiet).allowsHitTesting(false).accessibilityHidden(true) }
             }
-            .padding(8)
-            .background { outline(isStrong: focus == .answer(answerID)) }
-            .padding(.top, 6)
+            .padding(FormSpace.word)
+            .background { FormAnswerOutline(isFocused: focus == .answer(answerID)) }
             .accessibilityLabel("Answer to \(block.title)\(part.isEmpty ? "" : ", \(part)")")
-    }
-
-    private func outline(isStrong: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 6).strokeBorder(isStrong ? FormColor.bone : FormColor.quiet.opacity(0.6), lineWidth: isStrong ? 2 : 1)
     }
 
     private func choice(_ option: FormOption) -> some View {
@@ -128,50 +111,62 @@ private struct FormVisitorBlock: View {
         return Button { answers.optionIDs[block.id] = isChosen ? nil : option.id } label: {
             mark(isChosen: isChosen, shape: .circle, text: option.text.isEmpty ? "Option" : option.text)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FormQuietButtonStyle())
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityLabel("Answer \(option.text)")
     }
 
     private func mark(isChosen: Bool, shape: some InsettableShape, text: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: FormSpace.word) {
             shape
-                .strokeBorder(isChosen ? FormColor.bone : FormColor.quiet, lineWidth: isChosen ? 5 : 1.5)
+                .strokeBorder(isChosen ? FormColor.bone : FormColor.quiet, lineWidth: isChosen ? 5 : 1)
                 .frame(width: 16, height: 16)
-            Text(text).font(.form(14, isChosen ? .bold : .medium)).foregroundStyle(FormColor.bone)
+            Text(text).font(.formText).foregroundStyle(FormColor.bone)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 5)
+        .frame(minHeight: FormSize.smallButton)
         .contentShape(.rect)
     }
 
     private var rating: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
+        VStack(spacing: FormSpace.word) {
+            HStack(spacing: FormSpace.line) {
                 ForEach(1...FormBlock.gradeCount, id: \.self) { grade in
                     let isChosen = answers.grades[block.id] == grade
                     Button { answers.grades[block.id] = isChosen ? nil : grade } label: {
                         Text("\(grade)")
-                            .font(.form(14, .bold))
+                            .font(.formText)
                             .foregroundStyle(isChosen ? FormColor.ink : FormColor.bone)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 30)
-                            .background { if isChosen { RoundedRectangle(cornerRadius: 6).fill(FormColor.bone) } else { outline(isStrong: false) } }
+                            .frame(height: FormSize.control)
+                            .background { if isChosen { RoundedRectangle(cornerRadius: FormSize.smallCorner).fill(FormColor.bone) } else { FormAnswerOutline(isFocused: false) } }
                             .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(FormQuietButtonStyle())
                     .accessibilityLabel("Grade \(grade) for \(block.title)")
                     .accessibilityAddTraits(isChosen ? .isSelected : [])
                 }
             }
             HStack(alignment: .top) {
                 Text(block.lowestGradeName)
-                Spacer(minLength: 8)
+                Spacer(minLength: FormSpace.word)
                 Text(block.highestGradeName).multilineTextAlignment(.trailing)
             }
-            .font(.form(12, .medium))
+            .font(.formText)
             .foregroundStyle(FormColor.quiet)
         }
-        .padding(.top, 6)
+    }
+}
+
+/// Around a field of the visitor. It gets clearer under the pointer, and is full with the keyboard in it.
+private struct FormAnswerOutline: View {
+    let isFocused: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: FormSize.smallCorner)
+            .strokeBorder(isFocused ? FormColor.bone : FormColor.quiet.opacity(isHovered ? 1 : 0.5), lineWidth: 1)
+            .contentShape(.rect)
+            .onHover { isHovered = $0 }
     }
 }

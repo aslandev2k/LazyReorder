@@ -11,6 +11,14 @@ enum FormFocus: Hashable {
     case answer(_ answerID: String)
 
     var isTextField: Bool { self != .lists }
+
+    /// The block whose field has the keyboard.
+    var editedBlockID: String? {
+        switch self {
+        case .title(let blockID), .helpText(let blockID), .option(let blockID, _), .gradeName(let blockID, _): blockID
+        case .lists, .answer: nil
+        }
+    }
 }
 
 extension FormEditor {
@@ -23,10 +31,19 @@ extension FormEditor {
     }
 }
 
+extension FormEditor {
+    /// The new option is empty, so its field gets the keyboard.
+    func addOption(toBlockID blockID: String, focusing focus: FocusState<FormFocus?>.Binding) {
+        guard let optionID = addOption(toBlockID: blockID) else { return }
+        // Its field is there once the row is evaluated again.
+        Task { focus.wrappedValue = .option(blockID: blockID, optionID: optionID) }
+    }
+}
+
 /// The keys of the lists. They are a field's own while one is edited.
 ///
 /// It is a view beside the lists that has the keyboard, and not the lists: those would take it from a field at each press
-/// on them, also when a block is dragged by its edge.
+/// on them, also when a block is dragged by its grip.
 struct FormKeys: View {
     let editor: FormEditor
     @FocusState.Binding var focus: FormFocus?
@@ -34,7 +51,7 @@ struct FormKeys: View {
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
-            .focusable(!editor.isPreviewOnly)
+            .focusable(!editor.isFormLocked)
             .focused($focus, equals: .lists)
             .focusEffectDisabled()
             .accessibilityHidden(true)
