@@ -40,15 +40,33 @@ extension View {
     ///     right after `move`, in the same update. `nil`, as here by default: nobody is told. While an item is held, do
     ///     not delete it, turn dragging off or open a window in it: each cancels the drag. A move from a menu or a key
     ///     tells nothing.
-    public func lazyReorderContainer<Item: Identifiable>(
+    ///   - dropLine: your own view in place of the library's line. It stands where that line would, above the picture, and
+    ///     never slides there. It gets a ``LazyReorderDropLineState``: `length`, how far the line goes across its row, and
+    ///     `groupID`, the group the item would land in. It is offered the length and the thickness of the library's line and
+    ///     stands at its start, halfway up, so what reaches above or below that, as a dot, lies over the rows. It is there
+    ///     only while a line shows, and is evaluated when the length or the group changes, not when the line only moves.
+    ///     `lazyReorderStyle(dropLineColor:)` does not paint it. An `EmptyView`, as here by default, is the library's line.
+    ///
+    ///     ```swift
+    ///     .lazyReorderContainer(for: Item.self) { move in
+    ///         move.apply(to: &items)
+    ///     } dropLine: { line in
+    ///         Rectangle().frame(width: line.length, height: 2).overlay(alignment: .leading) { Circle().frame(width: 8, height: 8) }
+    ///     }
+    ///     ```
+    public func lazyReorderContainer<Item: Identifiable, DropLine: View>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Bool)? = nil,
-        onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil
+        onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
+        @ViewBuilder dropLine: @escaping (LazyReorderDropLineState<LazyReorderSingleGroup>) -> DropLine = { _ in EmptyView() }
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(
-            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, onDragChange: onDragChange
-        ))
+        reorderContainer(dropLine: dropLine) { state, appDrawsLine in
+            ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(
+                groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
+                state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
+            )
+        }
     }
 
     /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, with a picture of your own.
@@ -73,16 +91,22 @@ extension View {
     ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
     ///     does not reach it: set it here, or around this view. For the row itself with a look of your own around it, such as
     ///     a shadow, take two values: `{ item, rowPicture in }`.
-    public func lazyReorderContainer<Item: Identifiable, Preview: View>(
+    ///   - dropLine: your own view in place of the library's line. It is as in the form without `preview:` for a list
+    ///     without groups.
+    public func lazyReorderContainer<Item: Identifiable, Preview: View, DropLine: View>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
-        @ViewBuilder preview: @escaping (Item) -> Preview
+        @ViewBuilder preview: @escaping (Item) -> Preview,
+        @ViewBuilder dropLine: @escaping (LazyReorderDropLineState<LazyReorderSingleGroup>) -> DropLine = { _ in EmptyView() }
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
-            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview, onDragChange: onDragChange
-        ))
+        reorderContainer(dropLine: dropLine) { state, appDrawsLine in
+            ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
+                groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview,
+                state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
+            )
+        }
     }
 
     /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, a list without groups, with a look of your own
@@ -115,17 +139,22 @@ extension View {
     ///     clear between its parts, so that a shadow falls from the letters: give it `.background(...)` first. A scale of
     ///     much more than 1 makes the picture soft, as it has the pixels of the row. Show a shadow or a scale from the
     ///     first frame: a size or a place that you animate is not followed on its way.
-    public func lazyReorderContainer<Item: Identifiable, Preview: View>(
+    ///   - dropLine: your own view in place of the library's line. It is as in the form without `preview:` for a list
+    ///     without groups.
+    public func lazyReorderContainer<Item: Identifiable, Preview: View, DropLine: View>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
-        @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview
+        @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview,
+        @ViewBuilder dropLine: @escaping (LazyReorderDropLineState<LazyReorderSingleGroup>) -> DropLine = { _ in EmptyView() }
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
-            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
-            previewWithRowPicture: preview, onDragChange: onDragChange
-        ))
+        reorderContainer(dropLine: dropLine) { state, appDrawsLine in
+            ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
+                groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
+                previewWithRowPicture: preview, state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
+            )
+        }
     }
 
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, a list with groups.
@@ -269,6 +298,104 @@ extension View {
             onDragChange: onDragChange
         ))
     }
+
+    /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, with a line of your own.
+    /// - Parameters:
+    ///   - itemType: the type of the items.
+    ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
+    ///   - isEnabled: whether items can be dragged now.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop.
+    ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
+    ///   - allowsMove: whether a move may be made. It is as in the form without `dropLine:`.
+    ///   - onDragChange: told when an item is held, which group it is over, and how the drag ended. It is as in the form
+    ///     without `dropLine:`.
+    ///   - dropLine: your own view in place of the library's line. It is as in a list without groups, and
+    ///     `line.groupID` has the type of your ids.
+    public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, DropLine: View>(
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
+        onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
+        @ViewBuilder dropLine: @escaping (LazyReorderDropLineState<GroupID>) -> DropLine
+    ) -> some View where Item.ID: Sendable {
+        reorderContainer(dropLine: dropLine) { state, appDrawsLine in
+            ReorderContainer<Item, GroupID, EmptyView>(
+                groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
+                state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
+            )
+        }
+    }
+
+    /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, with a picture and a line of your own.
+    /// - Parameters:
+    ///   - itemType: the type of the items.
+    ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
+    ///   - isEnabled: whether items can be dragged now.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop.
+    ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
+    ///   - allowsMove: whether a move may be made. It is as in the form without `dropLine:`.
+    ///   - onDragChange: told when an item is held, which group it is over, and how the drag ended. It is as in the form
+    ///     without `dropLine:`.
+    ///   - preview: what follows the pointer. It is as in the form without `dropLine:`.
+    ///   - dropLine: your own view in place of the library's line. It is as in a list without groups, and
+    ///     `line.groupID` has the type of your ids.
+    public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View, DropLine: View>(
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
+        onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
+        @ViewBuilder preview: @escaping (Item) -> Preview,
+        @ViewBuilder dropLine: @escaping (LazyReorderDropLineState<GroupID>) -> DropLine
+    ) -> some View where Item.ID: Sendable {
+        reorderContainer(dropLine: dropLine) { state, appDrawsLine in
+            ReorderContainer<Item, GroupID, Preview>(
+                groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview,
+                state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
+            )
+        }
+    }
+
+    /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, with a look of your own around the
+    /// picture of the row and a line of your own.
+    /// - Parameters:
+    ///   - itemType: the type of the items.
+    ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
+    ///   - isEnabled: whether items can be dragged now.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop.
+    ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
+    ///   - allowsMove: whether a move may be made. It is as in the form without `dropLine:`.
+    ///   - onDragChange: told when an item is held, which group it is over, and how the drag ended. It is as in the form
+    ///     without `dropLine:`.
+    ///   - preview: what follows the pointer. It is as in the form without `dropLine:`.
+    ///   - dropLine: your own view in place of the library's line. It is as in a list without groups, and
+    ///     `line.groupID` has the type of your ids.
+    public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View, DropLine: View>(
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
+        onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
+        @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview,
+        @ViewBuilder dropLine: @escaping (LazyReorderDropLineState<GroupID>) -> DropLine
+    ) -> some View where Item.ID: Sendable {
+        reorderContainer(dropLine: dropLine) { state, appDrawsLine in
+            ReorderContainer<Item, GroupID, Preview>(
+                groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, previewWithRowPicture: preview,
+                state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
+            )
+        }
+    }
+
+    /// An `EmptyView` for the line is the library's line, as it is for `empty:`.
+    @ViewBuilder private func reorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View, DropLine: View>(
+        dropLine: @escaping (LazyReorderDropLineState<GroupID>) -> DropLine,
+        container: @escaping (DragState<Item.ID, GroupID>, _ appDrawsLine: Bool) -> ReorderContainer<Item, GroupID, Preview>
+    ) -> some View where Item.ID: Sendable {
+        if DropLine.self == EmptyView.self {
+            modifier(container(.init(), false))
+        } else {
+            modifier(ReorderContainerWithDropLine(dropLine: dropLine) { container($0, true) })
+        }
+    }
 }
 
 /// Holds the drag, and draws the picture, the line and the pulse above the list.
@@ -283,6 +410,8 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     let onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)?
     /// What the app draws to follow the pointer, of either form.
     let preview: ((Item, LazyReorderHeldRowPicture) -> Preview)?
+    /// The app draws the line itself, above what is drawn here.
+    private let appDrawsLine: Bool
     /// Whether a picture of the row is taken at the press: to show it as it is, or to give it to the app's preview.
     private let takesPicture: Bool
     @State private var state: DragState<Item.ID, GroupID>
@@ -300,8 +429,10 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
         groupIDs: [GroupID], isEnabled: Bool = true, showsDropPulse: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         preview: ((Item) -> Preview)?, previewWithRowPicture: ((Item, LazyReorderHeldRowPicture) -> Preview)? = nil,
-        state: DragState<Item.ID, GroupID> = .init(), onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil
+        state: DragState<Item.ID, GroupID> = .init(), onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
+        appDrawsLine: Bool = false
     ) {
+        self.appDrawsLine = appDrawsLine
         self.onDragChange = onDragChange
         self.groupIDs = groupIDs
         self.isEnabled = isEnabled
@@ -327,6 +458,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
         let _ = state.onDragChange = onDragChange
         // Only kept here: a body never asks it, or SwiftUI would watch what it reads.
         let _ = state.updateAllowsMove(allowsMove)
+        let _ = state.appDrawsLine = appDrawsLine
         content
             .environment(state)
             .environment(state.headings)
@@ -343,7 +475,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
             .onDrawnWindowPlaceChange { state.containerDrawn(at: $0) }
             // The line and what is with it are not animated. In a group they still go along when the app animates what is
             // above the container.
-            .overlay { ReorderLayer(state: state, preview: preview).geometryGroup() }
+            .overlay { ReorderLayer(state: state, preview: preview, appDrawsLine: appDrawsLine).geometryGroup() }
             .onChange(of: showsDropPulse && !isMotionReduced, initial: true) { state.showsPulse = $1 }
             .onChange(of: isEnabled) { if !$1 { state.cancel() } }
             .onChange(of: isScrollEnabled, initial: true) { state.isScrollEnabled = $1 }
@@ -386,6 +518,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
 private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>: View where Item.ID: Sendable {
     let state: DragState<Item.ID, GroupID>
     let preview: ((Item, LazyReorderHeldRowPicture) -> Preview)?
+    let appDrawsLine: Bool
     @Environment(\.layoutDirection) private var direction
 
     var body: some View {
@@ -395,7 +528,7 @@ private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Pr
             .background(alignment: .topLeading) { DropHighlight(state: state) }
             .overlay(alignment: .topLeading) { if let preview { HeldItemPreview(state: state, direction: direction, preview: preview) } }
             // Above the picture, which never hides it.
-            .overlay(alignment: .topLeading) { DropLine(state: state) }
+            .overlay(alignment: .topLeading) { if !appDrawsLine { LibraryDropLine(state: state) } }
         // Places are counted from the left, also where text runs from right to left. What the app draws itself runs as
         // the app does.
         .environment(\.layoutDirection, .leftToRight)
@@ -456,15 +589,13 @@ private struct FollowPointer<ItemID: Hashable & Sendable, GroupID: Hashable & Se
     }
 }
 
-private struct DropLine<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: View {
+private struct LibraryDropLine<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: View {
     let state: DragState<ItemID, GroupID>
 
     var body: some View {
         let look = state.targetLook
         // Always there: to show it is less work than to build it.
-        let line = state.line.map {
-            DropPlace<ItemID, GroupID>.drawnLine($0, thickness: look?.dropLineThickness ?? DropPlace<ItemID, GroupID>.lineHeight, keptWithin: state.visibleYRangeOfLine)
-        } ?? .zero
+        let line = state.drawnLine ?? .zero
         Capsule()
             // One shape whatever the color is, so that it is the same view.
             .fill(look?.dropLineColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))

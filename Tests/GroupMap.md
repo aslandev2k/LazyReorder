@@ -126,9 +126,10 @@ About 1 minute. What an app can choose and is told, its look, and the examples o
 
 ### reactions
 
-About 1 minute. What the views of an app read of the drag: the readers of a group and the heading.
+About 1 minute. What the views of an app read of the drag, the readers of a group, the heading and a row, and the line
+an app draws itself.
 
-    swift test --filter '^LazyReorderTests\..*(ReactionTests/)'
+    swift test --filter '^LazyReorderTests\..*(ReactionTests/|OwnDropLineTests/)'
 
 ## Files of Sources/LazyReorder
 
@@ -142,7 +143,7 @@ About 1 minute. What the views of an app read of the drag: the readers of a grou
 | `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |
 | `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups, reactions |
 | `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups, reactions |
-| `LazyReorderGroupReader.swift` | reactions |
+| `LazyReorderGroupReader.swift`, `LazyReorderRowReader.swift`, `LazyReorderDropLineState.swift` | reactions |
 | `EdgeScrollSpeed.swift` | rules, edge-drops, edge-scroll |
 | `LostPlaceSearch.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
 | `GroupItems.swift` | rules, locks, groups, two-lists |

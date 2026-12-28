@@ -57,19 +57,15 @@ final class RowHandles {
     }
 }
 
-extension EnvironmentValues {
-    /// Those of the row a view is in.
-    @Entry var rowHandles: RowHandles?
-}
-
 /// The name of a row's coordinates.
 nonisolated struct RowSpace: Hashable, Sendable {}
 
 private struct ReorderHandle: ViewModifier {
-    @Environment(\.rowHandles) private var handles
+    @Environment(\.enclosingRow) private var row
     @State private var handle = RowHandles.Handle()
 
     func body(content: Content) -> some View {
+        let handles = row?.handles
         content
             .onDrawnEdgeChange(in: RowSpace()) { edge, frame in
                 if edge == .top { handle.top = frame } else { handle.bottom = frame }

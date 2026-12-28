@@ -44,6 +44,34 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     }
 }
 
+/// What the views of the demo that react to a drag were told, for the runs that measure them.
+final class ReactionLog {
+    /// A row that is told of the place was evaluated, at a time of the media clock.
+    struct ToldRow: Equatable {
+        let item: Int
+        /// None: the item is refused there.
+        let edge: VerticalEdge?
+        let time: Double
+    }
+
+    /// How long the reaction of a row that is told takes: the run with a slow one.
+    var secondsOfRow = 0.0
+    /// Only noted while recording.
+    private(set) var toldRows: [ToldRow] = []
+    /// How often a view around a list was evaluated with the item over its group.
+    private(set) var toldGroupCount = 0
+    var isRecording = false { didSet { (toldRows, toldGroupCount) = ([], 0) } }
+
+    func noteRow(_ item: Int, isNearest: Bool, edge: VerticalEdge?) {
+        guard isNearest || edge != nil else { return }
+        if isRecording { toldRows.append(ToldRow(item: item, edge: edge, time: CACurrentMediaTime())) }
+        // As slow code of an app is: the main thread stands still.
+        if secondsOfRow > 0 { usleep(useconds_t(secondsOfRow * 1_000_000)) }
+    }
+
+    func noteGroup(isTargeted: Bool) { if isRecording, isTargeted { toldGroupCount += 1 } }
+}
+
 @Observable final class DemoModel {
     private(set) var firstList: [DemoGroup]
     private(set) var secondList: [DemoGroup]
@@ -60,6 +88,7 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     @ObservationIgnored var didMove: () -> Void = {}
     @ObservationIgnored let built = BuiltRowCounter()
     @ObservationIgnored let controls = ControlLog()
+    @ObservationIgnored let reactions = ReactionLog()
     /// What the system said of the drag, in order, each once.
     @ObservationIgnored private(set) var phases: [String] = []
     /// Whether an item is held now, as the system or the library says.

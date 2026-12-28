@@ -67,7 +67,7 @@ struct DemoListView: View {
         .scrollIndicators(model.showsScrollers ? .automatic : .never)
         .overlay {
             // Over the list, and takes no click from it: else it would not scroll at its edges.
-            if model.look.hasReactions, model.provider == .library { ListBorder(groups: groups).allowsHitTesting(false) }
+            if model.look.hasReactions, model.provider == .library { ListBorder(groups: groups, log: model.reactions).allowsHitTesting(false) }
         }
     }
 
@@ -82,16 +82,25 @@ struct DemoListView: View {
 /// A border around a list while the held item is over one of its groups: red where that group refuses it.
 private struct ListBorder: View {
     let groups: [DemoGroup]
+    let log: ReactionLog
 
     var body: some View {
         ZStack {
             ForEach(groups) { group in
                 LazyReorderGroupReader(of: group.id) { held in
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(held.isTargeted ? held.acceptsHeldItem ? Color.accentColor : .red : .clear, lineWidth: 3)
+                    let isTargeted = held.isTargeted, accepts = held.acceptsHeldItem
+                    let _ = log.noteGroup(isTargeted: isTargeted)
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(isTargeted ? accepts ? Color.accentColor : .red : .clear, lineWidth: 3)
                 }
             }
         }
     }
+}
+
+/// What a heading is painted in while the item is over it: red where its group refuses it.
+private func heldColor(_ heading: LazyReorderHeadingState) -> Color? {
+    let isTargeted = heading.isTargeted, accepts = heading.acceptsHeldItem
+    return isTargeted ? accepts ? .accentColor : .red : nil
 }
 
 /// A heading that stays in view, over the rows: so it hides them. The library is told of it.
@@ -101,7 +110,12 @@ private struct PinnedHeading: View {
 
     var body: some View {
         if model.provider == .library {
-            LazyReorderHeading(of: group.id) { title }
+            LazyReorderHeading(of: group.id) { heading in
+                // All it can tell is read, and only paint follows.
+                let color = model.look.hasReactions ? heldColor(heading) : nil
+                let isOpened = model.look.hasReactions && heading.isOpenedByDrag
+                title.foregroundStyle(color ?? Color.primary).opacity(isOpened ? 0.9 : 1)
+            }
         } else {
             title
         }
@@ -125,7 +139,8 @@ private struct FoldingHeading: View {
         if model.provider == .library {
             LazyReorderHeading(of: group.id) { heading in
                 // Read only by the case that shows it: what no view reads costs nothing.
-                let color: Color? = model.look.hasReactions && heading.isTargeted ? heading.acceptsHeldItem ? .accentColor : .red : nil
+                let isReacting = model.look.hasReactions
+                let color = isReacting ? heldColor(heading) : nil
                 title(isOpen: group.isOpen || heading.isOpenedByDrag, color: color)
             }
         } else {
@@ -180,7 +195,10 @@ private struct DemoGroupRows: View {
     }
 
     private func row(_ item: DemoItem) -> DemoRow {
-        DemoRow(item: item, look: model.look.rows, mark: item.id == model.markedItem ? model.mark : nil, built: model.built)
+        DemoRow(
+            item: item, look: model.look.rows, mark: item.id == model.markedItem ? model.mark : nil, built: model.built,
+            reactions: model.look.hasReactions && model.provider == .library ? model.reactions : nil
+        )
     }
 
     @ViewBuilder private var otherRows: some View {
@@ -203,6 +221,8 @@ struct DemoRow: View {
     /// None: the item is not the one that is looked for.
     let mark: MarkedPixels.Mark?
     let built: BuiltRowCounter
+    /// None: the row shows nothing of a drag.
+    var reactions: ReactionLog?
     @State private var token = BuiltRowCounter.Token()
 
     var body: some View {
@@ -210,8 +230,37 @@ struct DemoRow: View {
         DemoRowContent(item: item, look: look)
             .frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height, alignment: .leading)
             .background(mark?.color ?? Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))
+            .modifier(RowLight(item: item.id, log: reactions))
             .onAppear { token.noteAppeared() }
             .onDisappear { token.noteDisappeared() }
+    }
+}
+
+private struct RowLight: ViewModifier {
+    let item: Int
+    let log: ReactionLog?
+
+    func body(content: Content) -> some View {
+        if let log {
+            // Over the row, as a background is not seen behind its fill. It takes no click.
+            content.overlay { RowReaction(item: item, log: log).allowsHitTesting(false) }
+        } else {
+            content
+        }
+    }
+}
+
+/// A row lights up where the held item would land beside it: in the accent color, red where it is refused.
+private struct RowReaction: View {
+    let item: Int
+    let log: ReactionLog
+
+    var body: some View {
+        LazyReorderRowReader { row in
+            let isNearest = row.isNearestToPointer, edge = row.dropLineEdge
+            let _ = log.noteRow(item, isNearest: isNearest, edge: edge)
+            Rectangle().fill(isNearest ? edge != nil ? Color.accentColor : .red : .clear).opacity(edge == .top ? 0.2 : 0.15)
+        }
     }
 }
 
@@ -360,6 +409,11 @@ private struct LibraryReorder: ViewModifier {
                     // The rows are partly clear: with a background the shadow falls from the row and not from its letters.
                     rowPicture.background(.background).shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
                 }
+            } else if model.look.hasOwnLine {
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note, dropLine: { line in
+                    Rectangle().frame(width: line.length, height: 2).overlay(alignment: .leading) { Circle().frame(width: 8, height: 8) }
+                        .foregroundStyle(.tint)
+                })
             } else {
                 content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note)
             }

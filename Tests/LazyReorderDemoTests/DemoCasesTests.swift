@@ -78,6 +78,7 @@ struct DemoCasesTests {
         #expect(DemoCase.all.filter(\.look.hasOwnLook).map(\.id) == ["own-look"])
         #expect(DemoCase.all.filter(\.look.hasDecoratedPicture).map(\.id) == ["decorated-picture"])
         #expect(DemoCase.all.filter(\.look.hasReactions).map(\.id) == ["reactions"])
+        #expect(DemoCase.all.filter(\.look.hasOwnLine).map(\.id) == ["reactions"])
     }
 
     /// A drag by hand can be compared with one of `--measure --heights mixed`.

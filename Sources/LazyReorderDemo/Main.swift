@@ -10,7 +10,7 @@ import Foundation
             case .measure(let measure): RunApp.start(.measure(measure))
             case .check(let name): RunApp.start(.check(name))
             case .firstPress(let heights): RunApp.start(.firstPress(heights))
-            case .scroll(let drops): RunApp.start(.scroll(drops: drops))
+            case .scroll(let drops, let readers): RunApp.start(.scroll(drops: drops, readers: readers))
             }
         } catch {
             print("\(error.message)\n\n\(DemoCommand.helpText)")

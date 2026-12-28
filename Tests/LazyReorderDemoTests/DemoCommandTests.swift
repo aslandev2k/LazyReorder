@@ -14,6 +14,7 @@ struct DemoCommandTests {
         #expect(try DemoCommand.parse(["--measure", "library", "--whole-screen"]) == .measure(.init(provider: .library, mouse: .queue, recordsWholeScreen: true)))
         #expect(try DemoCommand.parse(["--measure", "library", "--picture", "decorated"]) == .measure(.init(provider: .library, mouse: .queue, hasDecoratedPicture: true)))
         #expect(try DemoCommand.parse(["--scroll"]) == .scroll(drops: 20) && DemoCommand.parse(["--scroll", "--drops", "3"]) == .scroll(drops: 3))
+        #expect(try DemoCommand.parse(["--scroll", "--readers", "light"]) == .scroll(drops: 20, readers: .light) && DemoCommand.parse(["--scroll", "--readers", "slow"]) == .scroll(drops: 20, readers: .slow))
         #expect(try DemoCommand.parse(["--first-press"]) == .firstPress(.same))
         #expect(try DemoCommand.parse(["--first-press", "--heights", "mixed"]) == .firstPress(.mixed))
         #expect(try DemoCommand.parse(["--measure", "system", "--drops", "4", "--mouse", "queue", "--heights", "mixed", "--file", "a.json"])
@@ -21,7 +22,7 @@ struct DemoCommandTests {
     }
 
     @Test(arguments: [["--drag"], ["--measure"], ["--measure", "none"], ["--measure", "system", "--drops", "0"], ["--measure", "system", "--mouse"], ["--probe", "x"],
-                      ["--measure", "system", "--whole-screen"], ["--first-press", "--drops", "2"], ["--first-press", "--heights"], ["--scroll", "--drops", "0"], ["--scroll", "--heights", "same"],
+                      ["--measure", "system", "--whole-screen"], ["--first-press", "--drops", "2"], ["--first-press", "--heights"], ["--scroll", "--drops", "0"], ["--scroll", "--heights", "same"], ["--scroll", "--readers"], ["--scroll", "--readers", "fast"], ["--scroll", "--readers", "light", "--drops", "3"],
                       ["--measure", "system", "--picture", "decorated"], ["--measure", "closing", "--picture", "decorated"], ["--measure", "library", "--picture"],
                       ["--measure", "library", "--picture", "plain"]] as [[String]])
     func refusesUnknownArguments(arguments: [String]) {

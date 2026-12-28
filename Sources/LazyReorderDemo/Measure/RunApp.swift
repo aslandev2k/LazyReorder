@@ -13,7 +13,7 @@ final class RunApp: NSObject, NSApplicationDelegate {
         case measure(DemoCommand.Measure)
         case check(CheckName)
         case firstPress(DemoHeights)
-        case scroll(drops: Int)
+        case scroll(drops: Int, readers: ReaderRunName?)
 
         /// Seconds after which the run is stopped, whatever it is doing.
         var timeLimit: Double {
@@ -25,7 +25,8 @@ final class RunApp: NSObject, NSApplicationDelegate {
             case .check(let name): name.timeLimit
             // Up to 20 s of it to wait for a click.
             case .firstPress: 45
-            case .scroll(let drops): 75 + 8 * Double(drops)
+            case .scroll(let drops, nil): 75 + 8 * Double(drops)
+            case .scroll: 150
             }
         }
     }
@@ -72,11 +73,26 @@ final class RunApp: NSObject, NSApplicationDelegate {
                     code = DropSummary.exitCode(for: try await measure.closesOpenedGroup ? run.runClosing() : run.run())
                 case .check(let name): if try await !CheckRun().run(name) { code = 1 }
                 case .firstPress(let heights): try await MeasureRun(.init(provider: .library, drops: 1, mouse: .queue, heights: heights)).runFirstPress()
-                case .scroll(let drops):
+                case .scroll(let drops, nil):
                     let run = try ScrollRun(drops: drops)
                     // Also what is known when it fails or is stopped.
                     defer { print(run.costs.text(run.conditions)) }
                     try await run.run()
+                case .scroll(_, .light):
+                    let run = try ScrollRun(drops: 0)
+                    do { try await run.runAtEdgeWithReaders() } catch {
+                        print(run.readerCosts.text(run.conditions))
+                        throw error
+                    }
+                    let shortfalls = run.readerCosts.shortfalls(run.conditionProblems)
+                    print(run.readerCosts.text(run.conditions))
+                    print(DropSummary.text(forReaders: shortfalls))
+                    code = DropSummary.exitCode(for: shortfalls)
+                case .scroll(_, .slow):
+                    let run = try ScrollRun(drops: 0)
+                    let slow = try await run.runWithSlowReader()
+                    print(slow.text(run.conditions))
+                    if !slow.isRight { code = 1 }
                 }
             } catch is CancellationError {
                 code = 5

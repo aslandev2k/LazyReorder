@@ -4,9 +4,21 @@ import os
 import SwiftUI
 
 /// What a row that is built now tells the container, and what the container tells it.
-@Observable final class RowRecord<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable> {
+@Observable final class RowRecord<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: EnclosingRow {
     /// `nil`: nothing was said yet, the row asks the container.
     var isDimmed: Bool?
+    // Read by the views of the app in the row, and written at most once a frame.
+    private(set) var isNearestToPointer = false
+    private(set) var dropLineEdge: VerticalEdge?
+    private(set) var readerIdentity = 0
+    /// Whether a view of the app reads one of the two values, and where that is said.
+    @ObservationIgnored private(set) var isRead = false
+    @ObservationIgnored weak var reading: DragReading?
+    /// A value was set and then taken back in this drag: an animation of the app may still fade it out.
+    @ObservationIgnored private var hasTakenBack = false
+    /// Whether it is among the rows that were told something in this drag.
+    @ObservationIgnored fileprivate var isListedAsTold = false
+
     @ObservationIgnored var row: RowFrame<ItemID, GroupID>?
     /// Its place as it was told in the window, in a column of a split view. `row` is counted from it. `nil`: it was told
     /// in the container.
@@ -46,6 +58,32 @@ import SwiftUI
     /// The size the row is drawn with, told with its frame: in its own points, which are not those of the container when
     /// the list is scaled.
     @ObservationIgnored var size = CGSize.zero
+
+    func noteRead() {
+        guard !isRead else { return }
+        isRead = true
+        reading?.noteRowRead()
+    }
+
+    /// What the views read from now on.
+    fileprivate func tell(isNearestToPointer: Bool, dropLineEdge: VerticalEdge?) {
+        if self.isNearestToPointer != isNearestToPointer {
+            if self.isNearestToPointer { hasTakenBack = true }
+            self.isNearestToPointer = isNearestToPointer
+        }
+        if self.dropLineEdge != dropLineEdge {
+            if self.dropLineEdge != nil { hasTakenBack = true }
+            self.dropLineEdge = dropLineEdge
+        }
+    }
+
+    /// The drag is over: nothing is set. One that had lost a value before, also an edge for the other one, gets readers of
+    /// a new identity.
+    fileprivate func takeBack() {
+        if hasTakenBack { readerIdentity += 1 }
+        tell(isNearestToPointer: false, dropLineEdge: nil)
+        (hasTakenBack, isListedAsTold) = (false, false)
+    }
 
     /// Whether a press here may take the item. The row must have told its place.
     func canStartDrag(at point: CGPoint) -> Bool {
@@ -110,6 +148,10 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     /// That point as each row picture of the preview told it, in the order in which they told it first.
     @ObservationIgnored private var grabPointsOfRowPictures: [(pictureID: Namespace.ID, grabPoint: CGPoint)] = []
     private(set) var line: CGRect?
+    /// What the app's own line is told. Only kept where an app draws one.
+    private(set) var dropLineState: LazyReorderDropLineState<GroupID>?
+    /// Whether the app draws the line itself.
+    @ObservationIgnored var appDrawsLine = false
     /// The background of the empty group under the pointer. There is never a line too.
     private(set) var highlight: CGRect?
     /// The look where the line or that background is: of its row, empty group or heading. `nil`: the default.
@@ -159,6 +201,12 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     @ObservationIgnored private var placeChangeCount = 0
     /// The group whose heading is under the pointer, also one that takes nothing, as it was last looked for.
     @ObservationIgnored private var headingGroupUnderPointer: GroupID?
+    /// The row the pointer means a place beside, and the edge of it the line is at: none where the item is refused there.
+    @ObservationIgnored private weak var rowUnderPointer: Record?
+    @ObservationIgnored private var lineEdgeUnderPointer: VerticalEdge?
+    /// The row that the views in it were last told of, and all that were told in this drag.
+    @ObservationIgnored private weak var toldRow: Record?
+    @ObservationIgnored private var toldRows: [WeakRecord] = []
     /// Whether a group that the pointer is not in takes the held item at its end: asked once, and again when outdated.
     @ObservationIgnored private var endAnswers: [GroupID: EndAnswer] = [:]
     @ObservationIgnored private let endWatchStopper = WatchStopper()
@@ -1072,6 +1120,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
             line = new?.line
             placeChangeCount += 1
         }
+        if appDrawsLine { updateDropLineState(new) }
         let targeted = targetedGroup(underPointer, takenBy: new)
         var painted = new?.highlight
         if case .heading = new, !targeted.acceptsHeldItem { painted = nil }
@@ -1080,6 +1129,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
             placeChangeCount += 1
         }
         updateTargetLook(new)
+        updateRowUnderPointer(underPointer, takenBy: new)
         updateOpenedGroups(new, underPointer: underPointer)
         var heading: GroupID?
         if case .heading(let group, _) = underPointer { heading = group }
@@ -1106,6 +1156,35 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         }
         if targetLook !== look { targetLook = look }
         if visibleYRangeOfLine != visibleYRange { visibleYRangeOfLine = visibleYRange }
+    }
+
+    /// Which row is to be told of the place, a frame later.
+    private func updateRowUnderPointer(_ underPointer: Target?, takenBy target: Target?) {
+        var row: Record?, lineEdge: VerticalEdge?
+        if case .beside(let place) = underPointer {
+            row = rowRecords[place.rowID]
+            if target != nil { lineEdge = place.isAfter ? .bottom : .top }
+        }
+        guard rowUnderPointer !== row || lineEdgeUnderPointer != lineEdge else { return }
+        rowUnderPointer = row
+        lineEdgeUnderPointer = lineEdge
+        // With no view in a row that reads, this changes nothing of when the others are told.
+        guard headings.reading.isRowRead else { return }
+        placeChangeCount += 1
+        scheduleDragChange()
+    }
+
+    /// Written only when it is another one, so that a line that only moves evaluates nothing of the app.
+    private func updateDropLineState(_ target: Target?) {
+        let told: LazyReorderDropLineState<GroupID>? = if case .beside(let place) = target { .init(length: place.line.width, groupID: place.group) } else { nil }
+        if dropLineState != told { dropLineState = told }
+    }
+
+    /// The line as it is drawn: with the app's thickness, and in view. `nil`: there is none.
+    var drawnLine: CGRect? {
+        line.map {
+            DropPlace<ItemID, GroupID>.drawnLine($0, thickness: targetLook?.dropLineThickness ?? DropPlace<ItemID, GroupID>.lineHeight, keptWithin: visibleYRangeOfLine)
+        }
     }
 
     // MARK: What the app is told of the drag
@@ -1204,6 +1283,26 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
                 acceptsHeldItemByHeading: accepts.map { $0 && takesByHeading(group) && status.settings.acceptsDrop }
             )
         }
+        tellRows()
+    }
+
+    /// Tells the row the pointer means a place beside, and takes it back from the one that was told before.
+    private func tellRows() {
+        guard headings.reading.isRowRead else { return }
+        let row = rowUnderPointer
+        if toldRow !== row { toldRow?.tell(isNearestToPointer: false, dropLineEdge: nil) }
+        toldRow = row
+        guard let row else { return }
+        if !row.isListedAsTold {
+            row.isListedAsTold = true
+            toldRows.append(WeakRecord(value: row))
+        }
+        row.tell(isNearestToPointer: true, dropLineEdge: lineEdgeUnderPointer)
+    }
+
+    /// A row that is gone for good has no view to take anything back from.
+    private struct WeakRecord {
+        weak var value: Record?
     }
 
     /// Whether a group would take the held item at its end, which is where a drop on its heading goes too.
@@ -1247,10 +1346,12 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     /// The drag is over: nothing is set for any view, in this same update, and nothing of it is animated.
     private func takeBackFromViews() {
         let told = headings.statusByGroup.values.filter(\.isTold)
-        guard !told.isEmpty else { return }
+        guard !told.isEmpty || !toldRows.isEmpty else { return }
         disableAnimationsUntilDrawn()
         headings.renewReadersThatTookBack()
         for status in told { status.takeBack() }
+        for row in toldRows { row.value?.takeBack() }
+        toldRows = []
     }
 
     /// The button went up. The order, the picture, the line and the row change in one update, with
@@ -1910,6 +2011,9 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         toldDrag = nil
         targetedGroup = TargetedGroup()
         headingGroupUnderPointer = nil
+        rowUnderPointer = nil
+        lineEdgeUnderPointer = nil
+        toldRow = nil
         openedGroupsTakingByHeading = []
         takeBackFromViews()
         heldItemID = nil
@@ -1929,6 +2033,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         overlay?.stopWatching()
         overlay?.edgeScroller.stop()
         line = nil
+        dropLineState = nil
         highlight = nil
         targetLook = nil
         visibleYRangeOfLine = nil

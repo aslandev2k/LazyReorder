@@ -1,5 +1,114 @@
 import CoreGraphics
 
+/// The numbers of a run with `--scroll --readers light`: a scroll at the edge with an item held, and the drops after.
+nonisolated struct ReaderCosts: Equatable, Sendable {
+    struct Kind: Hashable, Sendable {
+        /// The picture is a view of the app's own, by `preview:`.
+        let hasOwnPicture: Bool
+        let hasReactions: Bool
+    }
+
+    struct Drop: Equatable, Sendable {
+        /// The most work in one turn after the release.
+        let workMs: Double
+        /// How often the main thread was late for a frame after it.
+        let late: Int
+    }
+
+    var edge: [Kind: ScrollCosts.ScrollTotals] = [:]
+    var drops: [Kind: [Drop]] = [:]
+    /// The same moves made without the library.
+    var withoutLibraryMs: [Double] = []
+
+    private static func picture(_ hasOwnPicture: Bool) -> String { hasOwnPicture ? "a view of preview:" : "the library's picture" }
+
+    /// What is measured of a kind, for each line of STANDARDS.md: 4.1, 4.2 and 4.3.
+    private func values(_ kind: Kind) -> [(metric: Metric, values: [Double])] {
+        let of = drops[kind] ?? []
+        // As in STANDARDS.md 4.5: the library's part is what is more than the same moves without it.
+        let library = DropSummary.lowerMiddle(withoutLibraryMs).map { withoutLibrary in of.map { $0.workMs - withoutLibrary } } ?? []
+        return [(.heldWork, edge[kind]?.workMs ?? []), (.libraryWork, library), (.lateFrames, of.map { Double($0.late) })]
+    }
+
+    /// The lines of STANDARDS.md with the reactions. Without them they are only shown.
+    /// - Parameter problems: why no limit can be judged.
+    func shortfalls(_ problems: [String]) -> [String] {
+        guard problems.isEmpty else { return ["The limits are not judged: \(problems.joined(separator: ", "))"] }
+        return [false, true].flatMap { hasOwnPicture in
+            values(Kind(hasOwnPicture: hasOwnPicture, hasReactions: true)).compactMap { metric, values in
+                guard let limit = metric.limit, let middle = DropSummary.middle(values), let worst = values.max() else { return "\(metric.title): not measured" }
+                guard middle > limit.middle || worst > limit.worst else { return nil }
+                return "\(metric.title): \(DropRecord.short(middle)) / \(DropRecord.short(worst)), limit \(DropRecord.short(limit.middle)) / \(DropRecord.short(limit.worst)) with \(Self.picture(hasOwnPicture)), MISSED"
+            }
+        }
+    }
+
+    func text(_ conditions: String) -> String {
+        func cell(_ text: String) -> String { String(repeating: " ", count: max(0, 8 - text.count)) + text }
+        func line(_ title: String, _ values: [Double], _ last: String = "") -> String {
+            "  " + title + String(repeating: " ", count: max(1, 48 - title.count)) + cell(DropSummary.middle(values).map(DropRecord.short) ?? "-")
+                + cell(values.max().map(DropRecord.short) ?? "-") + last
+        }
+        let lines = [false, true].flatMap { hasOwnPicture in
+            ["With \(Self.picture(hasOwnPicture))"] + [false, true].flatMap { hasReactions in
+                let kind = Kind(hasOwnPicture: hasOwnPicture, hasReactions: hasReactions), one = edge[kind] ?? .init(), name = hasReactions ? "with reactions" : "without reactions"
+                let measured = values(kind).map(\.values)
+                return [
+                    line("\(name), each frame at the edge", measured[0], "   late \(one.late) of \(one.steps), \(one.workMs.count) frames measured, rows told \(one.told) times in them"),
+                    line("\(name), a drop, the library's part", measured[1], "   \(measured[1].count) drops"),
+                    line("\(name), late frames after a drop", measured[2]),
+                ]
+            }
+        }
+        return ([conditions, "Main thread, an item held at the edge at full speed (work in one turn in ms)",
+                 String(repeating: " ", count: 50) + cell("middle") + cell("worst")] + lines
+            + [line("the same moves without the library", withoutLibraryMs)]).joined(separator: "\n")
+    }
+}
+
+extension DropSummary {
+    /// The last lines of a run with readers: as those of a run with `--measure`, so that what is missed is read the same way.
+    nonisolated static func text(forReaders shortfalls: [String]) -> String {
+        (shortfalls.isEmpty ? ["4.1, 4.2 and 4.3 are met with the reactions"] : ["NOT MET, or not proven:"] + shortfalls.map { "    \($0)" }).joined(separator: "\n")
+    }
+}
+
+/// What a run with `--scroll --readers slow` saw.
+nonisolated struct SlowReaderResult: Equatable, Sendable {
+    /// How long the reaction of a row takes.
+    static let seconds = 0.03
+
+    var drops = 0
+    /// Drops after which the item was where the pointer had been.
+    var landed = 0
+    /// Rows told of the place, each change once.
+    var told = 0
+    var twiceInAFrame = 0
+    var toldOfLeftPlace = 0
+    /// The turns in which a row was told: how long the picture stood still, and how long the app's reaction took of it.
+    var stoodStillMs: [Double] = []
+    var appMs: [Double] = []
+
+    var isRight: Bool { drops > 0 && landed == drops && told >= drops && twiceInAFrame == 0 && toldOfLeftPlace == 0 }
+
+    func text(_ conditions: String) -> String {
+        func line(_ title: String, _ values: [Double]) -> String {
+            guard let middle = DropSummary.middle(values), let worst = values.max() else { return "  \(title): not measured" }
+            return "  \(title): \(DropRecord.short(middle)) in the middle, \(DropRecord.short(worst)) at worst"
+        }
+        return [
+            "The reaction of a row takes \(Int(Self.seconds * 1000)) ms. \(conditions)",
+            "Drops that landed at the line: \(landed) of \(drops)",
+            "Times a row was told of the place: \(told), more than once in a frame: \(twiceInAFrame), of a place that was left: \(toldOfLeftPlace)",
+            "The picture stood still while a row was told (ms)",
+            line("all of it", stoodStillMs),
+            line("the app's reaction", appMs),
+            line("the library's part and SwiftUI's", zip(stoodStillMs, appMs).map(-)),
+            isRight ? "Every drop and every telling was right" : "WRONG: see above",
+        ].joined(separator: "\n")
+    }
+}
+
 /// The numbers of a run with `--scroll`. All work is that of the main thread in one turn, in milliseconds.
 nonisolated struct ScrollCosts: Equatable, Sendable {
     enum Scroll: String, CaseIterable, Sendable {
@@ -28,6 +137,8 @@ nonisolated struct ScrollCosts: Equatable, Sendable {
         var points: CGFloat = 0
         /// How often the content of a row was asked for.
         var evaluated = 0
+        /// How often a view in a row was told of the place, in a run with reactions.
+        var told = 0
 
         /// Rows that came into view.
         var passed: Int { Int(points / ScrollRun.rowHeight) }
@@ -46,6 +157,7 @@ nonisolated struct ScrollCosts: Equatable, Sendable {
             all.late += one.late
             all.points += one.points
             all.evaluated += one.evaluated
+            all.told += one.told
         }
     }
 

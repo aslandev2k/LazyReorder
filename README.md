@@ -27,7 +27,8 @@ own instead, so that it decides how an item lands. [Which one to take](#lazyreor
 - Leaves clicks, buttons, text fields and menus in a row as they are.
 - Makes the same move without a drag, for a menu, a key or a test of your app.
 - Locks single items, and drags by a handle.
-- Hands your own views [what the drag does](#what-your-views-can-show): a border around a column, a group that refuses.
+- Hands your own views [what the drag does](#what-your-views-can-show): a border around a column, a group that refuses,
+  a row that lights up. The line can be [a view of your own](#a-line-of-your-own).
 - [Tells your app](#following-a-drag), if it asks, when an item is held, which group it is over and how the drag ended.
 - Shows a pulse around the item on a drop, but not with Reduce Motion.
 - Takes the [look of your app](#the-look-of-a-drag) for the line, the row left behind, the background of a group and the pulse.
@@ -563,9 +564,9 @@ struct MenuListWithoutGroups: View {
 
 ## What your views can show
 
-A column with a border, a heading that turns red where it refuses, words of its own in an empty group. A
-`LazyReorderGroupReader` hands your view what the drag does with one group, and `LazyReorderHeading` hands the same to
-a heading. Here each column has a border, red where it takes no draft, and the library's own background of an empty
+A column with a border, a heading that turns red where it refuses, words of its own in an empty group, a row that lights
+up. A `LazyReorderGroupReader` hands your view what the drag does with one group, `LazyReorderHeading` hands the same to
+a heading, and a `LazyReorderRowReader` hands [a row](#a-row-that-lights-up) its part of it. Here each column has a border, red where it takes no draft, and the library's own background of an empty
 group is off:
 
 ```swift
@@ -658,6 +659,72 @@ struct MarkedHeadings: View {
 }
 ```
 
+### A row that lights up
+
+A `LazyReorderRowReader` in the `overlay` or the `background` of a row says what the drag does with that row:
+
+```swift
+struct LitRows: View {
+    @State private var items = parts[0].items
+
+    var body: some View {
+        ScrollView {
+            LazyVStack {
+                LazyReorderForEach(items) { item in
+                    Row(item: item).overlay {
+                        LazyReorderRowReader { row in Color.blue.opacity(row.dropLineEdge != nil ? 0.1 : 0) }.allowsHitTesting(false)
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+    }
+}
+```
+
+- `row.dropLineEdge` is the edge of the row with the line, `.top` or `.bottom`, and `nil` where the line is not at it.
+  It is set exactly while the line stands at this row, also at the item's own place.
+- `row.isNearestToPointer` says the pointer means a place beside this row, also where the item is refused there and no
+  line shows. Only one row is told: the one whose half the pointer is in, or else the nearest of its list.
+- An `overlay` needs `.allowsHitTesting(false)`, or the row takes no click. A `background` is not seen behind a row with a
+  fill of its own.
+
+### A line of your own
+
+Give the container `dropLine:`, and your view stands where the library's line would, above the picture, and never slides:
+
+```swift
+struct DottedLine: View {
+    @State private var columns = parts
+
+    var body: some View {
+        HStack {
+            ForEach(columns) { column in
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(column.items, in: column.id) { item in
+                            Row(item: item)
+                        }
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+            move.apply(to: &columns, items: \.items)
+        } dropLine: { line in
+            Rectangle().frame(width: line.length, height: 2).overlay(alignment: .leading) { Circle().frame(width: 8, height: 8) }
+        }
+    }
+}
+```
+
+- It gets `line.length`, how far the line goes across its row, and `line.groupID`, the group the item would land in. It is
+  offered that length and the thickness of the library's line, and stands at its start, halfway up.
+- Without `dropLine:` the line is the library's. With it `dropLineColor:` paints nothing: paint your view yourself.
+- It is evaluated when the length or the group changes, not when the line only moves.
+
+### What the views are told
+
 | Value | `true` |
 | --- | --- |
 | `group.isTargeted` | the pointer means a place in this group: a row, its space, or its heading while that takes items. Also where the group refuses the item |
@@ -666,7 +733,7 @@ struct MarkedHeadings: View {
 | `heading.acceptsHeldItem` | a drop on this heading puts the item into the group |
 | `heading.isOpenedByDrag` | the group is open because the item was held on its heading |
 
-- All are `false` while nothing is held. In the item's own group `acceptsHeldItem` is `true` too, though a drop in its own
+- All are `false` or `nil` while nothing is held, the values of a row too. In the item's own group `acceptsHeldItem` is `true` too, though a drop in its own
   place moves nothing.
 - A view that reads `acceptsHeldItem` of a group the pointer is not in makes the library ask about the end of that group:
   `acceptsDrop`, and `allowsMove:` with a move to there. Only groups whose views are built are asked, once each, and
@@ -674,8 +741,8 @@ struct MarkedHeadings: View {
   as one far off screen, is `false` until they are.
 - The values follow the line a frame later, at most once a frame, and only for the newest place: what was passed on the way
   is never told. At the end of the drag all are taken back in the first frame, with no animation.
-- A reader whose group the item was in, and left, is built anew at the end of the drag, so that nothing of an animation is
-  left: its `@State` is lost then. A heading is not, nor a reader with a `LazyReorderForEach` in it: there an animation
+- A reader whose group or row the item was in, and left, is built anew at the end of the drag, so that nothing of an
+  animation is left: its `@State` is lost then. So is one in a row whose line went from one of its edges to the other. A heading is not, nor a reader with a `LazyReorderForEach` in it: there an animation
   that began before the release runs out.
 
 To keep a reaction light:
@@ -889,7 +956,8 @@ HStack {
 | --- | --- | --- |
 | Color of the line | the `.tint` of the container | `dropLineColor:` |
 | Thickness of the line | 2 points | `dropLineThickness:`, at least 1, so that there is always a line |
-| Where the line is, how wide, its round ends | in the middle between two rows, as wide as the row | Fixed: it says where the item lands |
+| Where the line is, how wide | in the middle between two rows, as wide as the row | Fixed: it says where the item lands |
+| What the line looks like | a bar with round ends | `dropLine:` draws your own view there |
 | Order of the line and the picture | the line above, with no animation | Fixed: the picture never hides where the item would land |
 | The row of the held item | 40 % of it is seen | `heldRowOpacityInList:`, from 0 to 1. Its place and size are fixed: no item moves |
 | Color of the background of an empty group, or of a heading that takes the item | `.tint` at 15 % | `targetedGroupBackgroundColor:` |
@@ -982,7 +1050,8 @@ What is not right yet:
 - When your app moves its window while an item is held and the mouse stands still, the line can be off until the mouse
   moves again. When it resizes the window, or moves the lists inside it, the line is right at once.
 - On a Mac with nothing else to do, the system may run your app on its slow cores. There one frame can come late right
-  after a drop. The item is in its new place all the same.
+  after a drop. The item is in its new place all the same. A drop right after a long scroll at the edge can come two
+  frames late.
 - When the held item has opened a long group above the place where you let go, it closes again at the release. With 500
   rows in that group the release then takes about 39 ms in one turn of the main thread, 16 of them SwiftUI's own, and one
   frame comes late. The held picture stays for about 56 ms. This is so after a drop, and after a drag that is cancelled.

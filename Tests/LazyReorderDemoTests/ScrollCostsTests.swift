@@ -51,10 +51,31 @@ struct ScrollCostsTests {
         #expect(lines.contains("the same moves without the library 4 5 2") && lines.contains("the library's part 1 1 1") && lines.contains("the library's part 4 4 2"))
         #expect(lines.last?.hasPrefix("Nothing is judged here") == true)
     }
+
+    /// The lines are read by the script that knows the accepted levels, so they are as those of a run with `--measure`.
+    @Test func aRunWithReadersSaysWhatItMissedAsAMeasuringRunDoes() {
+        var costs = ReaderCosts()
+        costs.withoutLibraryMs = [2, 2, 3]
+        for hasOwnPicture in [false, true] {
+            costs.edge[.init(hasOwnPicture: hasOwnPicture, hasReactions: true)] = .init(workMs: hasOwnPicture ? [1, 1, 2] : [5, 5, 9], steps: 3)
+            costs.drops[.init(hasOwnPicture: hasOwnPicture, hasReactions: true)] = hasOwnPicture ? [.init(workMs: 11, late: 2)] : [.init(workMs: 4, late: 0)]
+        }
+        // Without the reactions nothing is judged.
+        costs.edge[.init(hasOwnPicture: false, hasReactions: false)] = .init(workMs: [20], steps: 1)
+        let shortfalls = costs.shortfalls([])
+        #expect(shortfalls == [
+            "Most work in one turn, held (ms): 5 / 9, limit 4 / 8 with the library's picture, MISSED",
+            "The library's part, the rest of it (ms): 9 / 9, limit 4 / 8 with a view of preview:, MISSED",
+            "Late frames of the main thread, 0.5 s after: 2 / 2, limit 0 / 1 with a view of preview:, MISSED",
+        ])
+        #expect(DropSummary.text(forReaders: shortfalls) == "NOT MET, or not proven:\n" + shortfalls.map { "    \($0)" }.joined(separator: "\n"))
+        #expect(DropSummary.exitCode(for: shortfalls) == 2)
+        #expect(costs.shortfalls(["a debug build"]) == ["The limits are not judged: a debug build"])
+    }
 }
 
 extension MainThreadTests {
-    @Suite struct ScrollRunTests {
+    @Suite(.serialized) struct ScrollRunTests {
         /// The run itself in a window beside every screen, over fewer rows: it ends with a failure when an item was not
         /// held, not dropped as far away as it should be, or when rows were not built on the way.
         @Test func aRunMeasuresEveryKind() async throws {
@@ -71,5 +92,23 @@ extension MainThreadTests {
                 #expect(one.wholeTurnWorkMs.count == count && one.workWithoutLibraryMs.count == count && one.rowsMovedWithoutLibrary.count == count && one.problem == nil && (one.wholeTurnWorkMs + one.workWithoutLibraryMs).allSatisfy { $0 > 0 }, "\(kind): \(one)")
             }
         }
+
+        /// Off screen, where no list scrolls by itself at its edge, the list is scrolled with the item held.
+        @Test func aRunWithReadersMeasuresWithoutAndWithThem() async throws {
+            let run = try ScrollRun(drops: 0, frames: 24, isOffScreen: true)
+            defer { print(run.readerCosts.text(run.conditions)) }
+            try await run.runAtEdgeWithReaders()
+            #expect(run.readerCosts.edge.count == 4 && run.readerCosts.edge.values.allSatisfy { $0.steps == 48 && $0.problem == nil }, "\(run.readerCosts)")
+            for (kind, one) in run.readerCosts.edge { #expect(kind.hasReactions ? one.told > 0 : one.told == 0, "\(kind): \(one.told)") }
+            #expect(run.readerCosts.drops.values.allSatisfy { $0.count == 4 && $0.allSatisfy { $0.workMs > 0 } } && run.readerCosts.withoutLibraryMs.count == 16, "\(run.readerCosts)")
+        }
+
+        @Test func aRunWithASlowReaderLandsAtTheLineAndTellsNothingLate() async throws {
+            let run = try ScrollRun(drops: 0, isOffScreen: true)
+            let slow = try await run.runWithSlowReader(drops: 4)
+            print(slow.text(run.conditions))
+            #expect(slow.isRight && slow.drops == 4 && slow.stoodStillMs.allSatisfy { $0 >= 30 }, "\(slow)")
+        }
     }
+
 }

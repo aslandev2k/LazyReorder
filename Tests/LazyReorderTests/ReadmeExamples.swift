@@ -541,6 +541,46 @@ extension Readme {
             }
         }
 
+        struct LitRows: View {
+            @State private var items = parts[0].items
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(items) { item in
+                            Row(item: item).overlay {
+                                LazyReorderRowReader { row in Color.blue.opacity(row.dropLineEdge != nil ? 0.1 : 0) }.allowsHitTesting(false)
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+            }
+        }
+
+        struct DottedLine: View {
+            @State private var columns = parts
+
+            var body: some View {
+                HStack {
+                    ForEach(columns) { column in
+                        ScrollView {
+                            LazyVStack {
+                                LazyReorderForEach(column.items, in: column.id) { item in
+                                    Row(item: item)
+                                }
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+                    move.apply(to: &columns, items: \.items)
+                } dropLine: { line in
+                    Rectangle().frame(width: line.length, height: 2).overlay(alignment: .leading) { Circle().frame(width: 8, height: 8) }
+                }
+            }
+        }
+
         @Observable final class BoardDrag {
             var targetedColumnID: Part.ID?
         }

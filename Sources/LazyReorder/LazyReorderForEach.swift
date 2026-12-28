@@ -182,11 +182,12 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
         // Not observed by any view, so it is safe to write here.
         let _ = state?.updateCanDrag(canDrag, for: id, record)
         let _ = record.look = look
+        let _ = record.reading = state?.headings.reading
         #if DEBUG
         let _ = state?.rowEvaluationCount += 1
         #endif
         content
-            .environment(\.rowHandles, record.handles)
+            .environment(\.enclosingRow, record)
             .coordinateSpace(.named(RowSpace()))
             // Only a dimmed row asks, so only that one is evaluated when the app says another opacity.
             .opacity(isDimmed ? look?.heldRowOpacityInList ?? 0.4 : 1)

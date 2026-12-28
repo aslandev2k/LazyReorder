@@ -26,7 +26,8 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
 - While an item is held no other item moves, except when a group opens or closes for the drag. Its
   own row stays where it is, dimmed to 40 %, and a line shows where it would land. The line is drawn
   above the picture, which never hides it. The app can set another opacity for the row, and the color
-  and the thickness of the line: none of them changes where the item lands.
+  and the thickness of the line: none of them changes where the item lands. An app can draw the line
+  itself: it stands at the same place, above the picture, and never slides.
 - The place depends on the pointer alone: over the upper half of a row it is before that row, over
   the lower half after it. The size of the item and of its picture changes nothing.
 

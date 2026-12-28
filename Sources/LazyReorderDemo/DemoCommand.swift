@@ -39,6 +39,14 @@ nonisolated enum CheckName: String, CaseIterable, Sendable {
     }
 }
 
+/// What the views of the app do in a run with `--scroll --readers`.
+nonisolated enum ReaderRunName: String, CaseIterable, Sendable {
+    /// Every row, the group and the heading read all values and change a color.
+    case light
+    /// The reaction of a row takes 30 ms.
+    case slow
+}
+
 /// What the demo is asked to do on the command line.
 nonisolated enum DemoCommand: Equatable, Sendable {
     struct Measure: Equatable, Sendable {
@@ -63,8 +71,9 @@ nonisolated enum DemoCommand: Equatable, Sendable {
     case check(CheckName)
     /// One drag with the library, the first of this process.
     case firstPress(DemoHeights)
-    /// What scrolling a long list costs, and a drop far away, with so many drops.
-    case scroll(drops: Int)
+    /// What scrolling a long list costs, and a drop far away, with so many drops. With `readers`: a run of its own with
+    /// views of the app that react, and no drops far away.
+    case scroll(drops: Int, readers: ReaderRunName? = nil)
 
     struct UsageError: Error, Equatable { let message: String }
 
@@ -95,6 +104,10 @@ nonisolated enum DemoCommand: Equatable, Sendable {
                                         items near, after a jump, and once after scrolling through the rows, and
                                         prints the work of each; no limit is judged
             --drops N                   how many drops near and after a jump, 20 if not given
+            --readers light|slow        in place of all that, rows, a group and a heading that react to the drag. light:
+                                        an item held at the edge at full speed, without and with them, and drops after;
+                                        ends with code 2 when 4.1, 4.2 or 4.3 is missed with them. slow: the reaction of a row takes 30 ms; ends with
+                                        code 1 when a drop or what a row is told is wrong
         """
 
     /// - Parameter arguments: without the name of the program.
@@ -143,12 +156,16 @@ nonisolated enum DemoCommand: Equatable, Sendable {
             }
             return .firstPress(heights)
         case "--scroll":
-            var count = 20
+            var count: Int?, readers: ReaderRunName?
             while let name = rest.popFirst() {
-                guard name == "--drops" else { throw UsageError(message: "unknown: \(name)") }
-                count = try value(name, &rest, drops)
+                switch name {
+                case "--drops": count = try value(name, &rest, drops)
+                case "--readers": readers = try value(name, &rest, ReaderRunName.init)
+                default: throw UsageError(message: "unknown: \(name)")
+                }
             }
-            return .scroll(drops: count)
+            guard count == nil || readers == nil else { throw UsageError(message: "--readers takes no --drops") }
+            return .scroll(drops: count ?? 20, readers: readers)
         default: throw UsageError(message: "unknown: \(first)")
         }
     }

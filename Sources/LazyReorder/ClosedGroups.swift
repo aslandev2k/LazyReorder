@@ -5,8 +5,15 @@ import SwiftUI
 /// Whether a view of the app reads anything of the drag: only then is it told.
 final class DragReading {
     private(set) var isRead = false
+    /// Whether a view in a row reads: only then are rows told.
+    private(set) var isRowRead = false
     /// Told when a view reads for the first time what it had not read, or comes back.
     var didReadMore: (() -> Void)?
+
+    func noteRowRead() {
+        isRowRead = true
+        noteRead()
+    }
 
     func noteRead() {
         isRead = true

@@ -48,6 +48,28 @@ private struct AllOptionsExample: View {
     }
 }
 
+/// Every form that takes a line of the app's own.
+private struct OwnLineFormsExample: View {
+    @State private var items = [Item(id: 1), Item(id: 2)]
+
+    var body: some View {
+        HStack {
+            list.lazyReorderContainer(for: Item.self, move: { move in move.apply(to: &items) }, dropLine: { line in bar(line.length) })
+            list.lazyReorderContainer(for: Item.self, move: { move in move.apply(to: &items) }, preview: { item in Text("Item \(item.id)") }, dropLine: { line in bar(line.length) })
+            list.lazyReorderContainer(for: Item.self, move: { move in move.apply(to: &items) }, preview: { _, row in row }, dropLine: { line in bar(line.length) })
+            list.lazyReorderContainer(for: Item.self, in: [1], move: { _ in }, dropLine: { line in bar(line.length) })
+            list.lazyReorderContainer(for: Item.self, in: [1], move: { _ in }, preview: { item in Text("Item \(item.id)") }, dropLine: { line in bar(line.length) })
+            list.lazyReorderContainer(for: Item.self, in: [1], move: { _ in }, preview: { _, row in row }, dropLine: { line in bar(line.length) })
+        }
+    }
+
+    private var list: some View {
+        ScrollView { LazyVStack { LazyReorderForEach(items) { item in Text("Item \(item.id)") } } }
+    }
+
+    private func bar(_ length: CGFloat) -> some View { Capsule().frame(width: length, height: 4) }
+}
+
 /// What an app that places the item of a heading itself, and sets the times, can write.
 private struct HeadingTimesExample: View {
     @State private var groups = [ItemGroup(id: 1, items: [Item(id: 1)]), ItemGroup(id: 2, items: [])]
@@ -84,6 +106,7 @@ struct PublicAPITests {
             NSHostingView(rootView: Readme.More.ColumnsWithOwnLook()), NSHostingView(rootView: Readme.More.DecoratedPicture()), NSHostingView(rootView: Readme.More.BadgedPicture()),
             NSHostingView(rootView: Readme.More.FollowedColumns()), NSHostingView(rootView: Readme.More.Board()),
             NSHostingView(rootView: Readme.More.MarkedColumns()), NSHostingView(rootView: Readme.More.MarkedList()), NSHostingView(rootView: Readme.More.MarkedHeadings()),
+            NSHostingView(rootView: Readme.More.LitRows()), NSHostingView(rootView: Readme.More.DottedLine()), NSHostingView(rootView: OwnLineFormsExample()),
         ] as [NSView] {
             view.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
             view.layoutSubtreeIfNeeded()
@@ -101,7 +124,7 @@ struct PublicAPITests {
         let manifest = lines(try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8))
         let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
         let examples = readme.components(separatedBy: "```swift\n").dropFirst().map { lines($0.components(separatedBy: "\n```")[0]) }
-        #expect(examples.count == 27)
+        #expect(examples.count == 29)
         for example in examples {
             // Two lines for the manifest of an app. The names in them are those of this package.
             if example.hasPrefix(".package(") || example.hasPrefix(".product(") {

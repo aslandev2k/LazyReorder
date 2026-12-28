@@ -16,6 +16,7 @@ final class ScrollRun {
 
     /// What is known so far, also when the run fails later.
     private(set) var costs = ScrollCosts()
+    private(set) var readerCosts = ReaderCosts()
     private let drops: Int
     /// Of one scroll.
     private let frames: Int
@@ -29,6 +30,8 @@ final class ScrollRun {
     private let mouse: SimulatedMouse
     private let mainThreadWatch = MainThreadWatch()
     private var screen: NSScreen?
+    /// What the drop that was last measured did.
+    private var lastDrop: Dropped?
     private var framesPerSecond: Int { screen?.maximumFramesPerSecond ?? 60 }
 
     init(drops: Int, frames: Int = 240, farAway: CGFloat = 39 * CGFloat(items), isOffScreen: Bool = false) throws {
@@ -43,8 +46,25 @@ final class ScrollRun {
     }
 
     func run() async throws {
+        try await closingAfter { try await measure() }
+    }
+
+    /// With an item held at the lower edge at full speed, by the library's picture and by one of the app's: without and
+    /// with a row, a group and a heading that react. Off screen, where no list scrolls by itself, the list is scrolled.
+    func runAtEdgeWithReaders() async throws {
+        try await closingAfter { try await measureReaders() }
+    }
+
+    /// Drops an item while the reaction of a row takes long, and looks at where it lands and at what the rows are told.
+    func runWithSlowReader(drops: Int = 8) async throws -> SlowReaderResult {
+        var result = SlowReaderResult()
+        try await closingAfter { try await dropWithSlowReader(drops, &result) }
+        return result
+    }
+
+    private func closingAfter(_ work: () async throws -> Void) async throws {
         defer { close() }
-        do { try await measure() } catch {
+        do { try await work() } catch {
             await mouse.abort()
             throw error
         }
@@ -56,14 +76,17 @@ final class ScrollRun {
         window.contentView = nil
     }
 
-    private func measure() async throws {
+    private func prepare() async throws {
         if !isOffScreen { try await RunApp.takeKeyboard(window) }
         guard let screen = window.screen ?? NSScreen.screens.first else { throw RunFailure("no screen") }
         self.screen = screen
         mainThreadWatch.start(on: screen)
         model.built.isRecording = true
         try await RunApp.wait("the rows are built", limit: 3) { model.built.inList.now > 0 && scrollView != nil }
+    }
 
+    private func measure() async throws {
+        try await prepare()
         // The first one of a process does what is done only once. It counts for none of them.
         _ = try await scroll(.held)
         // Forth and back, so that none has the better time of the run.
@@ -85,6 +108,11 @@ final class ScrollRun {
         try await dropWithoutLibrary(drops - half)
         try await dropAfterScrollingThrough()
         for kind in ScrollCosts.Drop.allCases { if let problem = costs.drops[kind, default: .init()].problem { throw RunFailure("a drop \(kind.rawValue): \(problem)") } }
+    }
+
+    /// Why no limit is judged here, if none is.
+    var conditionProblems: [String] {
+        (RunConditions.isReleaseBuild ? [] : ["a debug build"]) + (framesPerSecond == 120 ? [] : ["a display of \(framesPerSecond) frames a second, not 120"])
     }
 
     /// What the numbers were measured with.
@@ -156,7 +184,8 @@ final class ScrollRun {
         return .init(
             workMs: ScrollCosts.workMs(of: steps, turns: turns, until: until), steps: count,
             late: MainThreadStalls.find(turns: turns, ticks: mainThreadWatch.ticks, from: first, to: until, until: until, period: 1 / Double(framesPerSecond)).count,
-            points: abs(scrollOffsets[count] - scrollOffsets[0]), evaluated: model.built.evaluations.count { $0 >= first && $0 < until }
+            points: abs(scrollOffsets[count] - scrollOffsets[0]), evaluated: model.built.evaluations.count { $0 >= first && $0 < until },
+            told: model.reactions.toldRows.count { $0.time >= first && $0.time < until }
         )
     }
 
@@ -179,7 +208,7 @@ final class ScrollRun {
         try await rebuildLists(for: kind == .withoutLibrary ? .none : .library)
         let row = kind == .held ? try await pickUpItem() : nil
         let one = try await scroll(to: CGFloat(frames) * Self.rowHeight, step: Self.rowHeight, kind.rawValue)
-        if let row { _ = try await dropAndMeasure(from: row) }
+        if let row { try await dropAndMeasure(from: row) }
         return one
     }
 
@@ -201,8 +230,126 @@ final class ScrollRun {
             throw RunFailure("the list went only \(one.points) points at its edge")
         }
         try await mouse.continueDrag(to: Self.middle)
-        _ = try await dropAndMeasure(from: row)
+        try await dropAndMeasure(from: row)
         return one
+    }
+
+    // MARK: Views of the app that react
+
+    /// The heading stays in view, so that it is there to react all the way down.
+    private static func look(hasReactions: Bool, hasOwnPicture: Bool) -> DemoLook {
+        DemoLook(hasSecondList: false, hasOwnPicture: hasOwnPicture, hasPinnedHeadings: true, foldsGroups: true, hasReactions: hasReactions)
+    }
+
+    private func measureReaders() async throws {
+        try await prepare()
+        // What is done only once counts for none.
+        model.look = Self.look(hasReactions: true, hasOwnPicture: true)
+        _ = try await scroll(.held)
+        var moves: [Dropped] = []
+        for hasOwnPicture in [false, true] {
+            for hasReactions in [false, true, true, false] {
+                model.look = Self.look(hasReactions: hasReactions, hasOwnPicture: hasOwnPicture)
+                let kind = ReaderCosts.Kind(hasOwnPicture: hasOwnPicture, hasReactions: hasReactions)
+                model.reactions.isRecording = true
+                let one = isOffScreen ? try await scroll(.held) : try await scrollAtTheEdge()
+                // Else the numbers say nothing of a reaction.
+                let toldGroup = model.reactions.toldGroupCount
+                guard !hasReactions || one.told >= frames / 8 && toldGroup > 0 else { throw RunFailure("the views did not react: rows were told \(one.told) times, the group \(toldGroup)") }
+                model.reactions.isRecording = false
+                readerCosts.edge[kind, default: .init()] += one
+                // The drop that ends it, and one more after a drag over many rows: at the end the library takes back
+                // what all of them were told.
+                for isMore in [false, true] {
+                    if isMore { try await dropAfterSomeRows() }
+                    guard let dropped = lastDrop else { throw RunFailure("no drop was measured") }
+                    readerCosts.drops[kind, default: []].append(.init(workMs: dropped.work, late: dropped.late))
+                    moves.append(dropped)
+                }
+            }
+        }
+        // The same moves by the app alone: what of a drop is SwiftUI's own, see 4.5 of STANDARDS.md.
+        try await rebuildLists(for: .none)
+        for move in moves {
+            try await jump(to: move.scrollOffset)
+            try await moveWithoutLibrary(from: move.from, .afterJump)
+        }
+        readerCosts.withoutLibraryMs = costs.drops[.afterJump]?.workWithoutLibraryMs ?? []
+    }
+
+    private func dropAfterSomeRows() async throws {
+        try await rebuildLists(for: .library)
+        let row = try await pickUpItem()
+        _ = try await scroll(to: CGFloat(frames / 2) * Self.rowHeight, step: Self.rowHeight, "a drag over some rows")
+        try await dropAndMeasure(from: row)
+    }
+
+    /// The row under a point of the view, in a list that is not scrolled, and the edge of it the point is nearer to. None
+    /// within 2 points of where the answer changes.
+    private func place(at point: CGPoint) -> (row: Int, edge: VerticalEdge)? {
+        let rows = (point.y - DemoGroup.headingHeight) / Self.rowHeight, inRow = (rows - rows.rounded(.down)) * Self.rowHeight
+        guard inRow > 2, inRow < Self.rowHeight - 2, abs(inRow - Self.rowHeight / 2) > 2 else { return nil }
+        return (Int(rows), inRow < Self.rowHeight / 2 ? .top : .bottom)
+    }
+
+    private func dropWithSlowReader(_ drops: Int, _ result: inout SlowReaderResult) async throws {
+        try await prepare()
+        model.look = Self.look(hasReactions: true, hasOwnPicture: false)
+        model.reactions.secondsOfRow = SlowReaderResult.seconds
+        // Where the pointer was in the last event the app got: what it has not got yet, no row can be told of.
+        var pointers: [(time: Double, point: CGPoint)] = []
+        func note(_ event: NSEvent) {
+            let point = view.convert(event.locationInWindow, from: nil)
+            pointers.append((CACurrentMediaTime(), view.isFlipped ? point : CGPoint(x: point.x, y: view.bounds.height - point.y)))
+        }
+        let monitor = isOffScreen ? nil : NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { note($0); return $0 }
+        defer { monitor.map(NSEvent.removeMonitor) }
+        if isOffScreen {
+            mouse.post = { [weak window] event in
+                if event.type == .leftMouseDragged { note(event) }
+                window?.sendEvent(event)
+            }
+        }
+        try await rebuildLists(for: .library)
+        for drop in 0..<drops {
+            try await jump(to: 0)
+            pointers = []
+            model.reactions.isRecording = true
+            let from = try await pickUpItem(), item = model.firstList[0].items[from].id
+            let items = model.firstList[0].items.map(\.id)
+            // Down over some rows, back up, and to where it is let go: a quarter or three quarters into a row.
+            let row = from + 4 + drop % 3, inRow = drop % 2 == 0 ? 0.25 : 0.75
+            let end = CGPoint(x: Self.middle.x, y: DemoGroup.headingHeight + (CGFloat(row) + inRow) * Self.rowHeight)
+            try await mouse.continueDrag(to: CGPoint(x: end.x, y: end.y + 3 * Self.rowHeight))
+            try await mouse.continueDrag(to: end)
+            // Every other two right behind the pointer, the others once it has rested.
+            if drop % 4 >= 2 { try await Task.sleep(for: .milliseconds(300)) }
+            model.movesSinceReset = []
+            _ = try await mouse.release(at: end)
+            try await Task.sleep(for: .seconds(DropFrames.observedSeconds))
+            let told = model.reactions.toldRows, turns = mainThreadWatch.turns
+            model.reactions.isRecording = false
+
+            let wanted = inRow < 0.5 ? row - 1 : row
+            result.drops += 1
+            if model.movesSinceReset.count == 1, model.firstList[0].items.firstIndex(where: { $0.id == item }) == wanted { result.landed += 1 }
+            var last: ReactionLog.ToldRow?
+            for one in told where one.item != last?.item || one.edge != last?.edge {
+                // A frame at least lies between the end of one reaction and the next telling.
+                if let last, one.time - (last.time + SlowReaderResult.seconds) < 0.9 / Double(framesPerSecond) { result.twiceInAFrame += 1 }
+                last = one
+                result.told += 1
+                if let pointer = pointers.last(where: { $0.time <= one.time }), let place = place(at: pointer.point),
+                   items.indices.contains(place.row), items[place.row] != one.item || one.edge.map({ $0 != place.edge }) == true {
+                    result.toldOfLeftPlace += 1
+                }
+                if let turn = turns.first(where: { $0.start <= one.time && $0.end >= one.time }) {
+                    let inTurn = Double(told.count { $0.time >= turn.start && $0.time <= turn.end }) * SlowReaderResult.seconds
+                    result.stoodStillMs.append((turn.end - turn.start) * 1000)
+                    result.appMs.append(inTurn * 1000)
+                }
+            }
+        }
     }
 
     // MARK: Drops
@@ -221,22 +368,36 @@ final class ScrollRun {
         return row
     }
 
-    /// - Returns: the most work in one turn after the release, and how many rows further the item is now.
-    private func dropAndMeasure(from row: Int) async throws -> (work: Double, rows: Int) {
+    private struct Dropped {
+        /// The most work in one turn after the release.
+        let work: Double
+        /// How many rows further the item is now.
+        let rows: Int
+        /// Where the item was in its group, and how far the list was scrolled at the release.
+        let from: Int, scrollOffset: CGFloat
+        /// How often the main thread was late for a frame after the release.
+        let late: Int
+    }
+
+    @discardableResult private func dropAndMeasure(from row: Int) async throws -> Dropped {
         let item = model.firstList[0].items[row].id
         model.movesSinceReset = []
-        let release = CACurrentMediaTime()
+        let offset = scrollOffset, release = CACurrentMediaTime()
         _ = try await mouse.release(at: Self.middle)
         try await Task.sleep(for: .seconds(DropFrames.observedSeconds))
-        let work = Turn.mostWorkSeconds(in: mainThreadWatch.turns, from: release, to: release + DropFrames.observedSeconds) * 1000
+        let end = release + DropFrames.observedSeconds
+        let work = Turn.mostWorkSeconds(in: mainThreadWatch.turns, from: release, to: end) * 1000
+        let late = MainThreadStalls.find(turns: mainThreadWatch.turns, ticks: mainThreadWatch.ticks, from: release, to: end, until: end, period: 1 / Double(framesPerSecond)).count
         // If it was not held all the time, no number of it means anything.
         guard model.movesSinceReset.count == 1, model.movesSinceReset[0].didChangeOrder, model.movesSinceReset[0].item == item, let now = model.firstList[0].items.firstIndex(where: { $0.id == item }) else {
             throw RunFailure("the held item was not moved: \(model.movesSinceReset.count) moves")
         }
-        return (work, now - row)
+        let dropped = Dropped(work: work, rows: now - row, from: row, scrollOffset: offset, late: late)
+        lastDrop = dropped
+        return dropped
     }
 
-    private func note(_ one: (work: Double, rows: Int), _ kind: ScrollCosts.Drop) throws {
+    private func note(_ one: Dropped, _ kind: ScrollCosts.Drop) throws {
         let wanted = kind == .near ? 0 : Int(farAway / Self.rowHeight)
         // Less than what fills the window. After a jump the list places its rows by an estimate of what lies above them.
         guard abs(abs(one.rows) - wanted) < (kind == .afterJump ? max(Self.rowsInView, wanted / 50) : Self.rowsInView) else {
