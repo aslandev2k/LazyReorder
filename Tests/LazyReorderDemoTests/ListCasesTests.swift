@@ -27,6 +27,9 @@ extension MainThreadTests {
             // Its own items may leave it, and move in it.
             DragCase(id: "refusing-list", item: 100, from: CGPoint(x: 600, y: 46), to: CGPoint(x: 40, y: 85), expectedMove: (0, 1)),
             DragCase(id: "refusing-list", item: 100, from: CGPoint(x: 600, y: 46), to: CGPoint(x: 600, y: 125), expectedMove: (1, 102)),
+            // A pinned item stays above the others of its group, and goes on to the top of a later one.
+            DragCase(id: "rules-of-the-app", item: 4, from: CGPoint(x: 40, y: 242), to: CGPoint(x: 40, y: 302), expectedMove: nil),
+            DragCase(id: "rules-of-the-app", item: 4, from: CGPoint(x: 40, y: 242), to: CGPoint(x: 40, y: 358), expectedMove: (2, 6)),
         ]) func theItemGoesToTheListUnderThePointer(dragCase: DragCase) async throws {
             let demoCase = try #require(DemoCase.all.first { $0.id == dragCase.id })
             #expect(demoCase.provider() == .library)

@@ -1,10 +1,12 @@
 import Foundation
+import LazyReorder
 
 nonisolated struct DemoItem: Identifiable, Equatable, Sendable {
     let id: Int
     var height: CGFloat
     let hue: Double
     var isLocked = false
+    var isPinned = false
     var title: String { "Item \(id)" }
     static func hue(of number: Int) -> Double { Double(number % 24) / 24 }
 }
@@ -17,6 +19,8 @@ nonisolated struct DemoGroup: Identifiable, Equatable, Sendable {
     var takesItems = true
     /// Whether the group is open, in a list whose groups open and close.
     var isOpen = true
+    /// How many items it takes from other groups until it holds so many. `nil`: any number.
+    var itemLimit: Int?
     var title: String { items.isEmpty ? "\(name), empty" : name }
 }
 
@@ -63,6 +67,20 @@ nonisolated struct DemoLists: Equatable, Sendable {
     }
 
     var itemCount: Int { (firstList + secondList).reduce(0) { $0 + $1.items.count } }
+
+    /// The rules of the app, for the cases that have them: an item goes on to a later group and never back, a group takes
+    /// no item from another one once it holds its limit, and pinned items stay on top of their group.
+    func allowsMove(_ item: DemoItem, _ move: LazyReorderMove<Int, Int>) -> Bool {
+        let groups = firstList + secondList
+        guard let from = groups.firstIndex(where: { $0.id == move.source.groupID }),
+              let to = groups.firstIndex(where: { $0.id == move.destination.groupID }),
+              to >= from
+        else { return false }
+        if to != from, let limit = groups[to].itemLimit, groups[to].items.count >= limit { return false }
+        // The index counts without the item itself, so the count does too.
+        let pinnedCount = groups[to].items.count { $0.isPinned && $0.id != item.id }
+        return item.isPinned ? move.destination.indexInGroup <= pinnedCount : move.destination.indexInGroup >= pinnedCount
+    }
 
     /// Takes an item out and puts it before another one, or at the end of the group.
     /// Returns whether the order is another one now. It is not when the item is dropped on its own

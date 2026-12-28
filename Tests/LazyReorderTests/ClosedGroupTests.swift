@@ -12,6 +12,8 @@ private typealias Move = LazyReorderMove<Int, Int>
     var opensGroupAfter: Duration? = .milliseconds(120)
     var closesGroup = LazyReorderGroupClosing.whenDragEnds
     var acceptsDrop = true
+    /// The app's rule for every place, if it has one.
+    @ObservationIgnored var allowsMove: ((Item, Move) -> Bool)?
     /// Without it no group opts in.
     @ObservationIgnored var isOptedIn = true
     @ObservationIgnored var refusing: Set<Int> = []
@@ -39,7 +41,8 @@ private struct ClosableGroupsList: View {
             }
         }
         .modifier(ReorderContainer<Item, Int, EmptyView>(
-            groupIDs: model.groups.map(\.id), showsDropPulse: showsDropPulse, move: { model.moves.append($0); model.onMove(model, $0) }, preview: nil, state: state,
+            groupIDs: model.groups.map(\.id), showsDropPulse: showsDropPulse, move: { model.moves.append($0); model.onMove(model, $0) },
+            allowsMove: closableGroups.allowsMove, preview: nil, state: state,
             onDragChange: closableGroups.isToldOfDrags ? { model.noteDragChange($0) } : nil
         ))
         .lazyReorderHeadingBehavior(opensGroupAfter: closableGroups.opensGroupAfter, closesGroup: closableGroups.closesGroup, acceptsDrop: closableGroups.acceptsDrop)
@@ -226,6 +229,50 @@ private struct ClosableGroupsList: View {
         // One that does not refuse opens in far less.
         hold(try middle(of: 4, in: list), in: list)
         try await waitUntilOpen(4, in: list, closableGroups)
+        cancelDrag(in: list)
+    }
+
+    /// Also a heading that takes no drop, which opens its group all the same.
+    @Test(arguments: [true, false]) func aHeadingTheRuleRefusesDoesNotOpen(acceptsDrop: Bool) async throws {
+        let model = Self.model(), closableGroups = Self.makeClosableGroups()
+        var asked: [Move] = []
+        closableGroups.allowsMove = { _, move in asked.append(move); return move.destination.groupID != 1 }
+        closableGroups.acceptsDrop = acceptsDrop
+        closableGroups.opensGroupAfter = .milliseconds(30)
+        let list = makeList(model, closableGroups)
+        defer { list.close() }
+        let point = try middle(of: 1, in: list)
+        hold(point, in: list)
+        #expect(list.state.highlight == nil && list.state.line == nil && closableGroups.headingStates[1]?.isTargeted == false)
+        #expect(asked.last?.destination.groupID == 1 && asked.last?.wasDroppedOnHeading == true && asked.last?.destination.nextItemID == nil)
+        try await Task.sleep(for: .milliseconds(150))
+        try await list.runDelayedWork()
+        #expect(closableGroups.headingStates[1]?.isOpenedByDrag == false && row(100_000, in: list) == nil)
+        drop(point, in: list)
+        #expect(model.moves.isEmpty)
+        // One that is not refused opens in far less.
+        hold(try middle(of: 4, in: list), in: list)
+        try await waitUntilOpen(4, in: list, closableGroups)
+        cancelDrag(in: list)
+    }
+
+    /// The rows of the group refuse the item, its heading does not: opened by a hold there, the group stays open while the
+    /// pointer is in it.
+    @Test func aRefusedPlaceInAnOpenedGroupKeepsItOpen() async throws {
+        let model = Self.model(), closableGroups = Self.makeClosableGroups()
+        closableGroups.allowsMove = { _, move in move.destination.groupID != 1 || move.wasDroppedOnHeading }
+        closableGroups.opensGroupAfter = .milliseconds(30)
+        closableGroups.closesGroup = .whenPointerLeaves
+        let list = makeList(model, closableGroups)
+        defer { list.close() }
+        hold(try middle(of: 1, in: list), in: list)
+        try await waitUntilOpen(1, in: list, closableGroups)
+        for y in [275, 370] as [CGFloat] {
+            hold(CGPoint(x: 40, y: y), in: list)
+            #expect(list.state.line == nil && closableGroups.headingStates[1]?.isOpenedByDrag == true, "at \(y)")
+        }
+        hold(CGPoint(x: 40, y: 50), in: list)
+        list.wait("it is closed once the pointer has left") { row(100_000, in: list) == nil }
         cancelDrag(in: list)
     }
 
@@ -982,6 +1029,24 @@ private struct ClosableGroupsList: View {
         let move = try #require(model.moves.first)
         #expect(model.moves.count == 1 && move.source.indexInGroup == 3 && move.source.previousItemID == 200_001 && move.source.nextItemID == 200_003)
         #expect(move.destination.indexInGroup == 1 && move.destination.previousItemID == 999_999 && move.destination.nextItemID == 200_000)
+    }
+
+    /// The move of the later turn is another one than at the release, so the app's rule is asked about that one too.
+    @Test(arguments: [true, false]) func aMoveThatChangedAfterTheReleaseIsAskedAboutToo(isStillAllowed: Bool) async throws {
+        let (model, closableGroups) = Self.below()
+        var asked: [Move] = []
+        // At the release the item is the third of its group.
+        closableGroups.allowsMove = { _, move in asked.append(move); return isStillAllowed || move.source.indexInGroup == 2 }
+        model.onMove = { _, _ in }
+        let list = try await holdBelow(model, closableGroups)
+        defer { list.close() }
+        list.drop(CGPoint(x: 40, y: 238))
+        model.groups[2].items.insert(Item(id: 999_999), at: 0)
+        list.state.updateItems(GroupItems(model.groups[2].items), for: 2)
+        list.turn()
+        list.waitUntilStill()
+        #expect(asked.last?.source.indexInGroup == 3)
+        #expect(model.moves.count == (isStillAllowed ? 1 : 0) && list.state.heldItemID == nil)
     }
 
     enum EventAfterRelease: CaseIterable { case endWithoutRelease, cancel, newPress, listRemoved }

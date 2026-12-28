@@ -1,5 +1,6 @@
 import Observation
 import QuartzCore
+import os
 import SwiftUI
 
 /// What a row that is built now tells the container, and what the container tells it.
@@ -72,6 +73,23 @@ struct HeldPicture {
     let rowImageScale: CGFloat
 }
 
+/// What the app said of a place the pointer meant. A class, so that the watch of its question can tell when it is kept no
+/// longer, see `DragState.ask`.
+private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable> {
+    var place: AskedPlace<ItemID, GroupID>
+    /// What `allowsMove` of the container was asked about. `nil`: it was not.
+    let move: LazyReorderMove<ItemID, GroupID>?
+    var isAllowed = false
+
+    init(place: AskedPlace<ItemID, GroupID>, move: LazyReorderMove<ItemID, GroupID>?) {
+        self.place = place
+        self.move = move
+    }
+}
+
+/// Read by the watch of each question to the app. Raised before the next one, it ends that watch.
+@Observable private final class WatchStopper { var stoppedWatchCount = 0 }
+
 /// One drag at a time in one container. It outlives every row, so a row that is taken down while it
 /// is held takes nothing with it.
 @Observable final class DragState<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable> {
@@ -109,8 +127,17 @@ struct HeldPicture {
     @ObservationIgnored private var heldIndex: Int?
     /// Whether the row is dimmed and the line follows the pointer. Not yet in the turn that takes the picture.
     @ObservationIgnored private var isDropFeedbackShown = false
-    /// Whether the groups the pointer came to take the held item. Each is asked once for each drag.
-    @ObservationIgnored private var acceptsHeldItemByGroup: [GroupID: Bool] = [:]
+    /// The `allowsMove` of the container. `nil`: the app gives none.
+    @ObservationIgnored private var allowsMove: ((Any, Move) -> Bool)?
+    /// What the app said of the place under the pointer. Only that one is kept, see `isDropAllowed`.
+    @ObservationIgnored private var dropAnswer: DropAnswer<ItemID, GroupID>?
+    /// Whether what the app answered with has changed, and the place is still to be looked at again.
+    @ObservationIgnored private var isDropAnswerOutdated = false
+    @ObservationIgnored private let watchStopper = WatchStopper()
+    #if DEBUG
+    /// How many questions to the app are still watched: a test counts them.
+    let openWatchCount = OSAllocatedUnfairLock(initialState: 0)
+    #endif
     /// Every row of the held item that was built since the press: SwiftUI may keep one that is scrolled away.
     @ObservationIgnored private(set) var heldRowRecords: [Record] = []
     /// A press that holds nothing, or no longer: the rest of its drag is let go by.
@@ -237,6 +264,7 @@ struct HeldPicture {
         groupUpdateCount += 1
         if !rowRecords.isEmpty { scheduleRowUpdate(for: id) }
         if heldItemID != nil, heldGroupID == id { Task { letGoIfDeleted() } }
+        outdateDropAnswer()
         #if DEBUG
         // Later: the container may be told of a new group after its rows are.
         if !groupOrder.contains(id), !hasWarnedOfUnknownGroup { Task { warnIfUnknownGroup(id) } }
@@ -268,11 +296,29 @@ struct HeldPicture {
         // come back by then. Nothing observed is written here: this is a view update.
         groupsOpenedByDrag = groupsOpenedByDrag.filter { headings.statusByGroup[$0.key] != nil }
         if heldItemID != nil {
+            dropAnswer = nil
             Task {
                 letGoIfDeleted()
                 findPlace()
             }
         }
+    }
+
+    /// The rule of the app for every place. Safe to call while views are updated: it is not asked from here.
+    ///
+    /// Each update of the container gives another closure, and what it holds may have changed.
+    func updateAllowsMove(_ allowsMove: ((Any, Move) -> Bool)?) {
+        self.allowsMove = allowsMove
+        outdateDropAnswer()
+    }
+
+    /// What the app answered with may have changed: the place under the pointer is looked at again, in the next turn. With
+    /// no `allowsMove` and nothing that was asked, there is nothing to do. Safe to call while views are updated.
+    private func outdateDropAnswer() {
+        guard isDragActive, dropAnswer != nil || allowsMove != nil else { return }
+        dropAnswer = nil
+        isDropAnswerOutdated = true
+        scheduleDropTargetUpdate()
     }
 
     /// A group that came back with nothing evaluated: known from now on, also when what told of it is gone again.
@@ -624,12 +670,13 @@ struct HeldPicture {
         isDropTargetUpdateScheduled = true
         Task {
             let isLost = overlay?.edgeScroller.isPointerOutsideList == true, isResized = self.isListResized
-            (isDropTargetUpdateScheduled, self.isListResized) = (false, false)
+            let isOutdated = isDropAnswerOutdated
+            (isDropTargetUpdateScheduled, self.isListResized, isDropAnswerOutdated) = (false, false, false)
             // The list has its new size now, so only the last height of an empty group counts.
             let followed = emptyGroups.values.filter { $0.emptyGroup?.previousHeights != nil }
             for record in followed { record.emptyGroup?.previousHeights = nil }
             // The same list as before, as nearly always: nothing is asked of the window.
-            guard heldItemID != nil, isDropFeedbackShown, isLost || isResized || !followed.isEmpty else { return }
+            guard heldItemID != nil, isDropFeedbackShown, isLost || isResized || isOutdated || !followed.isEmpty else { return }
             if isLost { findList() }
             updateDropTarget()
         }
@@ -884,9 +931,14 @@ struct HeldPicture {
         return target.flatMap { groupOrder.contains($0.group) ? $0 : nil }
     }
 
-    /// `nil` over a group that refuses the held item: it takes no item, and the ones beside it don't take it instead.
+    /// `nil` where the app refuses the held item: no item is taken there, and the places beside don't take it instead.
     private func dropTarget(_ underPointer: Target?) -> Target? {
-        underPointer.flatMap { acceptsHeldItem(in: $0.group) ? $0 : nil }
+        guard let underPointer else {
+            // Back from there, the app is asked anew.
+            dropAnswer = nil
+            return nil
+        }
+        return isDropAllowed(at: underPointer) ? underPointer : nil
     }
 
     /// - Parameter target: what takes the item there. A heading may take none although its group does.
@@ -918,17 +970,73 @@ struct HeldPicture {
         return .beside(Place(beside: RowFrame(id: row.id, group: row.group, frame: row.frame, viewport: open), at: pointer, in: list))
     }
 
-    /// Within its own group an item can always be moved.
-    private func acceptsHeldItem(in group: GroupID) -> Bool {
-        if group == heldGroupID { return true }
-        if let answer = acceptsHeldItemByGroup[group] { return answer }
-        guard let known = items(of: group) else { return false }
-        guard let canTake = known.acceptsDrop else { return true }
-        // Gone: it is let go soon, and there is nothing to ask about.
-        guard isHeldThere(), let heldGroupID, let heldIndex, let item = items(of: heldGroupID)?.item(heldIndex) else { return false }
-        let answer = canTake(item)
-        acceptsHeldItemByGroup[group] = answer
-        return answer
+    /// Whether the app lets the held item be dropped there: the `acceptsDrop` of a group it does not come from, and then
+    /// the `allowsMove` of the container. So within its own group an item can always be moved, unless that one says no.
+    ///
+    /// The answer is kept while the pointer means the same place, and while a release there would make the same move.
+    /// With no `allowsMove` one answer is for all of a group.
+    private func isDropAllowed(at target: Target) -> Bool {
+        guard let known = items(of: target.group) else { return false }
+        let canTake = target.group == heldGroupID ? nil : known.acceptsDrop
+        guard canTake != nil || allowsMove != nil else {
+            dropAnswer = nil
+            return true
+        }
+        let place = allowsMove == nil ? .group(target.group) : target.askedPlace
+        if let dropAnswer, dropAnswer.place == place { return dropAnswer.isAllowed }
+        var move: Move?
+        if allowsMove != nil {
+            // Over its own row nothing is looked for: it is its own place, and the search is not to fall into the turn
+            // that dims the row.
+            let isOverOwnRow = if case .beside(let row) = target { row.rowID == heldItemID } else { false }
+            if !isOverOwnRow { move = heldItemID.flatMap { makeMove(of: $0, at: target, isForAllowsMove: true) } }
+            guard let move else {
+                // Its own place is never refused. An item that is gone is let go soon, and there is nothing to ask about.
+                guard isOverOwnRow || heldItemPlace != nil else { return false }
+                return ask(about: place, move: nil) { true }
+            }
+            // As after one row and before the next one.
+            if let dropAnswer, dropAnswer.move == move {
+                dropAnswer.place = place
+                return dropAnswer.isAllowed
+            }
+        } else if !isHeldThere() {
+            return false
+        }
+        // Read now, never kept from the press.
+        guard let heldGroupID, let heldIndex, let item = items(of: heldGroupID)?.item(heldIndex) else { return false }
+        return ask(about: place, move: move) { [allowsMove] in
+            (canTake?(item) ?? true) && (move.map { allowsMove?(item, $0) ?? true } ?? true)
+        }
+    }
+
+    /// Asks the app, and watches what it reads for the answer: when that changes, the place is looked at again. The watch
+    /// of the question before ends first, so that they never add up.
+    private func ask(about place: AskedPlace<ItemID, GroupID>, move: Move?, _ question: () -> Bool) -> Bool {
+        // Let go of first: its watch then does nothing as it ends.
+        dropAnswer = nil
+        watchStopper.stoppedWatchCount += 1
+        let answer = DropAnswer<ItemID, GroupID>(place: place, move: move)
+        #if DEBUG
+        let watchCount = openWatchCount
+        watchCount.withLock { $0 += 1 }
+        #endif
+        answer.isAllowed = withObservationTracking {
+            _ = watchStopper.stoppedWatchCount
+            return question()
+        } onChange: { [weak self, weak answer] in
+            #if DEBUG
+            watchCount.withLock { $0 -= 1 }
+            #endif
+            guard answer != nil else { return }
+            // Told before the change: a turn later it is made.
+            Task { @MainActor [weak self, weak answer] in
+                guard answer != nil else { return }
+                self?.outdateDropAnswer()
+            }
+        }
+        dropAnswer = answer
+        return answer.isAllowed
     }
 
     /// Whether the drag is over, and what that does is still to be done, see `drop`.
@@ -950,7 +1058,7 @@ struct HeldPicture {
         if case .heading = new, !targeted.acceptsHeldItem { painted = nil }
         if highlight != painted { highlight = painted }
         updateTargetLook(new)
-        updateTargetedHeading(new)
+        updateTargetedHeading(new, underPointer: underPointer)
         if targetedGroup != targeted {
             targetedGroup = targeted
             scheduleDragChange()
@@ -1039,6 +1147,8 @@ struct HeldPicture {
         guard let heldItemID, !isFinishPending else { return }
         pointer = point
         findList()
+        // Asked once more at the release, with the data as they are now.
+        dropAnswer = nil
         let underPointer = targetUnderPointer, target = dropTarget(underPointer)
         #if DEBUG
         if case .emptyGroup(let group, _) = target { warnIfShared(emptyGroup: group) }
@@ -1057,7 +1167,12 @@ struct HeldPicture {
         let carryOut = { [self] in
             // A later turn: what the app has changed since the release is in the move too. So the item and the row of the
             // place are looked for again, while the drag still says where the item was. Its own place stays no move.
-            let made = isLater && madeAtRelease != nil ? target.flatMap { makeMove(of: heldItemID, at: $0) } : madeAtRelease
+            var made = isLater && madeAtRelease != nil ? target.flatMap { makeMove(of: heldItemID, at: $0) } : madeAtRelease
+            // Another move by now: the app is asked about that one too.
+            if let target, made != nil, made != madeAtRelease {
+                dropAnswer = nil
+                if !isDropAllowed(at: target) { made = nil }
+            }
             if listsAtRelease != nil || made != nil { disableAnimationsUntilDrawn() }
             if made != nil {
                 // It leaves the place that one shows.
@@ -1229,8 +1344,10 @@ struct HeldPicture {
 
     /// The move that a release over this place would make, with the data as it is now. It tells nobody and changes
     /// nothing of the drag.
+    /// - Parameter isForAllowsMove: the move is only to ask `allowsMove` about: then also on a heading that takes no drop,
+    ///   as a hold on it opens its group all the same.
     /// - Returns: `nil` when nothing would change, or when the item or the row of the place is not where it was.
-    private func makeMove(of held: ItemID, at target: Target) -> Move? {
+    private func makeMove(of held: ItemID, at target: Target, isForAllowsMove: Bool = false) -> Move? {
         // It also leaves where the item is now: the source, and where the row of the place is looked for.
         guard isHeldThere() else { return nil }
         switch target {
@@ -1241,7 +1358,7 @@ struct HeldPicture {
             return makeMove(of: held, toOffset: items(of: group)?.count ?? 0, in: group)
         case .heading(let group, _):
             // In its own group it is at the place already, as far as a heading says.
-            guard group != heldGroupID, headings.status(of: group).settings.acceptsDrop else { return nil }
+            guard group != heldGroupID, isForAllowsMove || headings.status(of: group).settings.acceptsDrop else { return nil }
             return makeMove(of: held, toOffset: items(of: group)?.count ?? 0, in: group, isOnHeading: true)
         }
     }
@@ -1595,9 +1712,11 @@ struct HeldPicture {
 
     /// - Returns: `nil` when the row of the place is not in its group any more.
     private func insertionOffset(at place: Place) -> Int? {
-        // A row on screen is near the held item, unless the list was scrolled far.
+        // Nearly always close to where the last one was found, also at the edge of a list that scrolls, or to the held item.
+        // Else a guess by where the row is, which can go through all groups.
         guard let record = groupRecords[place.group], let group = record.items,
-              let index = group.index(of: place.rowID, near: heldIndex ?? 0, or: rowRecords[place.rowID]?.row.map { likelyIndexes(of: $0, isInFirstList: false) } ?? [])
+              let index = group.index(of: place.rowID, near: record.lastFoundIndex, heldIndex ?? 0, reach: 32)
+                ?? group.index(of: place.rowID, near: heldIndex ?? 0, or: rowRecords[place.rowID]?.row.map { likelyIndexes(of: $0, isInFirstList: false) } ?? [])
         else {
             #if DEBUG
             warnIfShared(row: place.rowID)
@@ -1661,7 +1780,9 @@ struct HeldPicture {
         heldItemID = nil
         heldGroupID = nil
         heldIndex = nil
-        acceptsHeldItemByGroup = [:]
+        dropAnswer = nil
+        isDropAnswerOutdated = false
+        watchStopper.stoppedWatchCount += 1
         isDropFeedbackShown = false
         heldPicture = nil
         grabPointsOfRowPictures = []

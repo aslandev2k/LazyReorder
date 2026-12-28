@@ -3,6 +3,29 @@ import SwiftUI
 import Testing
 @testable import LazyReorder
 
+/// Data the rule reads, that tells when it changes.
+@Observable private final class Column { var isFull = false }
+
+/// A list as `TestList`, with the app's rule for every place.
+private struct RuledList: View {
+    let model: ListModel, state: DragState<Int, Int>, allowsMove: (Item, LazyReorderMove<Int, Int>) -> Bool
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(model.groups) { group in
+                    Color.white.frame(height: 36)
+                    LazyReorderForEach(group.items, in: group.id) { TestRow(item: $0, model: model) }
+                }
+            }
+        }
+        .scrollIndicators(.never)
+        .modifier(ReorderContainer<Item, Int, EmptyView>(
+            groupIDs: model.groups.map(\.id), showsDropPulse: false, move: { model.moves.append($0) }, allowsMove: allowsMove, preview: nil, state: state
+        ))
+    }
+}
+
 extension HiddenWindowListTests {
     /// Lists in a window that is never shown, 300 wide and 400 high, that scroll by themselves while an item is
     /// held. No display calls for a frame there, so each test makes its own steps: 120 a second.
@@ -167,6 +190,53 @@ extension HiddenWindowListTests {
             #expect((30...80).contains(many.wrapped) && many.evaluated <= many.wrapped * 2 && many.built <= 14)
             // The held item is looked for once, from the start of its group: it is the sixth.
             #expect(many.read <= 12 && many.searches == 0, "the list that was found stays the one: \(many)")
+        }
+
+        /// The same with a rule for every place: as often asked, as many ids read, and no row evaluated for an answer
+        /// that changes.
+        @Test func noWorkGrowsWithTheListWithARule() async throws {
+            func work(_ count: Int) async throws -> (asked: Int, wrapped: Int, evaluated: Int, read: Int) {
+                var asked = 0
+                let column = Column(), model = short(count)
+                let list = HiddenWindowList(model) { RuledList(model: $0, state: $1) { _, _ in asked += 1; return !column.isFull } }
+                defer { list.close() }
+                list.hold(from: pointInItem5, at: CGPoint(x: 40, y: 200))
+                list.turn()
+                (asked, list.model.rowEvaluationCount, list.state.rowEvaluationCount) = (0, 0, 0)
+                let read = IDReads.count
+                for y in 0..<100 { list.hold(from: pointInItem5, at: CGPoint(x: 40, y: 200 + CGFloat(y))); list.turn() }
+                // A hundred movements over two and a half rows: in a list on screen too, only a new place is asked about.
+                #expect((1...4).contains(asked), "\(asked) asked on the way")
+                list.hold(from: pointInItem5, at: atLowerEdge)
+                try runEdgeScroll(list, frames: 300)
+                #expect(scrollOffset(list) > 1_500 && list.state.line != nil)
+                let result = (asked: asked, wrapped: list.state.rowEvaluationCount, evaluated: list.model.rowEvaluationCount, read: IDReads.count - read)
+                list.hold(from: pointInItem5, at: CGPoint(x: 40, y: 200))
+                list.waitUntilStill()
+                (list.model.rowEvaluationCount, list.state.rowEvaluationCount) = (0, 0)
+                column.isFull = true
+                try await list.waitForDelayedWork("the line goes") { list.state.line == nil }
+                #expect(list.model.rowEvaluationCount == 0 && list.state.rowEvaluationCount == 0, "no row is evaluated for an answer")
+                list.state.cancel()
+                return result
+            }
+            let few = try await work(200), many = try await work(20_000)
+            #expect(few == many, "\(few) \(many)")
+            // About one question for each change of place, and a few ids for each.
+            #expect(many.asked > 30 && many.read < many.asked * 16, "\(many)")
+        }
+
+        @Test func aRefusedPlaceDoesNotStopTheScrolling() throws {
+            var asked = 0
+            let list = HiddenWindowList(short(120)) { RuledList(model: $0, state: $1) { _, _ in asked += 1; return false } }
+            defer { list.close() }
+            list.hold(from: pointInItem5, at: atLowerEdge)
+            var shown = 0
+            try runEdgeScroll(list, frames: 2_000) { if list.state.line != nil { shown += 1 } }
+            #expect(abs(scrollOffset(list) - end(list)) < 0.5 && scrollOffset(list) > 3_000)
+            #expect(shown == 0 && asked > 50, "\(shown) with a line, \(asked) asked")
+            list.drop(atLowerEdge)
+            #expect(list.model.moves.isEmpty && list.state.heldItemID == nil)
         }
 
         // MARK: When it stops

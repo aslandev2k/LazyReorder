@@ -98,6 +98,8 @@ each of three runs; the library's part of it is not known.
 - An app that asks is told of the drag itself: when an item is held, when it comes to another group or to none, when the
   answer whether it can be dropped there changes, and how the drag ended. Never on each pointer move. Each drag that was
   told to begin is told to end once, however it ends, after the move and in time for the same frame.
+- The app can refuse a place for an item, by the item, where it comes from and where it would go. A refused place shows
+  no line and no background, and a drop there moves nothing. The item's own place is never refused.
 
 ## How it is proven
 

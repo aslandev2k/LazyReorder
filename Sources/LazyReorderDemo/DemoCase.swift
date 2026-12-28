@@ -31,6 +31,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var foldsGroups = false
     /// What the library draws has a look of the app's own, and the second list a line of another color.
     var hasOwnLook = false
+    /// The app has a rule for every place, see ``DemoLists/allowsMove(_:_:)``.
+    var hasMoveRules = false
 }
 
 /// Something that happens to the list while an item is held.
@@ -283,6 +285,19 @@ extension DemoCase {
                 look: DemoLook(rows: .menu, hasSecondList: false)
             ),
         ]),
+        DemoCaseSection(title: "Rules of the App", cases: [
+            DemoCase(
+                id: "rules-of-the-app", title: "Rules that depend on each other",
+                toTry: "Take two items from To do into Doing, then one back. Drag an item with a pin below one without.",
+                toExpect: "No line shows where a rule says no, and nothing moves there: back to an earlier group, into Doing once it has three, a pinned item below another one or another one above it.",
+                standards: ["7.4"], issue: 52, worksWithSystem: false,
+                lists: .one(
+                    rows(0..<4, group: 0, name: "To do"), rows(4..<6, group: 1, name: "Doing, 3 at most", itemLimit: 3, pinned: [4]),
+                    rows(6..<8, group: 2, name: "Done", pinned: [6])
+                ),
+                look: DemoLook(hasSecondList: false, hasMoveRules: true)
+            ),
+        ]),
         DemoCaseSection(title: "Locks and Handles", cases: [
             DemoCase(
                 id: "locked", title: "Locked items",
@@ -311,11 +326,11 @@ extension DemoCase {
     /// A group of rows, plain ones if no height is given.
     private nonisolated static func rows(
         _ ids: Range<Int>, group: Int = 0, name: String? = nil, takesItems: Bool = true, isOpen: Bool = true, locked: Set<Int> = [],
-        height: (Int) -> CGFloat = { DemoHeights.same.height(of: $0) }
+        itemLimit: Int? = nil, pinned: Set<Int> = [], height: (Int) -> CGFloat = { DemoHeights.same.height(of: $0) }
     ) -> DemoGroup {
         DemoGroup(id: group, name: name ?? "Group \(group + 1)", items: ids.map { id in
-            DemoItem(id: id, height: height(id), hue: DemoItem.hue(of: id), isLocked: locked.contains(id))
-        }, takesItems: takesItems, isOpen: isOpen)
+            DemoItem(id: id, height: height(id), hue: DemoItem.hue(of: id), isLocked: locked.contains(id), isPinned: pinned.contains(id))
+        }, takesItems: takesItems, isOpen: isOpen, itemLimit: itemLimit)
     }
 }
 

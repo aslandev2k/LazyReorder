@@ -20,7 +20,8 @@ nonisolated public struct LazyReorderHeadingState: Hashable, Sendable {
     /// library shows the rows, your app need not do anything.
     public let isOpenedByDrag: Bool
     /// The item is over the heading of this group, which is closed or empty. A drop there goes into the group, except
-    /// with `acceptsDrop: false`, or when the item is in this group already: then it moves nothing.
+    /// with `acceptsDrop: false`, or when the item is in this group already: then it moves nothing. `false` over a group
+    /// that refuses the item with its `acceptsDrop`, or with the `allowsMove:` of the container.
     public let isTargeted: Bool
 }
 

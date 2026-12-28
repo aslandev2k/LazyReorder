@@ -141,6 +141,13 @@ extension GroupItems {
 enum ItemTypeMismatch {
     /// How often it was told: a test counts it.
     private(set) static var count = 0
+    private(set) static var allowsMoveWarningCount = 0
+
+    static func warnOfItemInAllowsMove(_ held: Any, _ wanted: Any.Type) {
+        guard allowsMoveWarningCount == 0 else { return }
+        allowsMoveWarningCount += 1
+        print("LazyReorder: an item of the type \(type(of: held)) was dragged in a container for \(wanted). Its allowsMove can't be asked about it, so the item goes nowhere but back to its own place.")
+    }
 
     static func warn(_ held: Any, _ wanted: Any.Type) {
         guard count == 0 else { return }

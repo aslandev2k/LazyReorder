@@ -57,7 +57,10 @@ extension DragState {
     // MARK: The pointer on a heading
 
     /// Tells the heading under the pointer, counts how long the item is held there, and closes what it has left.
-    func updateTargetedHeading(_ target: Target?) {
+    /// - Parameters:
+    ///   - target: what takes the held item.
+    ///   - underPointer: what the pointer means, also where that takes none: a group it is still in stays open.
+    func updateTargetedHeading(_ target: Target?, underPointer: Target?) {
         var group: GroupID?, area = CGRect.zero
         if case .heading(let one, let seen) = target { (group, area) = (one, seen) }
         if group != targetedHeadingGroup {
@@ -67,7 +70,7 @@ extension DragState {
         }
         // Only on the heading itself, not where it is merely the nearest.
         trackHoldOnHeading(group.flatMap { area.contains(overlay?.edgeScroller.clampedToRows(pointer) ?? pointer) ? $0 : nil })
-        if !groupsOpenedByDrag.isEmpty { closeGroupsThePointerLeft(target) }
+        if !groupsOpenedByDrag.isEmpty { closeGroupsThePointerLeft(underPointer) }
     }
 
     /// - Parameter heading: the group whose heading the pointer is on.

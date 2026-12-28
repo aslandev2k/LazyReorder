@@ -311,7 +311,7 @@ extension HiddenWindowListsTests {
         list.hold(from: place(0, 0), at: place(1, 0))
         list.drop(place(1, 0))
         list.waitUntilStill()
-        #expect(list.order == [[1], [5, 2], [3]] && list.dropAnswers.asked == ["5 in 1"])
+        #expect(list.order == [[1], [5, 2], [3]] && list.dropAnswers.asked == ["5 in 1", "5 in 1"])
         // On to the refusing one, then within its new group and back to its first one.
         list.dropAnswers.asked = []
         let from = place(1, 0)
@@ -320,10 +320,10 @@ extension HiddenWindowListsTests {
         list.hold(from: from, at: place(1, 1))
         #expect(list.state.line != nil && list.dropAnswers.asked == ["5 in 2"])
         list.drop(place(2, 0))
-        #expect(list.model.moves.count == 1 && list.order == [[1], [5, 2], [3]])
+        #expect(list.model.moves.count == 1 && list.order == [[1], [5, 2], [3]] && list.dropAnswers.asked == ["5 in 2", "5 in 2"])
         list.hold(from: from, at: place(0, 0))
         list.drop(place(0, 0))
-        #expect(list.order == [[5, 1], [2], [3]] && list.dropAnswers.asked == ["5 in 2", "5 in 0"])
+        #expect(list.order == [[5, 1], [2], [3]] && list.dropAnswers.asked == ["5 in 2", "5 in 2", "5 in 0", "5 in 0"])
     }
 
     /// Sections by their place: when two groups are swapped, each comes into the views of the other, with its own

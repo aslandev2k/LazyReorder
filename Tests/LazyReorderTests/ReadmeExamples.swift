@@ -524,5 +524,67 @@ extension Readme {
                 }
             }
         }
+
+        struct Card: Identifiable {
+            let id: Int
+            var title = "Card"
+            var isPinned = false
+        }
+
+        struct Column: Identifiable {
+            let id: Int
+            var title = "Column"
+            var limit = 5
+            var cards: [Card] = []
+        }
+
+        struct Board: View {
+            @State private var columns = [Column(id: 0, cards: [Card(id: 0, isPinned: true), Card(id: 1)]), Column(id: 1)]
+
+            var body: some View {
+                HStack {
+                    ForEach(columns) { column in
+                        ScrollView {
+                            LazyVStack {
+                                LazyReorderForEach(column.cards, in: column.id) { card in
+                                    Text(card.title)
+                                        .contextMenu { menu(for: card, in: column.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Card.self, in: columns.map(\.id)) { move in
+                    move.apply(to: &columns, items: \.cards)
+                } allowsMove: { card, move in
+                    allowsMove(card, move)
+                }
+            }
+
+            /// One rule for the whole board, for a drag and for a menu.
+            func allowsMove(_ card: Card, _ move: LazyReorderMove<Card.ID, Column.ID>) -> Bool {
+                guard let from = columns.firstIndex(where: { $0.id == move.source.groupID }),
+                      let to = columns.firstIndex(where: { $0.id == move.destination.groupID })
+                else { return false }
+                // A card goes on, never back.
+                if to < from { return false }
+                // A column that is full takes no more.
+                if to != from && columns[to].cards.count >= columns[to].limit { return false }
+                // Pinned cards stay on top. The index counts without the card itself, so the count does too.
+                let pinnedCount = columns[to].cards.filter { $0.isPinned && $0.id != card.id }.count
+                return card.isPinned ? move.destination.indexInGroup <= pinnedCount : move.destination.indexInGroup >= pinnedCount
+            }
+
+            @ViewBuilder func menu(for card: Card, in columnID: Column.ID) -> some View {
+                ForEach(columns.filter { $0.id != columnID }) { column in
+                    // Below the pinned cards: a place that is right for a card of either kind.
+                    let nextCardID = column.cards.first { !$0.isPinned }?.id
+                    let move = LazyReorderMove(itemID: card.id, toGroupID: column.id, beforeItemID: nextCardID, in: columns, items: \.cards)
+                    if let move, allowsMove(card, move) {
+                        Button("Move to \(column.title)") { move.apply(to: &columns, items: \.cards) }
+                    }
+                }
+            }
+        }
     }
 }

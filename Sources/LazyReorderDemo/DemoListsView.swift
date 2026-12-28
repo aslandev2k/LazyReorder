@@ -191,7 +191,9 @@ private struct DemoRowContent: View {
         switch look {
         case .plain:
             Group {
-                if item.isLocked { Label(item.title, systemImage: "lock.fill") } else { Text(item.title) }
+                if item.isLocked { Label(item.title, systemImage: "lock.fill") }
+                else if item.isPinned { Label(item.title, systemImage: "pin.fill") }
+                else { Text(item.title) }
             }
             .padding(.horizontal, 12)
         case .controls:
@@ -315,19 +317,19 @@ private struct LibraryReorder: ViewModifier {
     func body(content: Content) -> some View {
         if model.provider == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, onDragChange: model.note) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.look.hasDecoratedPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, onDragChange: model.note) { _, rowPicture in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { _, rowPicture in
                     // The rows are partly clear: with a background the shadow falls from the row and not from its letters.
                     rowPicture.background(.background).shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
                 }
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, onDragChange: model.note)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note)
             }
         } else {
             content
@@ -336,6 +338,11 @@ private struct LibraryReorder: ViewModifier {
 
     private func move(_ move: LazyReorderMove<DemoItem.ID, DemoGroup.ID>) {
         model.perform(move)
+    }
+
+    /// `nil` but for the cases with rules: the others, and the measuring runs, give the library none.
+    private var allowsMove: ((DemoItem, LazyReorderMove<DemoItem.ID, DemoGroup.ID>) -> Bool)? {
+        model.look.hasMoveRules ? { model.lists.allowsMove($0, $1) } : nil
     }
 }
 

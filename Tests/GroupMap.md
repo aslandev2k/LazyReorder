@@ -13,7 +13,7 @@ A new source file needs a row, and a new suite a group: a test fails without.
 
 About 1 minute. Rules that need no list on screen, and this map.
 
-    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollSpeedRuleTests/|GroupItemsTests/|DropTargetTests/|GroupStateTests/|LandingScrollTests/|LocksPublicAPITests/|LostPlaceSearchTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|MovePlaceTests/|MoveWithoutDragTests/|SavingOrderTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsPublicAPITests/|PublicAPITests/|WaitTests/|GroupMapTests/)'
+    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollSpeedRuleTests/|GroupItemsTests/|DropTargetTests/|GroupStateTests/|LandingScrollTests/|LocksPublicAPITests/|LostPlaceSearchTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|MovePlaceTests/|MoveWithoutDragTests/|SavingOrderTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsPublicAPITests/|PublicAPITests/|WaitTests/|AllowsMoveTests/|GroupMapTests/)'
 
 ### press
 

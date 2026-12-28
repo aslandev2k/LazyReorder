@@ -383,10 +383,10 @@ extension HiddenWindowListTests {
             let columns = columns(), list = try await MouseDrivenColumns(columns)
             defer { list.close() }
             try await list.dragAndDrop(from: try list.pointInRow(5), to: CGPoint(x: 300, y: 50))
-            #expect(columns.asked == ["5 in 1"] && columns.order[1].prefix(3) == [11, 5, 12])
+            #expect(columns.asked == ["5 in 1", "5 in 1"] && columns.order[1].prefix(3) == [11, 5, 12])
             columns.asked = []
             try await list.dragAndDrop(from: try list.pointInRow(5), to: CGPoint(x: 460, y: 50))
-            #expect(columns.asked == ["5 in 2"] && columns.order[2] == [21, 5, 22])
+            #expect(columns.asked == ["5 in 2", "5 in 2"] && columns.order[2] == [21, 5, 22])
             columns.asked = []
             columns.refusing = [0]
             try await list.hold(from: try list.pointInRow(5), at: CGPoint(x: 100, y: 50))

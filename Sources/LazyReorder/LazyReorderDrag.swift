@@ -18,7 +18,8 @@ nonisolated public struct LazyReorderDrag<ItemID: Hashable & Sendable, GroupID: 
     /// What ``targetedGroupID`` was when your app was told before this. `nil` in the first one. With
     /// ``LazyReorderDragEvent/targetChanged`` it can be the same group: then only the answer changed.
     public let targetedGroupIDBeforeChange: GroupID?
-    /// Whether the targeted group takes the item. `false` also while there is no targeted group.
+    /// Whether the targeted group takes the item where the pointer is. `false` also while there is no targeted group.
+    /// With `allowsMove:` on the container it can differ from place to place in one group.
     public let targetAcceptsHeldItem: Bool
     /// The move that `move` was called with, right before this. `nil` but for ``LazyReorderDragEvent/dropped``.
     public let completedMove: LazyReorderMove<ItemID, GroupID>?

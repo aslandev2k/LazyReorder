@@ -71,7 +71,7 @@ nonisolated extension LazyReorderMove where GroupID == LazyReorderSingleGroup {
     /// `destination.nextItemID`, or to the end with `nil`. Give it to ``apply(to:)``, as the move of a drop.
     ///
     /// `nil` when there is no move: one of the two items is not in `items`, or the item is at that place already. The
-    /// places count `items`, so give all of your data, or what the list shows. `canDrag` is not asked.
+    /// places count `items`, so give all of your data, or what the list shows. `canDrag` and `allowsMove` are not asked.
     public init?<Items: Collection>(itemID: ItemID, beforeItemID: ItemID?, in items: Items)
     where Items.Element: Identifiable, Items.Element.ID == ItemID {
         guard let ownIndex = items.offset(where: { $0.id == itemID }),
@@ -91,7 +91,7 @@ nonisolated extension LazyReorderMove where GroupID == LazyReorderSingleGroup {
     ///
     /// `nil` when there is no move: the item is not in `items`, the steps lead out of the list, as up from the first item,
     /// or there are no steps. The places count `items`, so give all of your data, or what the list shows: in a filtered
-    /// list one step is one item that is seen. `canDrag` is not asked.
+    /// list one step is one item that is seen. `canDrag` and `allowsMove` are not asked.
     public init?<Items: Collection>(itemID: ItemID, stepsForward: Int, in items: Items)
     where Items.Element: Identifiable, Items.Element.ID == ItemID {
         guard let ownOffset = items.offset(where: { $0.id == itemID }),
@@ -122,7 +122,8 @@ nonisolated extension LazyReorderMove {
     ///
     /// `nil` when there is no move: an item or the group is not there, `beforeItemID` is not in that group, or the item is
     /// at that place already. The places count the items in `groups`, so give all of your data, or what the list shows.
-    /// `canDrag` and `acceptsDrop` are not asked: offer no move that your list would not take.
+    /// `canDrag`, `acceptsDrop` and the `allowsMove` of `lazyReorderContainer` are not asked: offer no move that your
+    /// list would not take. Hand this move to the function you give as `allowsMove:`, to offer only what it allows.
     /// - Parameter items: where a group keeps its items, for example `\.items`.
     public init?<Groups: Collection, Items: Collection>(
         itemID: ItemID, toGroupID: GroupID, beforeItemID: ItemID?, in groups: Groups, items: KeyPath<Groups.Element, Items>
@@ -151,7 +152,8 @@ nonisolated extension LazyReorderMove {
     ///
     /// `nil` when there is no move: the item is not there, the steps lead out of its group, as up from its first item, or
     /// there are no steps. So it never changes the group. The places count the items in `groups`, so give all of your
-    /// data, or what the list shows: in a filtered list one step is one item that is seen. `canDrag` is not asked.
+    /// data, or what the list shows: in a filtered list one step is one item that is seen. `canDrag` and `allowsMove`
+    /// are not asked.
     /// - Parameter items: where a group keeps its items, for example `\.items`.
     public init?<Groups: Collection, Items: Collection>(
         itemID: ItemID, stepsForwardInGroup: Int, in groups: Groups, items: KeyPath<Groups.Element, Items>

@@ -46,10 +46,12 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     work, and others can still be moved past it. If left out, every item can be dragged. An item
     ///     that is locked while it is held is let go, with no move: at once if the lock is in the items or
     ///     in something `@Observable`, otherwise when the button goes up.
-    ///   - acceptsDrop: whether an item of another group may be dropped into this one. Asked once for each drag,
-    ///     when the item first comes to the group. Refused, the group shows no line and takes nothing. Within
-    ///     its own group an item can always be moved. Left out: every item may. An item of another type than
-    ///     those of this group is refused without asking, but taken where this is left out.
+    ///   - acceptsDrop: whether an item of another group may be dropped into this one. Asked when the item comes to
+    ///     the group, also when it comes back, again when your data have changed and at the release, not on each
+    ///     movement. Refused, the group shows no line and takes nothing. It is not asked about an item of its own:
+    ///     within its group an item can always be moved, unless the `allowsMove` of `lazyReorderContainer` says no,
+    ///     which also says which place in a group an item may take. Left out: every item may. An item of another type
+    ///     than those of this group is refused without asking, but taken where this is left out.
     ///   - row: the row of one item: one view, of the same type in all groups. A row whose item goes to another
     ///     group of its list is kept, with its focus and its state, and SwiftUI leaves it in what is around the rows
     ///     of its old group. So what differs from group to group, such as `.foregroundStyle` or `.padding`, belongs

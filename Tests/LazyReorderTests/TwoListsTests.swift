@@ -119,20 +119,21 @@ struct TwoListsStateTests {
         #expect(lists.moves.isEmpty && lists.isDragCleared)
     }
 
-    /// Asked when the item comes to a group, not at the press, not on each movement, and not again when it comes back.
-    @Test func eachGroupIsAskedOnceForEachDrag() {
+    /// Asked when the item comes to a group, also again when it comes back, and at the release: not at the press, and not on
+    /// each movement.
+    @Test func aGroupIsAskedWhenTheItemComesToItAndAtTheRelease() {
         let lists = Lists(refusing: ["b"])
         lists.hold()
         for y in stride(from: 10.0, through: 390, by: 10) { lists.movePointer(toX: 10, y) }
         #expect(lists.asked.isEmpty)
         for _ in 0..<3 { for x in stride(from: 10.0, through: 330, by: 5) { lists.movePointer(toX: x, 50) } }
-        #expect(lists.asked == ["1 in b", "1 in c"] && lists.moves.isEmpty)
+        #expect(lists.asked == ["1 in b", "1 in c", "1 in b", "1 in c", "1 in b", "1 in c"] && lists.moves.isEmpty)
         lists.drop(150, 50)
-        #expect(lists.asked.count == 2)
+        #expect(lists.asked.count == 7)
         // The next drag asks again.
         lists.hold()
         lists.movePointer(toX: 150, 50)
-        #expect(lists.asked == ["1 in b", "1 in c", "1 in b"])
+        #expect(lists.asked.count == 8 && lists.asked.last == "1 in b")
         lists.drop(-1, -1)
     }
 
@@ -521,7 +522,7 @@ final class HiddenWindowLists {
         lists.hold(from: point(20, 20), at: point(450, 10))
         #expect(lists.state.line?.minX == 420)
         lists.drop(point(300, 200))
-        #expect(lists.model.moves.isEmpty && lists.dropAnswers.asked == ["5 in 1", "5 in 2"] && lists.order == [[5, 1], items, [21]])
+        #expect(lists.model.moves.isEmpty && lists.dropAnswers.asked == ["5 in 1", "5 in 2", "5 in 1"] && lists.order == [[5, 1], items, [21]])
     }
 
     /// Taken away and put back, an empty list is shown with nothing evaluated: it still refuses.

@@ -42,6 +42,15 @@ nonisolated struct EmptyGroupFrame<GroupID: Hashable & Sendable>: Equatable, Sen
     }
 }
 
+/// What an answer of the app is kept for: while the pointer means this, the app is not asked again.
+nonisolated enum AskedPlace<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Equatable, Sendable {
+    case beside(ItemID, isAfter: Bool)
+    case emptyGroup(GroupID)
+    case heading(GroupID)
+    /// All of a group, where only its `acceptsDrop` is asked: that has one answer for every place in it.
+    case group(GroupID)
+}
+
 /// What the pointer means: a place beside a row, a group that has no rows, or the heading of a group.
 nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Equatable, Sendable {
     case beside(DropPlace<ItemID, GroupID>)
@@ -50,6 +59,14 @@ nonisolated enum DropTarget<ItemID: Hashable & Sendable, GroupID: Hashable & Sen
     /// A group that shows no rows takes an item by its heading.
     /// - Parameter highlight: what is seen of the heading.
     case heading(GroupID, highlight: CGRect)
+
+    var askedPlace: AskedPlace<ItemID, GroupID> {
+        switch self {
+        case .beside(let place): .beside(place.rowID, isAfter: place.isAfter)
+        case .emptyGroup(let group, _): .emptyGroup(group)
+        case .heading(let group, _): .heading(group)
+        }
+    }
 
     var group: GroupID {
         switch self {

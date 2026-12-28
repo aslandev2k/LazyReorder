@@ -19,6 +19,7 @@ own instead, so that it decides how an item lands. [Which one to take](#lazyreor
 - Shows where the item would land with a line. No other item moves while one is held, but as a group opens or closes
   for the drag.
 - Moves items between groups of a list, and between lists of a window, empty ones too.
+- Refuses a place by [a rule of your app](#what-may-go-where): by the item, where it comes from and where it would go.
 - Takes an item into a closed or empty group by its heading, and opens a group the item is held on.
 - Takes items of any height, also when a height changes on screen or while an item is held.
 - Scrolls at the edges, to the very start and end of the list.
@@ -330,7 +331,8 @@ ScrollView {
 - After the drop the list stays where it was, though a group above has closed. Near the start of a list there is nothing
   to scroll back, and then what is below the closed group moves up. When the item is not shown, the pulse goes around
   the heading of its group.
-- A group that refuses the item with `acceptsDrop` does not change its background and does not open.
+- A group that refuses the item, with `acceptsDrop` or with [`allowsMove:`](#what-may-go-where), does not change its
+  background and does not open.
 - A closed group needs its heading wrapped: without one it takes nothing, and a debug build says so. A group without
   `isOpen:` behaves as described above.
 
@@ -356,11 +358,81 @@ HStack {
 }
 ```
 
-- `acceptsDrop` is asked once for each drag, when the item first comes to the group. A group that refuses
-  it shows no line and takes nothing. Within its own group an item can always be moved.
+- `acceptsDrop` is asked when the item comes to a group, also when it comes back, again when your data have changed and
+  once more at the release, not on each movement. A group that refuses it shows no line and takes nothing. Within its own
+  group an item can always be moved, unless [`allowsMove:`](#what-may-go-where) says no.
 - An empty list with nothing else in it takes an item anywhere, and all of it changes its background.
 - The container can also go around a `NavigationSplitView` with lists in its columns, as long as `scaleEffect` does not
   scale that split view.
+
+## What may go where
+
+`canDrag` and `acceptsDrop` are each about one thing. A rule that depends on the item, on where it comes from and on where
+it would go at once is `allowsMove:` on the container. It gets the item and the very move that a drop would make. Here a
+card goes on and never back, a column has a limit, and pinned cards stay on top:
+
+```swift
+struct Board: View {
+    @State private var columns = [Column(id: 0, cards: [Card(id: 0, isPinned: true), Card(id: 1)]), Column(id: 1)]
+
+    var body: some View {
+        HStack {
+            ForEach(columns) { column in
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(column.cards, in: column.id) { card in
+                            Text(card.title)
+                                .contextMenu { menu(for: card, in: column.id) }
+                        }
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Card.self, in: columns.map(\.id)) { move in
+            move.apply(to: &columns, items: \.cards)
+        } allowsMove: { card, move in
+            allowsMove(card, move)
+        }
+    }
+
+    /// One rule for the whole board, for a drag and for a menu.
+    func allowsMove(_ card: Card, _ move: LazyReorderMove<Card.ID, Column.ID>) -> Bool {
+        guard let from = columns.firstIndex(where: { $0.id == move.source.groupID }),
+              let to = columns.firstIndex(where: { $0.id == move.destination.groupID })
+        else { return false }
+        // A card goes on, never back.
+        if to < from { return false }
+        // A column that is full takes no more.
+        if to != from && columns[to].cards.count >= columns[to].limit { return false }
+        // Pinned cards stay on top. The index counts without the card itself, so the count does too.
+        let pinnedCount = columns[to].cards.filter { $0.isPinned && $0.id != card.id }.count
+        return card.isPinned ? move.destination.indexInGroup <= pinnedCount : move.destination.indexInGroup >= pinnedCount
+    }
+
+    @ViewBuilder func menu(for card: Card, in columnID: Column.ID) -> some View {
+        ForEach(columns.filter { $0.id != columnID }) { column in
+            // Below the pinned cards: a place that is right for a card of either kind.
+            let nextCardID = column.cards.first { !$0.isPinned }?.id
+            let move = LazyReorderMove(itemID: card.id, toGroupID: column.id, beforeItemID: nextCardID, in: columns, items: \.cards)
+            if let move, allowsMove(card, move) {
+                Button("Move to \(column.title)") { move.apply(to: &columns, items: \.cards) }
+            }
+        }
+    }
+}
+```
+
+- A place it refuses shows no line and no background, and a drop there moves nothing. The library picks no other place.
+- An item is dropped only where `canDrag`, `acceptsDrop` and `allowsMove` all say yes. Its own place is never asked about,
+  the rest of its own group is.
+- It is asked when the pointer means another move, again when your data have changed, and once more at the release, not on
+  each movement. Over the heading of a closed or empty group it is asked about the end of that group, with
+  `move.wasDroppedOnHeading`, and a group that it refuses does not open.
+- The list scrolls while it is asked: answer at once, change nothing in it, and look nothing up over the network. A rule
+  that has to wait for a server is not for this.
+- Data that SwiftUI is not told of count from the next of those times on.
+- For a move your app makes itself, ask the same function, so that a menu shows only what is allowed, as above. SwiftUI
+  builds the menu of every row with the row: with many items, make the move in the action of the button and ask there.
 
 ## Locks and handles
 
@@ -453,7 +525,8 @@ struct MenuList: View {
 - Read `groups` in the action, not the `group` that the row was made with, which can be an old one.
 - `move` is not called for your own move, nothing is told to `onDragChange:`, there is no pulse, and the list does not scroll. When the item may be out of
   view afterwards, scroll to it.
-- `canDrag` and `acceptsDrop` are not asked. Leave out the entries your list would not allow.
+- `canDrag`, `acceptsDrop` and `allowsMove` are not asked. Leave out the entries your list would not allow: for
+  `allowsMove:`, ask your function with the move, as under [What may go where](#what-may-go-where).
 
 A list without groups names no group:
 
@@ -536,7 +609,7 @@ struct ColumnMark: View {
 | `drag.event` | When |
 | --- | --- |
 | `.began` | an item is held |
-| `.targetChanged` | it is over another group or over none, or whether that group takes it has changed |
+| `.targetChanged` | it is over another group or over none, or whether it is taken there has changed |
 | `.dropped` | `move` was just called, and `drag.completedMove` is what it was given, also when your app left its data as they were |
 | `.droppedWithoutMove` | it was let go over a group and nothing moves: in its own place, or where it is not taken |
 | `.cancelled` | Esc, a drop outside all groups, the window or the app lost the keyboard, the list or the item went away or the item was locked, or dragging was turned off |
@@ -569,8 +642,9 @@ struct DragStatus {
 ```
 
 - `drag.isInProgress` says whether the item is still held. `drag.itemID` and `drag.source` say which item, and where it was
-  taken from, as your data is now. `drag.targetedGroupID` is the group it is over, also one that refuses it, which
-  `drag.targetAcceptsHeldItem` tells. In a list without groups only `nil` or not says something.
+  taken from, as your data is now. `drag.targetedGroupID` is the group it is over, also one that refuses it.
+  `drag.targetAcceptsHeldItem` says whether it is taken where the pointer is: with `allowsMove:` that can differ from
+  place to place in one group. In a list without groups a `targetedGroupID` says only `nil` or not.
 - Never on each pointer move. What happens while the item is held is told a frame later, at most once a frame, and then the
   newest only.
 - The end is not put off: it is told right after `move`, in the same update, so your app's first picture after the release

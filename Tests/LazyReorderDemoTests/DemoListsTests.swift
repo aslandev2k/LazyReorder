@@ -1,4 +1,5 @@
 import AppKit
+import LazyReorder
 import SwiftUI
 import Testing
 @testable import LazyReorderDemo
@@ -60,6 +61,30 @@ struct DemoListsTests {
         var lists = start
         let moved = lists.move(id, toGroup: 0, before: next)
         #expect(!moved && lists == start)
+    }
+
+    /// The case of the demo: "To do" with 0 to 3, "Doing, 3 at most" with 4, pinned, and 5, "Done" with 6, pinned, and 7.
+    @Test(arguments: [
+        // On, never back.
+        (0, 1, nil, true), (0, 2, nil, true), (5, 0, nil, false), (7, 1, nil, false),
+        // Pinned items stay on top, their own among themselves.
+        (4, 1, nil, false), (5, 1, 4, false), (0, 2, 6, false), (0, 2, 7, true), (4, 2, 6, true), (4, 2, nil, false),
+    ] as [(Int, Int, Int?, Bool)]) func theDemoAllowsWhatItsThreeRulesSay(id: Int, group: Int, next: Int?, isAllowed: Bool) throws {
+        let lists = try #require(DemoCase.all.first { $0.id == "rules-of-the-app" }).lists
+        let item = try #require(lists.firstList.flatMap(\.items).first { $0.id == id })
+        let move = try #require(LazyReorderMove(itemID: id, toGroupID: group, beforeItemID: next, in: lists.firstList, items: \.items))
+        #expect(lists.allowsMove(item, move) == isAllowed)
+    }
+
+    @Test func aGroupAtItsLimitTakesNoItemFromAnotherOne() throws {
+        var lists = try #require(DemoCase.all.first { $0.id == "rules-of-the-app" }).lists
+        let moved = lists.move(0, toGroup: 1, before: nil)
+        #expect(moved && lists.firstList[1].items.count == 3)
+        let item = lists.firstList[0].items[0]
+        let into = try #require(LazyReorderMove(itemID: item.id, toGroupID: 1, beforeItemID: nil, in: lists.firstList, items: \.items))
+        // Within the full group an item still moves.
+        let within = try #require(LazyReorderMove(itemID: 0, toGroupID: 1, beforeItemID: 5, in: lists.firstList, items: \.items))
+        #expect(!lists.allowsMove(item, into) && lists.allowsMove(lists.firstList[1].items[2], within))
     }
 
     @Test func modelNotesEveryCall() {
