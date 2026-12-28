@@ -13,6 +13,7 @@ let package = Package(
         .executableTarget(
             name: "LazyReorderExamples",
             dependencies: [.product(name: "LazyReorder", package: "LazyReorder")],
+            exclude: ["Kanban/README.md", "Sprint/README.md", "Support/README.md", "Form/README.md", "Trip/README.md"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(
