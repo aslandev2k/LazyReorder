@@ -133,6 +133,22 @@ extension HiddenWindowPageTests {
             #expect(order(page, ["FT-232", "FT-231"]) == ["FT-231", "FT-232"], "among its rows, and the sprint stays open")
         }
 
+        @Test(arguments: [true, false]) func aSprintThatTheHeldIssueOpenedIsClosedAgain(byEscape: Bool) async throws {
+            for _ in 0..<4 {
+                let page = try await HiddenPageWindow(SprintPage(), size: Self.high)
+                defer { page.close() }
+                let next = try page.frame(of: "Sprint 25")
+                try await page.hold("FT-252", at: try page.point(in: "Sprint 24"))
+                try await page.waitUntil("it opens") { page.shownFrame(of: "FT-219") != nil }
+                try await page.waitUntilStill()
+                if byEscape { try await page.pressEscape() } else { try await page.drag(to: CGPoint(x: -40, y: 300)) }
+                try await page.release()
+                let row = page.shownFrame(of: "FT-219")
+                #expect(row == nil)
+                #expect(try page.frame(of: "Sprint 25") == next, "to the point: the heading has less space at its end again")
+            }
+        }
+
         @Test func theNextSprintStandsAsFarBelowASprintThatTheDragOpenedAsAfterTheDrop() async throws {
             let page = try await HiddenPageWindow(SprintPage(), size: Self.high)
             defer { page.close() }

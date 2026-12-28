@@ -3,6 +3,13 @@ import QuartzCore
 import os
 import SwiftUI
 
+extension Transaction {
+    /// Which pass of `DragState.applyWaitingChanges` it is, so that its transaction is like no other. It changes nothing.
+    @Entry fileprivate var waitingChangesPass: WaitingChangesPass?
+}
+
+enum WaitingChangesPass { case first, second }
+
 /// What a row that is built now tells the container, and what the container tells it.
 @Observable final class RowRecord<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: EnclosingRow {
     /// `nil`: nothing was said yet, the row asks the container.
@@ -158,11 +165,17 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     private(set) var targetLook: ReorderLook?
     /// See `DropPlace.visibleYRange`, of the place of the line.
     private(set) var visibleYRangeOfLine: ClosedRange<CGFloat>?
+    /// How often `applyWaitingChanges` was called, once for each of its passes: each is read by one view, and by nothing else.
+    private(set) var firstPassCount = 0
+    private(set) var secondPassCount = 0
 
     @ObservationIgnored private(set) var heldItemID: ItemID? {
         didSet { if (heldItemID == nil) != (oldValue == nil) { overlay?.otherButtonFilter.setActive(heldItemID != nil, in: overlay?.window) } }
     }
     @ObservationIgnored private(set) var heldGroupID: GroupID?
+    /// A drop is being carried out, and the item still counts as held: a view of the app that is told of something now
+    /// can't cancel it any more.
+    @ObservationIgnored private var isCarryingOutDrop = false
     /// Where the button went down.
     @ObservationIgnored private var pressLocation = CGPoint.zero
     /// Where the held item was in its group when it was last looked for. `nil`: not looked for yet.
@@ -1222,10 +1235,18 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         #endif
         _ = isHeldThere()
         if headings.reading.isRead { tellViews() }
-        guard onDragChange != nil, let source = heldItemPlace ?? toldDrag?.source,
+        guard onDragChange != nil else { return }
+        // Before the app counts as told: a view of its own may end the drag here, and then the end tells the begin too.
+        applyWaitingChanges()
+        guard isDragActive, isDropFeedbackShown, self.heldItemID == heldItemID, let source = heldItemPlace ?? toldDrag?.source,
               let drag = Drag.dragToTell(after: toldDrag, itemID: heldItemID, source: source, targeted: targetedGroup) else { return }
         toldDrag = drag
         // Last: the app may end the drag in it, as by opening a window.
+        onDragChange?(drag)
+    }
+
+    private func tellApp(of drag: Drag) {
+        applyWaitingChanges()
         onDragChange?(drag)
     }
 
@@ -1418,22 +1439,23 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
                     after.run()
                 }
             }
-            var still = Transaction(animation: nil)
-            still.disablesAnimations = true
-            withTransaction(still) {
+            isCarryingOutDrop = true
+            withoutAnimation {
                 let told = dragEnd(
                     completedMove: made, isReleasedOverGroup: underPointer != nil,
                     targeted: targetedGroup(underPointer, takenBy: isRefusedSinceRelease ? nil : target), isRefusedSinceRelease: isRefusedSinceRelease
                 )
                 resetDrag()
+                isCarryingOutDrop = false
                 // Only now that nothing is held: what the app does in it can cancel nothing then.
-                if let before = told?.before { onDragChange?(before) }
+                if let before = told?.before { tellApp(of: before) }
                 if let made {
                     lastDrop = (heldItemID, made.destination.groupID, groupRecords[made.destination.groupID]?.lastFoundIndex ?? 0)
+                    applyWaitingChanges()
                     move(made)
                 }
                 // In this same update, so that what the app shows of it is in the first frame too.
-                if let end = told?.end { onDragChange?(end) }
+                if let end = told?.end { tellApp(of: end) }
             }
             guard let made else {
                 if let listsAtRelease { _ = restoreLists(listsAtRelease) }
@@ -1962,6 +1984,34 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         return place.insertionOffset(besideRowAt: index)
     }
 
+    /// Lets SwiftUI take in what was written so far. Called right before the library writes in another transaction, and
+    /// before each time the app is called, which may write in an animation of its own.
+    ///
+    /// SwiftUI takes in what waits as soon as something is written in another transaction, in the middle of that write.
+    /// When a view comes or goes with what waited, it goes on to evaluate the first view that reads the new value, before
+    /// that value is there, and does not tell it again: the rows of a closed group stay, or a dropped item is in no group
+    /// at all. Here that happens to a value that only one view reads, so there is nothing to lose.
+    ///
+    /// An `onChange` of the app runs in here, and may write and end the drag. What it writes is taken in by the second pass.
+    private func applyWaitingChanges() {
+        func write(_ pass: WaitingChangesPass, _ count: ReferenceWritableKeyPath<DragState, Int>) {
+            var ownTransaction = Transaction()
+            ownTransaction.waitingChangesPass = pass
+            withTransaction(ownTransaction) { self[keyPath: count] += 1 }
+        }
+        write(.first, \.firstPassCount)
+        write(.second, \.secondPassCount)
+    }
+
+    /// Changes something with no animation, also where a view of the app has one. What is written inside it in another
+    /// transaction can be lost: that needs `applyWaitingChanges` right before it, as every call of the app has it.
+    func withoutAnimation(_ change: () -> Void) {
+        applyWaitingChanges()
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still, change)
+    }
+
     /// An app that animates its move starts an update of its own, which nothing here is part of. So the
     /// container turns animations off for every update until the main thread has drawn and sleeps.
     private func disableAnimationsUntilDrawn() {
@@ -1977,18 +2027,16 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     func cancel() {
         // A drag that was let go is not cancelled after all.
         finishNowIfPending()
-        guard heldItemID != nil else { return }
+        guard heldItemID != nil, !isCarryingOutDrop else { return }
         isPressIgnored = true
         let listsAtRelease = captureListsAtRelease(dropOn: nil)
         let carryOut = { [self] in
             if listsAtRelease != nil { disableAnimationsUntilDrawn() }
-            var still = Transaction(animation: nil)
-            still.disablesAnimations = true
-            withTransaction(still) {
+            withoutAnimation {
                 let told = dragEnd(completedMove: nil, isReleasedOverGroup: false, targeted: targetedGroup)
                 resetDrag()
-                if let before = told?.before { onDragChange?(before) }
-                if let end = told?.end { onDragChange?(end) }
+                if let before = told?.before { tellApp(of: before) }
+                if let end = told?.end { tellApp(of: end) }
             }
             if let listsAtRelease { _ = restoreLists(listsAtRelease) }
         }

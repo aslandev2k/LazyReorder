@@ -262,6 +262,26 @@ extension HiddenWindowPageTests {
             try await page.release()
         }
 
+        @Test(arguments: [true, false]) func aDayThatTheHeldEntryOpenedIsClosedAgain(byEscape: Bool) async throws {
+            for _ in 0..<4 {
+                let page = try await trip()
+                defer { page.close() }
+                // With Friday closed too, Sunday is seen while Saturday is open.
+                for day in ["friday", "saturday"] { try await page.click("heading-\(day)") }
+                let shown = page.shownElements, sunday = try page.frame(of: "heading-sunday")
+                #expect(page.shownFrame(of: "jeronimos") == nil)
+                try await page.hold("tile-museum", at: try page.point(in: "heading-saturday", x: 0.4))
+                try await page.waitUntil("Saturday opens") { page.shownFrame(of: "jeronimos") != nil }
+                try await page.waitUntilStill()
+                #expect(try page.frame(of: "heading-sunday").minY > sunday.minY)
+                if byEscape { try await page.pressEscape() } else { try await page.drag(to: CGPoint(x: -40, y: 300)) }
+                try await page.release()
+                let shownAfter = page.shownElements
+                #expect(try page.frame(of: "heading-sunday") == sunday && plan(page).allSatisfy { !["jeronimos", "market-hall"].contains($0) })
+                if byEscape { #expect(shownAfter == shown, "all is as it was") }
+            }
+        }
+
         /// What belongs together is nearer than what does not.
         @Test func aHeadingOfIdeasIsNearerToItsCardsThanToTheGroupBefore() async throws {
             let page = try await trip()

@@ -194,13 +194,34 @@ extension HiddenWindowPageTests {
             try await page.drag(to: CGPoint(x: second.midX, y: second.minY + 10))
             try await page.release()
             #expect(page.isShown("Moved “Send payouts in the shop's own currency” to Done.") && page.isShown("Done, 9 cards"))
-            // By what is seen: what the page tells VoiceOver can name the rows of a folded column a while longer.
+            let isToldOfACard = page.isShown("PAY-121") || page.isShown("PAY-118")
+            #expect(!isToldOfACard, "the page tells VoiceOver of no card in it")
             let lowerStrip = CGRect(x: stripMiddle.x - 16, y: 560, width: 32, height: 280)
             let typeCount = try await page.stillPicture().count(in: lowerStrip) { $0.red > 0.4 }
             #expect(typeCount == 0, "the strip has no card in it")
             #expect(page.shownFrame(of: "Unfold Done") != nil)
             try await page.writePicture(named: "kanban-folded-after-the-drop")
             #expect(try page.frame(of: "PAY-168") == backlogBefore, "the others are where they were")
+        }
+
+        /// By what is seen, and by what the page tells VoiceOver: the narrow strip would hide cards that are left in it.
+        @Test(arguments: [true, false]) func aColumnThatTheHeldCardOpenedIsFoldedAgain(byEscape: Bool) async throws {
+            for _ in 0..<4 {
+                let page = try await page()
+                defer { page.close() }
+                let before = try await page.stillPicture()
+                try await page.hold("PAY-124", at: stripMiddle)
+                try await page.waitUntil("the column opens") { page.isShown("PAY-121") }
+                try await page.waitUntilStill()
+                if byEscape { try await page.pressEscape() } else { try await page.drag(to: CGPoint(x: -40, y: 300)) }
+                try await page.release()
+                let isToldOfACard = page.isShown("PAY-121") || page.isShown("PAY-118")
+                #expect(!isToldOfACard && page.isShown("Done, 8 cards"))
+                let after = try await page.stillPicture()
+                // Not to the bit: the level in a column, a gradient, can be rounded otherwise when it is drawn again.
+                let isAsBefore = after == before || zip(after.bytes, before.bytes).allSatisfy { max($0, $1) - min($0, $1) <= 1 }
+                if byEscape { #expect(isAsBefore, "the board is seen as it was") }
+            }
         }
 
         @Test func twoFoldedColumnsThatACardHasOpenedAreBothWholeUntilTheDrop() async throws {

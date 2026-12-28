@@ -529,11 +529,25 @@ private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Pr
             .overlay(alignment: .topLeading) { if let preview { HeldItemPreview(state: state, direction: direction, preview: preview) } }
             // Above the picture, which never hides it.
             .overlay(alignment: .topLeading) { if !appDrawsLine { LibraryDropLine(state: state) } }
+            .background { PassCountReader(state: state, count: \.firstPassCount) }
+            .background { PassCountReader(state: state, count: \.secondPassCount) }
         // Places are counted from the left, also where text runs from right to left. What the app draws itself runs as
         // the app does.
         .environment(\.layoutDirection, .leftToRight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// `DragState.applyWaitingChanges` needs one of these for each pass. Not an `EmptyView`: SwiftUI never evaluates one, and it
+/// would read nothing.
+private struct PassCountReader<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: View {
+    let state: DragState<ItemID, GroupID>
+    let count: KeyPath<DragState<ItemID, GroupID>, Int>
+
+    var body: some View {
+        let _ = state[keyPath: count]
+        Color.clear
     }
 }
 

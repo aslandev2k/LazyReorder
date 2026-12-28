@@ -57,6 +57,13 @@ About 1 minute. Groups that are closed or empty and take an item by their headin
 
     swift test --filter '^LazyReorderTests\..*(ClosedGroupTests/)'
 
+### nothing-lost
+
+About 1 minute. What the drag and the app write as groups open and close, and as a drag ends, reaches every view that
+reads it.
+
+    swift test --filter '^LazyReorderTests\..*(OpenedGroupDrawingTests/)'
+
 ### groups-at-edges
 
 About 1 minute. Groups while the list scrolls, and a drop far from where the item was taken.
@@ -142,7 +149,7 @@ an app draws itself.
 | `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift`, `LazyReorderPlace.swift` | rules, groups, two-lists |
 | `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |
 | `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups, reactions |
-| `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups, reactions |
+| `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups, nothing-lost, reactions |
 | `LazyReorderGroupReader.swift`, `LazyReorderRowReader.swift`, `LazyReorderDropLineState.swift` | reactions |
 | `EdgeScrollSpeed.swift` | rules, edge-drops, edge-scroll |
 | `LostPlaceSearch.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
@@ -163,12 +170,12 @@ Run `rules` with the named tests added to its filter, in one call, and then the 
 
 | What the change does | Tests to add to `rules` | Groups |
 | --- | --- | --- |
-| a drop | `theFirstPictureAfterADropIsRight`, `anItemGoesToTheEndAndBackToTheStart` | edge-drops, cut-off-rows, jumped-list, lost-place, drawn |
+| a drop | `theFirstPictureAfterADropIsRight`, `anItemGoesToTheEndAndBackToTheStart` | edge-drops, cut-off-rows, jumped-list, lost-place, drawn, nothing-lost |
 | a scroll | `reachesTheVeryEndAndStart`, `anItemGoesToTheEndAndBackToTheStart` | edge-scroll, edge-drops, groups-at-edges, lost-place, moving-rows |
 | a press | `aClickOfAnotherButtonWhileAnItemIsHeldIsNotTold`, `aFieldTakesTheClickAndTheText`, `aDoubleClickReachesTheRow` | press, locks, cancel, moving-rows, drawn |
 | groups | `aGroupDeletedWhileItsItemIsHeldDoesNoHarm`, `groupsThatChangePlacesKeepTheirRules` | groups, groups-at-edges, two-lists, locks |
 | two lists | `aDropInAnotherListIsToldOnce`, `onlyTheListUnderThePointerHasAPlace` | two-lists, cancel, locks, groups |
-| a cancel | `escEndsTheDragAndGoesNoFurther`, `theFirstPictureAfterACancelIsAsBefore` | cancel, press, locks |
+| a cancel | `escEndsTheDragAndGoesNoFurther`, `theFirstPictureAfterACancelIsAsBefore` | cancel, press, locks, nothing-lost |
 | what an app chooses or is told | `thePulseBeginsWhenItIsStarted`, `theShortestExampleWorks` | app-choices, drawn |
 
 ## Groups of the demo

@@ -184,18 +184,19 @@ extension DragState {
                 groupsOpenedByDrag[group]?.closeTask = Task { [weak self] in
                     try? await Task.sleep(for: time)
                     guard !Task.isCancelled else { return }
-                    self?.close(group)
+                    self?.withoutAnimation { self?.close(group) }
                 }
             } else {
-                close(group)
+                withoutAnimation { close(group) }
             }
         }
     }
 
+    /// Written in the transaction of the caller, which is one of `withoutAnimation`.
     private func close(_ group: GroupID) {
         guard let one = groupsOpenedByDrag.removeValue(forKey: group) else { return }
         one.closeTask?.cancel()
-        withoutAnimation { headings.status(of: group).isOpenedByDrag = false }
+        headings.status(of: group).isOpenedByDrag = false
         scheduleDragChange()
     }
 
@@ -205,17 +206,11 @@ extension DragState {
         for one in groupsOpenedByDrag.values { one.closeTask?.cancel() }
     }
 
-    /// The drag is over: every group is as the app says.
+    /// The drag is over: every group is as the app says. Part of the one update that ends the drag.
     func closeAllOpenedGroups() {
         cancelHeadingOpenTask()
         headingHold = HeadingHold()
         for group in Array(groupsOpenedByDrag.keys) { close(group) }
-    }
-
-    private func withoutAnimation(_ change: () -> Void) {
-        var still = Transaction(animation: nil)
-        still.disablesAnimations = true
-        withTransaction(still, change)
     }
 
     #if DEBUG
