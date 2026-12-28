@@ -1067,11 +1067,11 @@ struct PressedRow: View {
 - When your app moves its window while an item is held and the mouse stands still, the line can be off until the mouse
   moves again. When it resizes the window, or moves the lists inside it, the line is right at once.
 - On a Mac with nothing else to do, the system may run your app on its slow cores. There one frame can come late right
-  after a drop. The item is in its new place all the same. A drop right after a long scroll at the edge can come two
-  frames late.
+  after a drop, and now and then two. The item is in its new place all the same.
 - When the held item has opened a long group above the place where you let go, it closes again at the release. With 500
   rows in that group the release then takes about 41 ms in one turn of the main thread, 16 of them SwiftUI's own, and one
-  frame comes late. The held picture stays for about 63 ms. This is so after a drop, and after a drag that is cancelled.
+  frame comes late, now and then two. The held picture stays for about 63 ms. This is so after a drop, and after a drag
+  that is cancelled.
 - A hold that opens a group of 500 rows takes about 24 ms in one turn of the main thread, 16 of them SwiftUI's own.
 
 ## License
