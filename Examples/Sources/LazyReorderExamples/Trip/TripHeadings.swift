@@ -1,8 +1,8 @@
 import LazyReorder
 import SwiftUI
 
-/// The heading of a day, which stays in view: its name, how full it is, what it costs. It never changes its size while an
-/// entry is held, only its paint.
+/// The heading of a day, which stays in view: its name, and in one sentence how it is, or what the held entry would do to it.
+/// It never changes its size while an entry is held, only its words and its paint.
 struct TripDayHeading: View {
     let group: TripGroup
     let day: TripDay
@@ -11,154 +11,136 @@ struct TripDayHeading: View {
     let notes: TripDragNotes
     let reasons: RefusalReasons<TripGroup.ID>
     let heading: LazyReorderHeadingState
-    /// The tips stand beside the tickets: then the line of the day begins above them.
-    let showsTips: Bool
     let toggle: () -> Void
-    @State private var isHovered = false
-
-    static let height: CGFloat = 60
-    private var nameWidth: CGFloat { showsTips ? TripRowLayout.timeWidth + TripRowLayout.widestTicket : 200 }
+    @State private var isUnderPointer = false
+    @GestureState private var isPressed = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(group.title).font(TripType.light(30))
-                Text(day.date).font(TripType.text(12, .semibold)).foregroundStyle(TripInk.quiet.color)
+        let isOpen = group.isOpen || heading.isOpenedByDrag, takesDrop = heading.isTargeted && heading.acceptsHeldItem
+        VStack(alignment: .leading, spacing: TripSpace.line) {
+            HStack(alignment: .firstTextBaseline, spacing: TripSpace.control) {
+                Text(group.title).font(TripType.section).foregroundStyle(TripInk.text.color)
+                Text(day.date).font(TripType.body).foregroundStyle(TripInk.quietText.color)
             }
-            .fixedSize()
-            .frame(width: nameWidth, alignment: .leading)
-            TripDayFullness(group: group, schedule: schedule, isRaining: isRaining, notes: notes).frame(maxWidth: .infinity)
-            TripOpenMark(isOpen: group.isOpen || heading.isOpenedByDrag, isHovered: isHovered).padding(.leading, 18)
+            TripDaySentence(group: group, schedule: schedule, isRaining: isRaining, notes: notes, reasons: reasons)
         }
-        .padding(.horizontal, TripRowLayout.margin)
-        .foregroundStyle(TripInk.paper.color)
-        .frame(height: Self.height)
-        .background(TripInk.deep.color)
-        .overlay(alignment: .leading) {
-            LazyReorderGroupReader(of: group.id) { state in
-                TripPlaceBead(state: state, hasPlace: notes.dayIDsWithPlace.contains(group.id))
-            }
-            .allowsHitTesting(false)
-        }
-        .overlay { if heading.isTargeted, heading.acceptsHeldItem { Rectangle().strokeBorder(TripInk.paper.color, lineWidth: 2).allowsHitTesting(false) } }
-        .overlay {
-            RefusalReasonReader(of: group.id, in: reasons) { reason in
-                HStack(spacing: 10) {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .black))
-                    Text(reason).font(TripType.text(13.5, .bold)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .foregroundStyle(TripInk.paper.color)
-                .padding(.horizontal, 16)
-                .frame(maxHeight: .infinity)
-                .background(TripInk.roof.color)
-                .padding(.leading, TripRowLayout.margin + nameWidth)
-            }
-        }
-        .contentShape(.rect)
-        .onHover { isHovered = $0 }
-        .onTapGesture(perform: toggle)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("heading-\(group.id)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default, toggle)
-        .help(group.isOpen ? "Close \(group.title)" : "Open \(group.title)")
+        .modifier(TripHeadingLook(isOpen: isOpen, isUnderPointer: isUnderPointer, isPressed: isPressed, takesDrop: takesDrop))
+        .background { if !isOpen, !group.entries.isEmpty { TripFoldedSky(schedule: schedule, isRaining: isRaining) } }
+        .background(TripInk.ground.color)
+        .modifier(TripHeadingButton(group: group, isUnderPointer: $isUnderPointer, isPressed: $isPressed, toggle: toggle))
     }
 }
 
-/// The day in one line, with its sums under it. While an entry is held over the day, with that entry in it.
-private struct TripDayFullness: View {
+/// A view of its own, so that only the sentence is worked out again as the held entry goes from place to place.
+private struct TripDaySentence: View {
     let group: TripGroup
     let schedule: TripSchedule
     let isRaining: Bool
     let notes: TripDragNotes
+    let reasons: RefusalReasons<TripGroup.ID>
 
     var body: some View {
         LazyReorderGroupReader(of: group.id) { state in
-            let landing = state.isTargeted && state.acceptsHeldItem ? notes.landingAtLine ?? notes.firstLanding(inDay: group.id) : nil
-            VStack(alignment: .leading, spacing: 5) {
-                TripDayStrip(visits: schedule.visits, isRaining: isRaining, landing: landing).frame(height: 18)
-                Text(landing.map { "\($0.starts.text) to \($0.ends.text), then free from \($0.dayEnds.text)" } ?? facts)
-                    .font(TripType.text(12, .semibold))
-                    .foregroundStyle(landing == nil ? TripInk.quiet.color : TripInk.paper.color)
-                    .lineLimit(1)
-            }
+            let (words, ink) = sentence(state)
+            Text(words).font(TripType.body).foregroundStyle(ink.color).lineLimit(1)
         }
     }
 
-    private var facts: String {
-        guard !group.entries.isEmpty else { return "free all day" }
-        let wet = isRaining ? group.entries.filter { $0.kind == .outdoors }.count : 0
-        let walking = schedule.minutesOnFoot == 0 ? "no walking" : "\(TripTime.lengthText(minutes: schedule.minutesOnFoot)) on foot"
-        return ["€\(schedule.price)", walking, wet > 0 ? "\(wet) in the rain" : "free from \(schedule.ends.text)"].joined(separator: ", ")
+    private func sentence(_ state: LazyReorderGroupState) -> (String, TripColor) {
+        if state.isTargeted, !state.acceptsHeldItem, let reason = reasons.refusalReason(for: group.id) { return (reason, TripInk.attention) }
+        if state.isTargeted, state.acceptsHeldItem, let landing = notes.landingAtLine ?? notes.firstLanding(inDay: group.id) {
+            return (TripWords.day(with: landing), TripInk.text)
+        }
+        if let reason = notes.reasonForNoPlace(inDay: group.id) { return (reason, TripInk.quietText) }
+        if notes.heldEntryID != nil { return ("There is room for this.", TripInk.text) }
+        return (TripWords.day(group, schedule, isRaining: isRaining), TripInk.quietText)
     }
 }
 
-/// The heading of a group of ideas, with a larger piece of its wall.
+/// The heading of a group of ideas, with its sign at the end.
 struct TripIdeasHeading: View {
     let group: TripGroup
-    let tiles: TripTilePattern
-    let count: Int
+    let foundCount: Int
+    let isSearching: Bool
     let heading: LazyReorderHeadingState
     let toggle: () -> Void
-    @State private var isHovered = false
-
-    static let height: CGFloat = 48
+    @State private var isUnderPointer = false
+    @GestureState private var isPressed = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            TripTiles(pattern: tiles).frame(width: TripTiles.side * 2)
-            Text(group.title).font(TripType.light(22)).padding(.leading, 14)
-            Spacer(minLength: 8)
-            Text("\(count)").font(TripType.text(12, .bold)).monospacedDigit().foregroundStyle(TripInk.quiet.color)
-            TripOpenMark(isOpen: group.isOpen || heading.isOpenedByDrag, isHovered: isHovered).padding(.leading, 12)
+        HStack(alignment: .firstTextBaseline, spacing: TripSpace.control) {
+            Text(group.title).font(TripType.section).foregroundStyle(TripInk.text.color)
+            Text(count).font(TripType.body).foregroundStyle(TripInk.quietText.color)
         }
-        .padding(.trailing, 16)
-        .foregroundStyle(TripInk.paper.color)
-        .frame(height: Self.height)
-        .background(TripInk.deep.color)
-        .overlay {
-            LazyReorderGroupReader(of: group.id) { state in
-                Rectangle().strokeBorder(TripInk.paper.color.opacity(state.isTargeted && state.acceptsHeldItem ? 1 : 0), lineWidth: 2)
+        .modifier(TripHeadingLook(
+            isOpen: group.isOpen || heading.isOpenedByDrag, isUnderPointer: isUnderPointer, isPressed: isPressed, takesDrop: heading.isTargeted && heading.acceptsHeldItem
+        ))
+        .overlay(alignment: .trailing) {
+            if let kind = TripStart.kind(ofIdeasIn: group.id), let pattern = TripTilePattern(of: kind) {
+                TripTileSign(pattern: pattern).padding(.trailing, TripSpace.area)
             }
-            .allowsHitTesting(false)
         }
-        .contentShape(.rect)
-        .onHover { isHovered = $0 }
-        .onTapGesture(perform: toggle)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("heading-\(group.id)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default, toggle)
-        .help(group.isOpen ? "Close \(group.title)" : "Open \(group.title)")
+        .background(TripInk.panel.color)
+        .modifier(TripHeadingButton(group: group, isUnderPointer: $isUnderPointer, isPressed: $isPressed, toggle: toggle))
+    }
+
+    private var count: String {
+        if isSearching { return foundCount == 0 ? "nothing found" : "\(foundCount) found" }
+        return foundCount == 1 ? "1 idea" : "\(foundCount) ideas"
     }
 }
 
-/// A ring on each day that has a place for the held entry, a full bead on the one it would land in.
-private struct TripPlaceBead: View {
-    let state: LazyReorderGroupState
-    let hasPlace: Bool
-
-    var body: some View {
-        let lands = state.isTargeted && state.acceptsHeldItem
-        if hasPlace || lands {
-            Circle()
-                .fill(lands ? TripInk.paper.color : TripInk.deep.color)
-                .strokeBorder(TripInk.paper.color, lineWidth: 2)
-                .frame(width: 12, height: 12)
-                .padding(.leading, 8)
-        }
-    }
-}
-
-private struct TripOpenMark: View {
+/// The arrow hangs in the margin, so that the name stands on the edge of all other text.
+private struct TripHeadingLook: ViewModifier {
     let isOpen: Bool
-    let isHovered: Bool
+    let isUnderPointer: Bool
+    let isPressed: Bool
+    let takesDrop: Bool
+    @Environment(\.tripMargin) private var margin
 
-    var body: some View {
-        Image(systemName: "chevron.down")
-            .font(.system(size: 11, weight: .bold))
-            .rotationEffect(.degrees(isOpen ? 0 : -90))
-            .frame(width: 14)
-            .foregroundStyle((isHovered ? TripInk.tram : TripInk.quiet).color)
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline)) {
+                Image(systemName: "chevron.right")
+                    .font(TripType.mark)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .foregroundStyle((isUnderPointer ? TripInk.lamp : TripInk.quietText).color)
+                    .frame(width: margin)
+                    .offset(x: -margin)
+            }
+            .padding(.horizontal, margin)
+            .padding(.vertical, TripSpace.part)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if takesDrop {
+                    TripInk.lamp.color.opacity(0.2)
+                } else {
+                    TripInk.card.color.opacity(isPressed ? 1 : isUnderPointer ? 0.5 : 0)
+                }
+            }
+            .overlay(alignment: .bottom) { if takesDrop { TripInk.lamp.color.frame(height: 2) } }
+    }
+}
+
+/// A click on a heading opens and closes its group.
+private struct TripHeadingButton: ViewModifier {
+    let group: TripGroup
+    @Binding var isUnderPointer: Bool
+    let isPressed: GestureState<Bool>
+    let toggle: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            // All of it takes the click, so that none reaches a row that is scrolled away under it.
+            .contentShape(.rect)
+            .onHover { isUnderPointer = $0 }
+            .onTapGesture(perform: toggle)
+            // Beside the click. Only a heading can have this: on a row it would take the drag from the list.
+            .simultaneousGesture(DragGesture(minimumDistance: 0).updating(isPressed) { _, state, _ in state = true })
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("heading-\(group.id)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, toggle)
+            .help(group.isOpen ? "Close \(group.title)" : "Open \(group.title)")
     }
 }

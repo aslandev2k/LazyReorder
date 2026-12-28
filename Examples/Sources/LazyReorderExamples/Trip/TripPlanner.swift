@@ -13,7 +13,7 @@ import SwiftUI
 
     private(set) var groups: [TripGroup]
     private(set) var undoStack = UndoStack<[TripGroup]>()
-    private(set) var lastAction = "Drag an idea into a day. The times follow the order."
+    private(set) var lastAction = "Drag an idea into a day. The times follow by themselves."
     private(set) var reveal: Reveal?
     var selectedEntryID: TripEntry.ID?
     private(set) var search = ""
@@ -35,7 +35,7 @@ import SwiftUI
     /// What the list of a group of ideas shows: with a search, only what was found.
     func shownEntries(of group: TripGroup) -> [TripEntry] {
         guard group.day == nil, !search.isEmpty else { return group.entries }
-        return group.entries.filter { "\($0.name) \($0.area.name) \($0.kind.name)".localizedStandardContains(search) }
+        return group.entries.filter { "\($0.name) \($0.area.name) \($0.kind.rawValue)".localizedStandardContains(search) }
     }
 
     func entry(_ id: TripEntry.ID) -> TripEntry? {
@@ -65,9 +65,9 @@ import SwiftUI
     /// - Parameter fromEnd: at the last such place instead.
     func send(_ entryID: TripEntry.ID, toGroupID groupID: TripGroup.ID, fromEnd: Bool = false) {
         guard !isEntryHeld, let entry = entry(entryID), let from = group(of: entryID), let group = groups.first(where: { $0.id == groupID }) else { return }
-        guard !entry.isBooked else { return say("\(entry.place) is booked and stays where it is") }
-        guard from.id != groupID else { return say("\(entry.name) is in \(group.title) already") }
-        if let reason = TripRules.refusalReason(for: entry, anywhereIn: group) { return say(reason) }
+        guard !entry.isBooked else { return say(TripRules.bookedReason(entry)) }
+        guard from.id != groupID else { return say("\(entry.name) is \(group.day == nil ? "in" : "on") \(group.title) already.") }
+        if let reason = TripRules.refusalReason(for: entry, anywhereIn: group, of: groups) { return say(reason) }
         apply(TripRules.moveToFirstAllowedPlace(of: entry, in: group, of: groups, fromEnd: fromEnd))
         revealEntry(entryID)
     }
@@ -98,9 +98,9 @@ import SwiftUI
 
     private func sentence(about entryID: TripEntry.ID) -> String {
         guard let entry = entry(entryID), let group = group(of: entryID) else { return "" }
-        guard let day = group.day else { return "\(entry.name) is an idea again, in \(group.title)" }
+        guard let day = group.day else { return "\(entry.name) is an idea again, in \(group.title)." }
         let start = tripVisits(of: group.entries, dayStarts: day.starts).first { $0.entryID == entryID }?.starts
-        return "\(entry.name): \(day.weekday.name) at \(start?.text ?? "")"
+        return "\(entry.name) is now on \(day.weekday.name) at \(start?.text ?? "")."
     }
 
     // MARK: The rest
@@ -108,23 +108,23 @@ import SwiftUI
     func undo() {
         guard !isEntryHeld else { return }
         undoStack.undo(in: &groups)
-        say("Taken back")
+        say("Taken back.")
     }
 
     func redo() {
         guard !isEntryHeld else { return }
         undoStack.redo(in: &groups)
-        say("Done again")
+        say("Done again.")
     }
 
     /// Itself a step that can be undone, so it asks nothing.
     func startOver() {
         let before = groups
         guard !isEntryHeld else { return }
-        guard before.map(\.entries) != TripStart.groups.map(\.entries) else { return say("This is the trip as it was at the start") }
+        guard before.map(\.entries) != TripStart.groups.map(\.entries) else { return say("This is the trip as it was at the start.") }
         groups = TripStart.groups
         undoStack.record(undo: { $0 = before }, redo: { $0 = TripStart.groups })
-        say("Back to the trip as it was at the start")
+        say("Back to the trip as it was at the start.")
     }
 
     func toggle(_ groupID: TripGroup.ID) {
@@ -166,13 +166,4 @@ import SwiftUI
     }
 
     private func say(_ sentence: String) { lastAction = sentence }
-}
-
-extension TripPlanner {
-    /// `nil` for an idea.
-    func rowLayout(of entryID: TripEntry.ID) -> TripRowLayout? {
-        guard let group = group(of: entryID), let day = group.day else { return nil }
-        let visits = tripVisits(of: group.entries, dayStarts: day.starts)
-        return visits.firstIndex { $0.entryID == entryID }.map { TripRowLayout(visits, at: $0) }
-    }
 }

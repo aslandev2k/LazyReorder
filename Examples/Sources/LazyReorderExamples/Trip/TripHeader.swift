@@ -1,175 +1,105 @@
 import SwiftUI
 
-/// The name of the city and the trip in one sentence, whose numbers follow each move. The upper 52 points lie under the
-/// window's title bar, so that only type goes there.
+/// What the page is, and in one sentence how the trip stands. The upper 52 points lie under the window's title bar, so that
+/// only type goes there.
 struct TripHeader: View {
     @Bindable var planner: TripPlanner
     let ideasWidth: CGFloat
     let focus: FocusState<TripFocus?>.Binding
-    @State private var showsWhatToTry = false
+    @Environment(\.tripMargin) private var margin
 
-    static let height: CGFloat = 156
+    private static let height: CGFloat = 120
 
     var body: some View {
-        HStack(spacing: 0) {
-            trip.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            ideas.frame(width: ideasWidth).frame(maxHeight: .infinity).background(TripInk.deep.color)
+        HStack(alignment: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: TripSpace.line) {
+                Text("Four days in Lisbon").font(TripType.pageTitle).foregroundStyle(TripInk.text.color)
+                HStack(spacing: TripSpace.group) {
+                    HStack(spacing: TripSpace.line) {
+                        Text(TripWords.trip(planner.days)).foregroundStyle(TripInk.quietText.color)
+                        Text(TripWords.whatIsLeft(of: planner.days)).foregroundStyle(TripInk.text.color)
+                    }
+                    .font(TripType.body)
+                    .lineLimit(1)
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    Toggle("If it rains", isOn: $planner.isRaining)
+                        .toggleStyle(TripRainSwitchStyle())
+                        .help("Shows what would be out in the rain")
+                }
+                .frame(height: TripControl.height)
+            }
+            .padding(.horizontal, margin)
+            .padding(.bottom, TripSpace.inset)
+            .frame(height: Self.height, alignment: .bottom)
+            VStack(alignment: .leading, spacing: TripSpace.part) {
+                Text(TripWords.ideas(count: planner.ideas.reduce(0) { $0 + $1.entries.count }))
+                    .font(TripType.body)
+                    .foregroundStyle(TripInk.quietText.color)
+                    .padding(.horizontal, TripSpace.inset)
+                TripSearchField(planner: planner, focus: focus)
+            }
+            .padding(.horizontal, TripSpace.inset)
+            .padding(.bottom, TripSpace.inset)
+            .frame(width: ideasWidth, height: Self.height, alignment: .bottom)
+            .background(TripInk.panel.color)
         }
-        .foregroundStyle(TripInk.paper.color)
-        .frame(height: Self.height)
-    }
-
-    private var trip: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 18) {
-                // Its serif begins right of the L's own edge: moved so that the letter stands on the margin.
-                Text("Lisbon").font(TripType.light(92)).fixedSize().padding(.leading, -4)
-                Text("9 to 12 April 2027").font(TripType.text(14, .semibold)).foregroundStyle(TripInk.quiet.color)
-            }
-            .frame(height: 104, alignment: .bottom)
-            HStack(alignment: .firstTextBaseline) {
-                Text(sentence).font(TripType.text(13.5, .semibold)).lineLimit(1).help(sentence)
-                Spacer(minLength: 16)
-                Toggle("If it rains", isOn: $planner.isRaining)
-                    .toggleStyle(TripSwitchStyle())
-                    .help("Shows which entries are out in the rain")
-            }
-            .padding(.top, 14)
-        }
-        .padding(.leading, TripRowLayout.margin)
-        .padding(.trailing, TripRowLayout.margin)
-    }
-
-    private var ideas: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                TripIconButton(title: "Undo", symbol: "arrow.uturn.backward", action: planner.undo).disabled(!planner.undoStack.canUndo)
-                TripIconButton(title: "Redo", symbol: "arrow.uturn.forward", action: planner.redo).disabled(!planner.undoStack.canRedo)
-                Spacer(minLength: 4)
-                Button("Start over", action: planner.startOver).buttonStyle(TripButtonStyle())
-                Button("What to try") { showsWhatToTry = true }
-                    .buttonStyle(TripButtonStyle())
-                    .popover(isPresented: $showsWhatToTry, arrowEdge: .bottom) { TripWhatToTry() }
-            }
-            .padding(.top, 56)
-            Spacer(minLength: 0)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .bold)).foregroundStyle(TripInk.quiet.color)
-                TextField("Search the ideas", text: Binding { planner.search } set: { planner.find($0) })
-                    .textFieldStyle(.plain)
-                    .font(TripType.text(14))
-                    .focused(focus, equals: .search)
-                    .onExitCommand { planner.find("") }
-            }
-            .frame(height: 34)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill((focus.wrappedValue == .search ? TripInk.tram : TripInk.line).color).frame(height: focus.wrappedValue == .search ? 2 : 1)
-            }
-            .padding(.bottom, 12)
-        }
-        .padding(.horizontal, 16)
-    }
-
-    private var sentence: String {
-        let planned = planner.days.flatMap(\.entries), all = planner.groups.flatMap(\.entries)
-        let walking = planner.days.compactMap { group in group.day.map { TripSchedule(entries: group.entries, day: $0).minutesOnFoot } }.reduce(0, +)
-        return "\(planned.count) of \(all.count) planned, €\(planned.reduce(0) { $0 + $1.price }) each, \(TripTime.lengthText(minutes: walking)) on foot"
     }
 }
 
-/// What was done last, why a held entry is refused, and what the keys do.
+/// What was done last with Undo beside it, or, while an entry is held, what letting go would do or why it can't.
 struct TripFooter: View {
     let planner: TripPlanner
     let notes: TripDragNotes
     let reasons: RefusalReasons<TripGroup.ID>
+    @State private var showsWhatToTry = false
+    @Environment(\.tripMargin) private var margin
 
     var body: some View {
-        HStack {
-            // The words on the heading can lie under the ticket in the hand, those down here never do.
-            LastActionText(message: notes.refusingGroupID.flatMap(reasons.refusalReason) ?? planner.lastAction)
-                .font(TripType.text(12.5, .semibold))
-                .foregroundStyle(TripInk.paper.color)
-            Spacer(minLength: 24)
-            Text("Keys: 1 to 4 for a day, 0 for the ideas").font(TripType.text(12)).foregroundStyle(TripInk.quiet.color).fixedSize()
+        let reason = notes.refusingGroupID.flatMap(reasons.refusalReason)
+        HStack(spacing: TripSpace.control) {
+            LastActionText(message: reason ?? notes.sentence ?? planner.lastAction)
+                .foregroundStyle((reason == nil ? TripInk.text : TripInk.attention).color)
+                .padding(.trailing, TripSpace.line)
+            // They belong to what was done last. While an entry is held the sentence is about that one.
+            if notes.heldEntryID == nil {
+                if planner.undoStack.canUndo { Button("Undo", action: planner.undo).help("Undo the last change (⌘Z)") }
+                if planner.undoStack.canRedo { Button("Redo", action: planner.redo).help("Do it again (⇧⌘Z)") }
+            }
+            Spacer(minLength: TripSpace.control)
+            Button("Start over", action: planner.startOver).help("Go back to the trip as it was at the start")
+            Button("What to try") { showsWhatToTry = true }
+                .popover(isPresented: $showsWhatToTry, arrowEdge: .top) { TripWhatToTry() }
         }
-        .padding(.horizontal, TripRowLayout.margin)
-        .frame(height: 38)
+        .buttonStyle(TripButtonStyle())
+        .font(TripType.body)
+        .padding(.leading, margin)
+        // On the edge of the cards above them.
+        .padding(.trailing, TripSpace.inset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: TripControl.height + TripSpace.control * 2)
         .background(TripInk.ground.color)
     }
 }
 
 struct TripWhatToTry: View {
     private let lines = [
-        "Drag the tile museum into Saturday. The line says when it would start.",
-        "Hold it over Monday: the day says why it won't have it.",
+        "Drag the tile museum into Saturday. The light at the line says when it would start.",
+        "Take it once more and look at Monday: it lies in the dark, and says why.",
         "Move the castle behind the sardines, and watch the light of Friday move.",
         "Close Saturday, and drop an idea on its name.",
-        "Click an entry, then press 3. Option and the arrows move it a step.",
+        "Click a card, then press 3 for the third day, or 0 for the ideas. Option and the arrows move it a step.",
         "Let it rain.",
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: TripSpace.part) {
             ForEach(lines, id: \.self) { line in Text(line).fixedSize(horizontal: false, vertical: true) }
         }
-        .font(TripType.text(13.5))
-        .foregroundStyle(TripInk.paper.color)
-        .padding(20)
-        .frame(width: 320, alignment: .leading)
-        .background(TripInk.ground.color)
-    }
-}
-
-private struct TripButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(TripType.text(12.5, .bold))
-            .lineLimit(1)
-            .fixedSize()
-            .foregroundStyle((configuration.isPressed ? TripInk.deep : TripInk.paper).color)
-            .padding(.horizontal, 9)
-            .frame(minWidth: 30, minHeight: 28)
-            .background(configuration.isPressed ? TripInk.tram.color : TripInk.line.color.opacity(isHovered && isEnabled ? 1 : 0.45))
-            .opacity(isEnabled ? 1 : 0.4)
-            .contentShape(.rect)
-            .onHover { isHovered = $0 }
-    }
-}
-
-private struct TripIconButton: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) { Image(systemName: symbol) }
-            .buttonStyle(TripButtonStyle())
-            .accessibilityLabel(title)
-            .help(title)
-    }
-}
-
-/// A switch whose knob is the sun, and behind a cloud when it rains.
-private struct TripSwitchStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: 8) {
-                configuration.label.font(TripType.text(12.5, .bold))
-                Capsule()
-                    .fill(configuration.isOn ? TripInk.cobalt.color : TripInk.line.color)
-                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Circle().fill((configuration.isOn ? TripInk.glaze : TripInk.tram).color).padding(3)
-                    }
-                    .frame(width: 36, height: 20)
-            }
-            .fixedSize()
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(configuration.isOn ? "on" : "off")
+        .font(TripType.body)
+        .foregroundStyle(TripInk.text.color)
+        .padding(TripSpace.group)
+        .frame(width: 336, alignment: .leading)
+        .background(TripInk.panel.color)
     }
 }

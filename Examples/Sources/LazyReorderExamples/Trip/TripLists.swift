@@ -6,7 +6,6 @@ struct TripPlanList: View {
     let planner: TripPlanner
     let notes: TripDragNotes
     let reasons: RefusalReasons<TripGroup.ID>
-    let showsTips: Bool
     let select: (TripEntry.ID) -> Void
 
     var body: some View {
@@ -20,6 +19,8 @@ struct TripPlanList: View {
             }
             .scrollIndicators(.never)
             .modifier(TripScrollToReveal(planner: planner, proxy: proxy))
+            // The row dims what is written in it by itself: see `TripLeftBehind`.
+            .lazyReorderStyle(heldRowOpacityInList: 1)
         }
     }
 
@@ -30,28 +31,27 @@ struct TripPlanList: View {
         return Section {
             LazyReorderForEach(group.entries, in: group.id, isOpen: group.isOpenForLibrary(hasRows: !group.entries.isEmpty), canDrag: { !$0.isBooked }) { entry in
                 TripRow(
-                    entry: entry, layout: layouts[entry.id], tiles: .star, isSelected: planner.selectedEntryID == entry.id,
-                    isRaining: planner.isRaining, showsTip: showsTips
+                    entry: entry, groupID: group.id, layout: layouts[entry.id], isSelected: planner.selectedEntryID == entry.id,
+                    isRaining: planner.isRaining, notes: notes
                 )
                 .modifier(TripRowBehavior(entry: entry, planner: planner, notes: notes, select: select))
             } empty: {
-                TripEmptyDay(day: day, isRaining: planner.isRaining).overlay {
-                    LazyReorderGroupReader(of: group.id) { state in TripEmptyDayMark(isTargeted: state.isTargeted && state.acceptsHeldItem, landing: notes.firstLanding(inDay: group.id)) }
-                        .allowsHitTesting(false)
+                LazyReorderGroupReader(of: group.id) { state in
+                    TripEmptyDay(groupID: group.id, day: day, isRaining: planner.isRaining, isTargeted: state.isTargeted && state.acceptsHeldItem, notes: notes)
                 }
             }
         } header: {
             LazyReorderHeading(of: group.id) { heading in
                 TripDayHeading(
                     group: group, day: day, schedule: schedule, isRaining: planner.isRaining, notes: notes, reasons: reasons, heading: heading,
-                    showsTips: showsTips, toggle: { planner.toggle(group.id) }
+                    toggle: { planner.toggle(group.id) }
                 )
             }
         }
     }
 }
 
-/// What is not planned yet, in groups, with the tiles of each group down its side.
+/// What is not planned yet, in groups. Its cards have space between them, so the line of a drop stands in it.
 struct TripIdeasList: View {
     let planner: TripPlanner
     let notes: TripDragNotes
@@ -60,39 +60,39 @@ struct TripIdeasList: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
-                    ForEach(Array(planner.ideas.enumerated()), id: \.element.id) { index, group in
-                        section(group, tiles: TripTilePattern(groupIndex: index))
-                    }
+                LazyVStack(spacing: TripSpace.part, pinnedViews: .sectionHeaders) {
+                    ForEach(planner.ideas) { group in section(group) }
                 }
+                .padding([.horizontal, .bottom], TripSpace.inset)
             }
             .scrollIndicators(.never)
             .modifier(TripScrollToReveal(planner: planner, proxy: proxy))
         }
-        .background(TripInk.deep.color)
+        .background(TripInk.panel.color)
+        // The panel is narrow on every page, and its cards reach into its margin, so that their words stand on it.
+        .environment(\.tripMargin, TripSpace.area)
     }
 
-    private func section(_ group: TripGroup, tiles: TripTilePattern) -> some View {
-        let entries = planner.shownEntries(of: group)
+    private func section(_ group: TripGroup) -> some View {
+        let entries = planner.shownEntries(of: group), isSearching = !planner.search.isEmpty
         return Section {
-            LazyReorderForEach(entries, in: group.id, isOpen: group.isOpenForLibrary(hasRows: !entries.isEmpty)) { entry in
-                TripRow(
-                    entry: entry, layout: nil, tiles: tiles, isSelected: planner.selectedEntryID == entry.id,
-                    isRaining: planner.isRaining, showsTip: false
-                )
-                .modifier(TripRowBehavior(entry: entry, planner: planner, notes: notes, select: select))
+            LazyReorderForEach(entries, in: group.id, isOpen: isSearching ? group.isOpen : group.isOpenForLibrary(hasRows: !entries.isEmpty)) { entry in
+                TripRow(entry: entry, groupID: group.id, layout: nil, isSelected: planner.selectedEntryID == entry.id, isRaining: planner.isRaining, notes: notes)
+                    .modifier(TripRowBehavior(entry: entry, planner: planner, notes: notes, select: select))
             } empty: {
-                HStack(spacing: 14) {
-                    TripTiles(pattern: tiles).frame(width: TripTiles.side)
-                    Text(group.entries.isEmpty ? "All of these are planned" : "Nothing here is called \u{201C}\(planner.search)\u{201D}")
-                        .font(TripType.text(13)).foregroundStyle(TripInk.quiet.color)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: TripRow.ideaHeight)
+                Text("All of these are planned. Drag one back here if you change your mind.")
+                    .font(TripType.body)
+                    .foregroundStyle(TripInk.quietText.color)
+                    .padding(.horizontal, TripSpace.inset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         } header: {
             LazyReorderHeading(of: group.id) { heading in
-                TripIdeasHeading(group: group, tiles: tiles, count: entries.count, heading: heading, toggle: { planner.toggle(group.id) })
+                TripIdeasHeading(group: group, foundCount: entries.count, isSearching: isSearching, heading: heading, toggle: { planner.toggle(group.id) })
+                    // As wide as the panel, so that no card is seen beside it, and over the space to its first card: that
+                    // is half of what stands between two groups.
+                    .padding(.horizontal, -TripSpace.inset)
+                    .padding(.bottom, -TripSpace.part)
             }
         }
     }
@@ -124,7 +124,7 @@ private struct TripRowBehavior: ViewModifier {
     /// SwiftUI builds the menu of each row with the row, so the rule is asked in the action, and the page says the reason.
     @ViewBuilder private var menu: some View {
         if entry.isBooked {
-            Text("Booked: it stays where it is")
+            Text("Booked, so it stays where it is")
         } else {
             ForEach(planner.days) { day in
                 Button("Move to \(day.title)") { planner.send(entry.id, toGroupID: day.id) }
@@ -148,25 +148,6 @@ private struct TripScrollToReveal: ViewModifier {
             guard let reveal else { return }
             // Queued, as the library asks for: a far scroll right in the change can be taken back.
             Task { proxy.scrollTo(reveal.entryID, anchor: .center) }
-        }
-    }
-}
-
-private struct TripEmptyDayMark: View {
-    let isTargeted: Bool
-    let landing: TripDragNotes.Landing?
-
-    var body: some View {
-        if isTargeted {
-            Rectangle().strokeBorder(TripInk.paper.color, lineWidth: 3)
-                .overlay(alignment: .trailing) {
-                    if let landing {
-                        Text(landing.starts.text)
-                            .font(TripType.light(26)).foregroundStyle(TripInk.deep.color)
-                            .frame(width: 82, height: 32).background(TripInk.paper.color)
-                            .padding(.trailing, TripRowLayout.margin)
-                    }
-                }
         }
     }
 }

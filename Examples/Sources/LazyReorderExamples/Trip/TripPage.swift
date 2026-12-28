@@ -17,6 +17,7 @@ struct TripPage: View {
                 lists(planWidth: area.size.width - ideasWidth, ideasWidth: ideasWidth)
                 TripFooter(planner: planner, notes: notes, reasons: reasons)
             }
+            .environment(\.tripMargin, area.size.width < 900 ? TripSpace.group : TripSpace.area)
         }
         .background(TripInk.ground.color)
         .undoShortcuts(
@@ -30,7 +31,7 @@ struct TripPage: View {
     /// One container around both lists, so that an entry goes from any group to any other.
     private func lists(planWidth: CGFloat, ideasWidth: CGFloat) -> some View {
         HStack(spacing: 0) {
-            TripPlanList(planner: planner, notes: notes, reasons: reasons, showsTips: planWidth > 980, select: select)
+            TripPlanList(planner: planner, notes: notes, reasons: reasons, select: select)
                 .frame(width: planWidth)
             TripIdeasList(planner: planner, notes: notes, select: select)
                 .frame(width: ideasWidth)
@@ -45,15 +46,15 @@ struct TripPage: View {
             planner.isEntryHeld = drag.isInProgress
             notes.follow(drag, in: planner.groups)
             if !drag.isInProgress { reasons.forgetReasons() }
-        } preview: { entry, rowPicture in
-            TripHeldTicket(entry: entry, rowPicture: rowPicture, layout: planner.rowLayout(of: entry.id), notes: notes)
+        } preview: { entry in
+            TripHeldCard(entry: entry, notes: notes, reasons: reasons)
         } dropLine: { line in
-            TripDropThread(length: line.length, isInDay: planner.days.contains { $0.id == line.groupID }, notes: notes)
+            TripDropLine(length: line.length, isInDay: planner.days.contains { $0.id == line.groupID }, notes: notes)
         }
         // The page shows with its own headings and words which group takes the entry.
         .lazyReorderStyle(
-            dropLineThickness: 3, heldRowOpacityInList: 0.22, targetedGroupBackgroundColor: .clear,
-            dropPulseColor: TripInk.paper.color, dropPulseCornerRadius: 0
+            heldRowOpacityInList: 0.35, targetedGroupBackgroundColor: .clear, dropPulseColor: TripInk.lamp.color,
+            dropPulseCornerRadius: TripCorner.card
         )
         .focusable()
         .focused($focus, equals: .lists)

@@ -22,7 +22,7 @@ struct TripPlannerTests {
     @Test func anEntryIsSentToADayToAnotherDayAndBackToTheGroupItCameFrom() {
         let planner = TripPlanner()
         expectUndoAndRedo(planner) { planner.send("ginjinha", toGroupID: "sunday") }
-        #expect(ids(planner, "sunday") == ["ginjinha"] && planner.lastAction == "Done again")
+        #expect(ids(planner, "sunday") == ["ginjinha"] && planner.lastAction == "Done again.")
         expectUndoAndRedo(planner) { planner.send("ginjinha", toGroupID: "saturday") }
         #expect(ids(planner, "sunday").isEmpty && ids(planner, "saturday").contains("ginjinha"))
         expectUndoAndRedo(planner) { planner.sendBackToIdeas("ginjinha") }
@@ -66,11 +66,11 @@ struct TripPlannerTests {
     @Test func whatIsNotAllowedMovesNothingAndSaysWhy() {
         let planner = TripPlanner(), before = planner.groups.map(\.entries)
         planner.send("tile-museum", toGroupID: "monday")
-        #expect(planner.lastAction == "The tile museum is closed on Mondays")
+        #expect(planner.lastAction == "The tile museum is closed on Mondays. Friday has room for it.")
         planner.send("hotel", toGroupID: "sunday")
-        #expect(planner.lastAction.hasSuffix("is booked and stays where it is"))
+        #expect(planner.lastAction == "The hotel is booked, so it stays where it is.")
         planner.step("tarts-chiado", by: -1)
-        #expect(planner.lastAction == "Nothing goes before the flight in")
+        #expect(planner.lastAction == "Nothing fits before the flight lands. It would fit at 10:35.")
         #expect(planner.groups.map(\.entries) == before && !planner.undoStack.canUndo)
     }
 

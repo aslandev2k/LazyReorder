@@ -27,13 +27,13 @@ struct TripTimesTests {
     }
 
     @Test func eachEntryStartsAfterTheOneBeforeItAndTheWayBetweenThem() {
-        #expect(times([tripEntry("a"), tripEntry("b", area: TripStart.chiado), tripEntry("c", area: TripStart.belem)]) == ["09:00 10:00", "10:10 11:10", "11:40 12:40"])
+        #expect(times([tripEntry("a"), tripEntry("b", area: TripStart.chiado), tripEntry("c", area: TripStart.belem)]) == ["9:00 10:00", "10:10 11:10", "11:40 12:40"])
     }
 
     @Test func theTimesFollowTheOrder() {
         let long = tripEntry("long", minutes: 120), short = tripEntry("short", minutes: 30)
-        #expect(times([long, short]) == ["09:00 11:00", "11:05 11:35"])
-        #expect(times([short, long]) == ["09:00 09:30", "09:35 11:35"])
+        #expect(times([long, short]) == ["9:00 11:00", "11:05 11:35"])
+        #expect(times([short, long]) == ["9:00 9:30", "9:35 11:35"])
     }
 
     @Test func anEntryWaitsForItsOpening() {
@@ -66,7 +66,7 @@ struct TripTimesTests {
     }
 
     @Test func aLengthIsSaidInHoursAndMinutes() {
-        #expect([45, 60, 75, 120].map(TripTime.lengthText) == ["45 min", "1 h", "1 h 15", "2 h"])
-        #expect(TripTime(9, 5).text == "09:05")
+        #expect([45, 60, 75, 120].map(TripTime.lengthText) == ["45 min", "1 h", "1 h 15 min", "2 h"])
+        #expect(TripTime(9, 5).text == "9:05")
     }
 }

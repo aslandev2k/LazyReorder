@@ -11,14 +11,14 @@ nonisolated struct TripTime: Hashable, Comparable, Sendable {
     static func + (time: Self, minutes: Int) -> Self { Self(minutes: time.minutes + minutes) }
     static func - (later: Self, earlier: Self) -> Int { later.minutes - earlier.minutes }
 
-    /// "09:05"
-    var text: String { String(format: "%02d:%02d", minutes / 60, minutes % 60) }
+    /// "9:05"
+    var text: String { String(format: "%d:%02d", minutes / 60, minutes % 60) }
 
-    /// "1 h 30", "45 min"
+    /// "1 h 30 min", "45 min"
     static func lengthText(minutes: Int) -> String {
         let hours = minutes / 60, rest = minutes % 60
         if hours == 0 { return "\(rest) min" }
-        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest)"
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
     }
 }
 
@@ -37,8 +37,6 @@ nonisolated struct TripArea: Hashable, Sendable {
 
 nonisolated enum TripKind: String, Sendable {
     case travel, sight, food, outdoors, indoors
-
-    var name: String { rawValue.capitalized }
 }
 
 /// Something to do: an idea, or part of a day once it is planned.
@@ -57,7 +55,7 @@ nonisolated struct TripEntry: Identifiable, Equatable, Sendable {
     var closedOn: Set<TripWeekday> = []
     /// Booked for this time: it stays where it is, and all before it must be over by then.
     var booking: Booking?
-    /// A tip, for a page with room for it.
+    /// What a friend who was there would say.
     let tip: String
 
     struct Booking: Equatable, Sendable {
@@ -70,19 +68,6 @@ nonisolated struct TripEntry: Identifiable, Equatable, Sendable {
     }
 
     var isBooked: Bool { booking != nil }
-
-    /// "10:00 to 18:00", "Booked", "Always open"
-    var hoursText: String {
-        if isBooked { return "booked" }
-        return switch (opens, closes) {
-        case (let opens?, let closes?): "\(opens.text) to \(closes.text)"
-        case (let opens?, nil): "from \(opens.text)"
-        case (nil, let closes?): "until \(closes.text)"
-        case (nil, nil): "always open"
-        }
-    }
-
-    var priceText: String { price > 0 ? "€\(price)" : isBooked ? "paid" : "free" }
 }
 
 /// A day of the trip, or a group of ideas. Both are groups of one kind, so that an entry can go from any to any other.

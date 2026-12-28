@@ -15,7 +15,7 @@ nonisolated struct TripWay: Equatable, Sendable {
         minutes = Int((exact / 5).rounded(.up)) * 5
     }
 
-    var text: String { "\(minutes) min \(isOnFoot ? "on foot" : "by tram or metro")" }
+    var text: String { "\(minutes) min \(isOnFoot ? "walk" : "by tram or metro")" }
 }
 
 /// When an entry begins and ends on its day.

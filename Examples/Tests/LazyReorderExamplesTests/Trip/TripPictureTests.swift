@@ -18,9 +18,12 @@ extension HiddenWindowPageTests {
                 try await page.hold("carmo", at: try page.point(in: "castle", x: 0.55, y: 0.42))
                 try await page.writePicture(named: "trip-\(name)-held")
                 try await page.drag(to: try page.point(in: "flight-in", x: 0.5, y: 0.2))
-                try await page.waitUntil("the day says why") { page.isShown("Nothing goes before") }
+                try await page.waitUntil("the day says why") { page.isShown("Nothing fits before") }
                 try await page.writePicture(named: "trip-\(name)-refused")
                 try await page.pressEscape()
+                try await page.release()
+                try await page.dragAndDrop("carmo", to: try page.point(in: "castle", x: 0.55, y: 0.9))
+                try await page.writePicture(named: "trip-\(name)-dropped")
             }
         }
 
@@ -51,16 +54,18 @@ extension HiddenWindowPageTests {
             try await page.hold("castle", at: try page.point(in: "sardines", x: 0.4, y: 0.85))
             try await page.writePicture(named: "trip-moving-within-a-day")
             try await page.pressEscape()
-            // Cut off at the lower edge of the list: what was seen of the row is in the hand.
-            let seen = try page.frame(of: "viewpoint")
-            try await page.press(at: CGPoint(x: seen.minX + 300, y: seen.minY + 20))
-            try await page.drag(to: CGPoint(x: seen.minX + 300, y: seen.minY - 160))
+            // Cut off at the lower edge of the list, and whole in the hand.
+            let seen = try page.frame(of: "viewpoint"), there = CGPoint(x: seen.minX + 300, y: seen.minY - 160)
+            try await page.press(at: CGPoint(x: there.x, y: seen.minY + 10))
+            try await page.drag(to: there)
             try await page.writePicture(named: "trip-cut-row-held")
+            let held = try await page.stillPicture()
+            #expect(held.count(in: CGRect(x: there.x - 320, y: there.y - 120, width: 640, height: 240), where: isLit) > 60_000)
             try await page.pressEscape()
         }
 
-        /// A row that is partly under the heading is held where it was taken.
-        @Test func aRowThatIsCutOffAtTheTopIsNotMovedInTheHand() async throws {
+        /// A row that is partly under the heading is whole in the hand, with the pointer on it.
+        @Test func aRowThatIsCutOffAtTheTopIsWholeInTheHand() async throws {
             let page = try await HiddenPageWindow(TripPage(), size: CGSize(width: 1_050, height: 720))
             defer { page.close() }
             let listTop = try page.frame(of: "heading-friday").maxY
@@ -71,19 +76,55 @@ extension HiddenWindowPageTests {
                 cut = ["tarts-chiado", "castle", "sardines", "viewpoint"].compactMap(page.shownFrame).first { $0.minY < listTop - 20 && $0.maxY > listTop + 40 }
             }
             let row = try #require(cut, "a row partly under the heading")
-            // In the middle of its width, where the tilt moves nothing. The ticket ends 12 above the end of its row.
-            let ticketEnd = CGPoint(x: row.midX, y: row.maxY - 12), distance: CGFloat = 180
-            let atRest = try await page.stillPicture()
-            let stock = atRest.color(at: CGPoint(x: ticketEnd.x, y: ticketEnd.y - 5))
-            try await page.press(at: CGPoint(x: ticketEnd.x, y: ticketEnd.y - 8))
-            try await page.drag(to: CGPoint(x: ticketEnd.x, y: ticketEnd.y - 8 + distance))
+            let taken = CGPoint(x: row.midX, y: row.maxY - 24), there = CGPoint(x: taken.x, y: taken.y + 180)
+            try await page.press(at: taken)
+            try await page.drag(to: there)
             let held = try await page.stillPicture()
             try await page.writePicture(named: "trip-row-cut-at-the-top-held")
-            func isStock(_ y: CGFloat) -> Bool {
-                let color = held.color(at: CGPoint(x: ticketEnd.x, y: y + distance))
-                return abs(color.red - stock.red) + abs(color.green - stock.green) + abs(color.blue - stock.blue) < 0.1
-            }
-            #expect(isStock(ticketEnd.y - 5) && !isStock(ticketEnd.y + 5), "the ticket ends where it did, under the pointer")
+            // As wide as the card, and as high as a title, a line and what is around them.
+            let area = CGRect(x: there.x - 300, y: there.y - 120, width: 600, height: 240)
+            let height = stride(from: area.minY, to: area.maxY, by: 1).filter { y in
+                held.count(in: CGRect(x: area.minX, y: y, width: area.width, height: 1), where: isLit) > 400
+            }.count
+            #expect(height > 60 && height < 90, "\(height)")
+        }
+
+        /// The card may lie over the words of the heading, so it says the reason itself.
+        @Test func aClosedDayThatRefusesIsReadOnTheHeldCard() async throws {
+            let page = try await HiddenPageWindow(TripPage(), size: CGSize(width: 1_050, height: 800))
+            defer { page.close() }
+            for day in ["friday", "saturday", "monday"] { try await page.click("heading-\(day)") }
+            let there = try page.point(in: "heading-monday", x: 0.3)
+            try await page.hold("tile-museum", at: there)
+            try await page.waitUntil("Monday says why") { page.isShown("closed on Mondays") }
+            try await page.writePicture(named: "trip-closed-day-refuses")
+            let picture = try await page.stillPicture()
+            func isCard(_ color: PagePicture.Color) -> Bool { isLike(TripInk.card, color) }
+            func isReason(_ color: PagePicture.Color) -> Bool { isLike(TripInk.attention, color) }
+            // The words on the card: the rows of the picture where there is much of its color, and which of them have the reason's.
+            let area = CGRect(x: there.x - 330, y: there.y - 120, width: 660, height: 240)
+            let rows = stride(from: area.minY, to: area.maxY, by: 1).map { CGRect(x: area.minX, y: $0, width: area.width, height: 1) }
+            let height = rows.filter { picture.count(in: $0, where: isCard) > 600 && picture.count(in: $0, where: isReason) > 8 }.count
+            #expect(height > 14, "two lines of it, not two words: \(height)")
+            try await page.pressEscape()
+            try await page.release()
+        }
+
+        private func isLike(_ ink: TripColor, _ color: PagePicture.Color) -> Bool {
+            abs(color.red - ink.red) + abs(color.green - ink.green) + abs(color.blue - ink.blue) < 0.06
+        }
+
+        private func isLit(_ color: PagePicture.Color) -> Bool { color.red > 0.95 && color.green > 0.9 && color.blue > 0.8 }
+
+        @Test func searchedAndSelected() async throws {
+            let page = try await HiddenPageWindow(TripPage(), size: CGSize(width: 1_050, height: 800))
+            defer { page.close() }
+            try await page.click("castle")
+            try await page.click("Search the ideas")
+            try await page.type("museum")
+            try await page.writePicture(named: "trip-searched-and-selected")
+            let isOnlyWhatWasFound = page.shownFrame(of: "tile-museum") != nil && page.shownFrame(of: "carmo") == nil
+            #expect(isOnlyWhatWasFound)
         }
 
         @Test func aClosedDayWithAnEntryOnItAndAnEmptyOne() async throws {
@@ -103,7 +144,7 @@ extension HiddenWindowPageTests {
         }
 
         @Test func theLinesOfWhatToTry() async throws {
-            let page = try await HiddenPageWindow(TripWhatToTry(), size: CGSize(width: 320, height: 330))
+            let page = try await HiddenPageWindow(TripWhatToTry(), size: CGSize(width: 336, height: 340))
             defer { page.close() }
             try await page.writePicture(named: "trip-what-to-try")
             let isLastLineShown = page.isShown("Let it rain.")

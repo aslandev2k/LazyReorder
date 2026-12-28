@@ -5,7 +5,7 @@ import SwiftUI
 /// at. Only the small views that show it read it, never one that holds a list, which would build all its rows again.
 @Observable final class TripDragNotes {
     /// What a day would be like with the held entry at one place of it.
-    struct Landing: Equatable {
+    nonisolated struct Landing: Equatable {
         let starts: TripTime
         let ends: TripTime
         /// All of the day as it would be, the held entry in it.
@@ -21,9 +21,12 @@ import SwiftUI
 
     /// The group the held entry is over, where that does not take it.
     private(set) var refusingGroupID: TripGroup.ID?
+    /// The group the held entry is over, where that takes it.
+    private(set) var takingGroupID: TripGroup.ID?
     var isRefused: Bool { refusingGroupID != nil }
-    /// The days that have a place for the held entry somewhere, not only at their end.
-    private(set) var dayIDsWithPlace: Set<TripGroup.ID> = []
+    private(set) var heldEntryID: TripEntry.ID?
+    /// Of the days that have no place for the held entry anywhere.
+    private var reasonsForNoPlace: [TripGroup.ID: String] = [:]
     private var line: Line?
     private var landings: [Line: Landing] = [:]
     /// For a drop on a heading, or into an empty day.
@@ -34,7 +37,10 @@ import SwiftUI
         guard drag.isInProgress else { return forget() }
         let refusingGroupID = drag.targetAcceptsHeldItem ? nil : drag.targetedGroupID
         if self.refusingGroupID != refusingGroupID { self.refusingGroupID = refusingGroupID }
+        let takingGroupID = drag.targetAcceptsHeldItem ? drag.targetedGroupID : nil
+        if self.takingGroupID != takingGroupID { self.takingGroupID = takingGroupID }
         guard drag.event == .began, let held = groups.lazy.flatMap(\.entries).first(where: { $0.id == drag.itemID }) else { return }
+        heldEntryID = held.id
         for group in groups {
             guard let day = group.day else { continue }
             let others = group.entries.filter { $0.id != held.id }
@@ -53,8 +59,9 @@ import SwiftUI
                 for isAboveIt in [true, false] { landings[Line(entryID: held.id, isAboveIt: isAboveIt)] = landing(at: ownIndex) }
             }
             if let index = TripRules.firstAllowedIndex(for: held, in: group) {
-                dayIDsWithPlace.insert(group.id)
                 firstLandings[group.id] = landing(at: index)
+            } else {
+                reasonsForNoPlace[group.id] = TripRules.refusalReason(for: held, anywhereIn: group, of: groups)
             }
         }
     }
@@ -68,11 +75,23 @@ import SwiftUI
     /// Where the entry would land at the line. `nil` in a list of ideas, which has no times.
     var landingAtLine: Landing? { line.flatMap { landings[$0] } }
 
+    /// What letting go would do now, or `nil`: nothing, or the entry is over a place that refuses it.
+    var sentence: String? {
+        guard let takingGroupID else { return nil }
+        guard let landing = landingAtLine ?? firstLanding(inDay: takingGroupID) else { return "Let go, and it waits among the ideas." }
+        return "Let go, and it starts at \(landing.starts.text)."
+    }
+
     func firstLanding(inDay groupID: TripGroup.ID) -> Landing? { firstLandings[groupID] }
+
+    /// `nil`: the day has a place for it, or nothing is held.
+    func reasonForNoPlace(inDay groupID: TripGroup.ID) -> String? { reasonsForNoPlace[groupID] }
 
     private func forget() {
         refusingGroupID = nil
-        dayIDsWithPlace = []
+        takingGroupID = nil
+        heldEntryID = nil
+        reasonsForNoPlace = [:]
         line = nil
         landings = [:]
         firstLandings = [:]

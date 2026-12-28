@@ -16,6 +16,7 @@ nonisolated enum TripStart {
     static let airport = TripArea(name: "Airport", east: 0.2, north: 7)
 
     static let groups = days + ideas
+    static let dates = "9 to 12 April"
 
     static let days = [
         TripGroup(id: "friday", title: "Friday", day: TripDay(number: 1, weekday: .friday, date: "9 April", starts: TripTime(6, 40)), entries: [
@@ -56,6 +57,9 @@ nonisolated enum TripStart {
                       booking: .init(time: TripTime(14, 30), phrase: "The flight home checks in", role: .departure), tip: "In the air by half past four."),
         ]),
     ]
+
+    /// What a group of ideas has in it, for the sign at its name.
+    static func kind(ofIdeasIn groupID: TripGroup.ID) -> TripKind? { ideas.first { $0.id == groupID }?.entries.first?.kind }
 
     static let ideas = [
         TripGroup(id: "sights", title: "Sights", entries: [
