@@ -200,6 +200,78 @@ extension Readme {
             func itemIDs(in groupID: Int) -> [Int] { ranksByItemID.filter { $0.value.groupID == groupID }.sorted { $0.value.rank < $1.value.rank }.map(\.key) }
         }
 
+        struct MenuList: View {
+            @Binding var groups: [Part]
+            let store: NumberStore
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        ForEach(groups) { group in
+                            Text(group.title)
+                            LazyReorderForEach(group.items, in: group.id) { item in
+                                Row(item: item)
+                                    .contextMenu { menu(for: item.id, in: group.id) }
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: groups.map(\.id), move: perform)
+            }
+
+            /// A drop and the menu both end here: the data first, then the saving.
+            func perform(_ move: LazyReorderMove<Item.ID, Part.ID>?) {
+                guard let move = move?.apply(to: &groups, items: \.items) else { return }
+                Task {
+                    do {
+                        try await store.save(move.itemID, from: move.source, to: move.destination)
+                    } catch {
+                        move.reversedMove.apply(to: &groups, items: \.items)
+                    }
+                }
+            }
+
+            @ViewBuilder func menu(for itemID: Item.ID, in groupID: Part.ID) -> some View {
+                Button("Move Up") { perform(LazyReorderMove(itemID: itemID, stepsForwardInGroup: -1, in: groups, items: \.items)) }
+                Button("Move Down") { perform(LazyReorderMove(itemID: itemID, stepsForwardInGroup: 1, in: groups, items: \.items)) }
+                Button("Move to Top") {
+                    let firstItemID = groups.first { $0.id == groupID }?.items.first?.id
+                    perform(LazyReorderMove(itemID: itemID, toGroupID: groupID, beforeItemID: firstItemID, in: groups, items: \.items))
+                }
+                ForEach(groups.filter { $0.id != groupID }) { other in
+                    Button("Move to \(other.title)") {
+                        perform(LazyReorderMove(itemID: itemID, toGroupID: other.id, beforeItemID: nil, in: groups, items: \.items))
+                    }
+                }
+            }
+        }
+
+        struct MenuListWithoutGroups: View {
+            @Binding var items: [Item]
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(items) { item in
+                            Row(item: item)
+                                .contextMenu { menu(for: item.id) }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, move: perform)
+            }
+
+            func perform(_ move: LazyReorderMove<Item.ID, LazyReorderSingleGroup>?) {
+                move?.apply(to: &items)
+            }
+
+            @ViewBuilder func menu(for itemID: Item.ID) -> some View {
+                Button("Move Up") { perform(LazyReorderMove(itemID: itemID, stepsForward: -1, in: items)) }
+                Button("Move Down") { perform(LazyReorderMove(itemID: itemID, stepsForward: 1, in: items)) }
+                Button("Move to Top") { perform(LazyReorderMove(itemID: itemID, beforeItemID: items.first?.id, in: items)) }
+            }
+        }
+
         struct PinnedHeadings: View {
             @State private var groups = parts
 

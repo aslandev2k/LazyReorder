@@ -17,6 +17,7 @@ struct DemoListsView: View {
         .modifier(LibraryReorder(model: model, groups: (model.firstList + model.secondList).map(\.id)))
         .modifier(SystemReorder(model: model))
         .environment(model.controls)
+        .environment(model)
     }
 }
 
@@ -175,6 +176,8 @@ private struct DemoRowContent: View {
             .padding(.horizontal, 12)
         case .controls:
             ControlsRow(item: item)
+        case .menu:
+            MenuRow(item: item)
         case .handle:
             HStack {
                 Text(item.title)
@@ -238,6 +241,52 @@ private struct ControlsRow: View {
     }
 }
 
+/// A row that can be moved without a drag, by its menu.
+private struct MenuRow: View {
+    let item: DemoItem
+    @Environment(DemoModel.self) private var model: DemoModel?
+
+    var body: some View {
+        Text(item.title)
+            .padding(.horizontal, 12)
+            // The menu opens anywhere on the row.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .contextMenu { if let model { DemoMoveMenu(model: model, itemID: item.id) } }
+    }
+}
+
+/// Moves an item up, down, to the top or to another group.
+struct DemoMoveMenu: View {
+    let model: DemoModel
+    let itemID: DemoItem.ID
+
+    /// Read at each use: the lists may have changed since the menu was built.
+    private var groups: [DemoGroup] { model.firstList + model.secondList }
+
+    var body: some View {
+        Button("Move Up") { move(stepsForwardInGroup: -1) }
+        Button("Move Down") { move(stepsForwardInGroup: 1) }
+        Button("Move to Top") {
+            guard let group = groups.first(where: { $0.items.contains { $0.id == itemID } }) else { return }
+            move(toGroupID: group.id, beforeItemID: group.items.first?.id)
+        }
+        ForEach(groups.filter { group in !group.items.contains { $0.id == itemID } }) { other in
+            Button("Move to \(other.name)") { move(toGroupID: other.id, beforeItemID: nil) }
+        }
+    }
+
+    private func move(stepsForwardInGroup steps: Int) {
+        guard let move = LazyReorderMove(itemID: itemID, stepsForwardInGroup: steps, in: groups, items: \.items) else { return }
+        model.perform(move)
+    }
+
+    private func move(toGroupID: DemoGroup.ID, beforeItemID: DemoItem.ID?) {
+        guard let move = LazyReorderMove(itemID: itemID, toGroupID: toGroupID, beforeItemID: beforeItemID, in: groups, items: \.items) else { return }
+        model.perform(move)
+    }
+}
+
 /// The library's way to reorder, around both lists.
 private struct LibraryReorder: ViewModifier {
     let model: DemoModel
@@ -264,7 +313,7 @@ private struct LibraryReorder: ViewModifier {
     }
 
     private func move(_ move: LazyReorderMove<DemoItem.ID, DemoGroup.ID>) {
-        model.move(move.itemID, toGroup: move.destination.groupID, before: move.destination.nextItemID, source: move.source, destination: move.destination)
+        model.perform(move)
     }
 }
 

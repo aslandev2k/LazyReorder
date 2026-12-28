@@ -1,5 +1,5 @@
 import Testing
-@testable import LazyReorder
+import LazyReorder
 
 private typealias SavedItem = Readme.More.Item
 private typealias SavedPart = Readme.More.Part

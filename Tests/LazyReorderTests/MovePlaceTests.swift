@@ -146,8 +146,32 @@ struct MovePlaceTests {
         let move = try #require(moves.first)
         #expect(ExpectedPlace(move.source) == ExpectedPlace(LazyReorderSingleGroup(), 0, nil, 2))
         #expect(ExpectedPlace(move.destination) == ExpectedPlace(LazyReorderSingleGroup(), 2, 3, nil))
+        // The app makes the same one itself.
+        let start = items
+        #expect(LazyReorderMove(itemID: 1, beforeItemID: nil, in: start) == move && LazyReorderMove(itemID: 1, stepsForward: 2, in: start) == move)
         let handedBack = move.apply(to: &items)
         #expect(handedBack == move && items.map(\.id) == [2, 3, 1])
+    }
+
+    /// To the same place: the same source and destination.
+    @Test(arguments: DropCase.all) func aMoveMadeByTheAppIsThatOfADrop(_ drop: DropCase) throws {
+        let board = Board()
+        let before = board.groups
+        board.drag(from: drop.from, to: drop.to)
+        let dropped = try #require(board.moves.first)
+        let made = try #require(LazyReorderMove(
+            itemID: drop.itemID, toGroupID: drop.groupID, beforeItemID: drop.nextItemID, in: before, items: \.items
+        ))
+        #expect(made.itemID == dropped.itemID && made.source == dropped.source && made.destination == dropped.destination)
+        // No place was chosen by a drop on a heading only, which a move of the app never is.
+        #expect(!made.wasDroppedOnHeading)
+        if dropped.source.groupID == dropped.destination.groupID {
+            let steps = dropped.destination.indexInGroup - dropped.source.indexInGroup
+            #expect(LazyReorderMove(itemID: drop.itemID, stepsForwardInGroup: steps, in: before, items: \.items) == made)
+        }
+        var after = before
+        let applied = made.apply(to: &after, items: \.items)
+        #expect(applied == made)
     }
 
     /// Every item of five to every place among them: the rule against what `apply` makes of the data.

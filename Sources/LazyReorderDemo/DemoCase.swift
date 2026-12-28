@@ -7,6 +7,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
         /// With a button, a text field and a menu.
         case controls
         case handle
+        /// With a menu that moves the item, without a drag.
+        case menu
     }
 
     var rows = Rows.plain
@@ -243,6 +245,16 @@ extension DemoCase {
                 toExpect: "That list shows no line, no item moves, and the app is not told of a move.",
                 standards: ["2.4", "5.2"], issue: 7, worksWithSystem: false,
                 lists: DemoLists(firstList: [rows(0..<20)], secondList: [rows(100..<105, group: 1, name: "Takes no items", takesItems: false)]), look: DemoLook()
+            ),
+        ]),
+        DemoCaseSection(title: "Without Dragging", cases: [
+            DemoCase(
+                id: "menu", title: "A menu moves an item",
+                toTry: "Right-click a row and pick Move Up, Move Down, Move to Top or another group. Then drag an item.",
+                toExpect: "The item moves as the menu says, and Up and Down stop at the ends of its group. The app is told of it below, as of a drop.",
+                standards: ["2.3", "3.4"], issue: 47, worksWithSystem: false,
+                lists: .one(rows(0..<5, group: 0), rows(5..<10, group: 1), rows(10..<10, group: 2)),
+                look: DemoLook(rows: .menu, hasSecondList: false)
             ),
         ]),
         DemoCaseSection(title: "Locks and Handles", cases: [

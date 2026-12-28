@@ -141,6 +141,11 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
         write(lists)
     }
 
+    /// Every move of the library ends here: of a drop, and of the menu of a row.
+    func perform(_ move: LazyReorderMove<DemoItem.ID, DemoGroup.ID>) {
+        self.move(move.itemID, toGroup: move.destination.groupID, before: move.destination.nextItemID, source: move.source, destination: move.destination)
+    }
+
     func move(_ id: Int, toGroup group: Int, before next: Int?, source: LazyReorderPlace<Int, Int>? = nil, destination: LazyReorderPlace<Int, Int>? = nil) {
         let time = CACurrentMediaTime(), start = RecordingClock.threadCPUSeconds()
         var lists = lists

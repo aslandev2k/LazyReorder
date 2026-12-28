@@ -58,7 +58,7 @@ struct DemoCasesTests {
             2: ["long-and-short", "ten-thousand", "heights", "single", "own-picture", "no-pulse", "height-changes", "item-deleted", "new-neighbor"],
             3: ["edges"], 4: ["escape", "outside", "own-place"], 5: ["controls"],
             6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
-            8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"],
+            8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 47: ["menu"],
         ])
     }
 
@@ -125,6 +125,48 @@ struct DemoCasesTests {
         #expect(model.moveHistory.count == 2)
     }
 
+    @Test func theMenuOfARowMovesItsItemAndTheAppIsToldAsOfADrop() async throws {
+        let menuCase = try demoCase("menu")
+        #expect(menuCase.look.rows == .menu && menuCase.lists.firstList.map(\.items.count) == [5, 5, 0])
+        let model = DemoModel(menuCase)
+        func ids() -> [[Int]] { model.lists.firstList.map { $0.items.map(\.id) } }
+        // From the top of the menu, for an item of Group 1.
+        let moveUp = 0, moveDown = 1, moveToTop = 2, moveToGroup2 = 3, moveToGroup3 = 4
+
+        try await press(moveUp, of: DemoMoveMenu(model: model, itemID: 2))
+        #expect(ids() == [[0, 2, 1, 3, 4], [5, 6, 7, 8, 9], []])
+        try await press(moveDown, of: DemoMoveMenu(model: model, itemID: 2))
+        #expect(ids() == [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9], []])
+        try await press(moveToTop, of: DemoMoveMenu(model: model, itemID: 2))
+        #expect(ids() == [[2, 0, 1, 3, 4], [5, 6, 7, 8, 9], []])
+        try await press(moveToGroup2, of: DemoMoveMenu(model: model, itemID: 2))
+        #expect(ids() == [[0, 1, 3, 4], [5, 6, 7, 8, 9, 2], []])
+        try await press(moveToGroup3, of: DemoMoveMenu(model: model, itemID: 0))
+        #expect(ids() == [[1, 3, 4], [5, 6, 7, 8, 9, 2], [0]])
+        #expect(model.moveHistory.count == 5 && model.moveHistory.allSatisfy { $0.didChangeOrder && $0.source != nil && $0.destination != nil })
+
+        // The first one has nowhere to go up to: the app is not told of a move.
+        try await press(moveUp, of: DemoMoveMenu(model: model, itemID: 1))
+        #expect(model.moveHistory.count == 5 && ids() == [[1, 3, 4], [5, 6, 7, 8, 9, 2], [0]])
+    }
+
+    /// Presses a button of a menu with five entries, counted from the top. The buttons are shown in a window that is never
+    /// put on screen: a context menu can't be opened without a pointer.
+    private func press(_ entry: Int, of menu: some View) async throws {
+        let buttons = MenuButtons(), frame = CGRect(x: 0, y: 0, width: 200, height: 300)
+        let view = NSHostingView(rootView: VStack { menu }.buttonStyle(CollectedButtonStyle(buttons: buttons)))
+        view.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.contentView = nil }
+        try await RunApp.wait("the buttons of the menu are shown", limit: 2) {
+            view.layoutSubtreeIfNeeded()
+            return buttons.pressByTop.count == 5
+        }
+        buttons.pressByTop.sorted { $0.key < $1.key }[entry].value()
+    }
+
     @Test func aClickOnAHeadingOpensAndClosesItsGroup() throws {
         let model = DemoModel(try demoCase("closed-groups"))
         model.toggle(1)
@@ -142,6 +184,19 @@ struct DemoCasesTests {
         #expect(session.model !== old && session.model.lists == session.current.lists && session.model.moveHistory.isEmpty)
         session.open(try demoCase("locked"))
         #expect(session.current.id == "locked" && session.model.lists == session.current.lists && session.model.provider == .library)
+    }
+}
+
+private final class MenuButtons { var pressByTop: [CGFloat: () -> Void] = [:] }
+
+/// Keeps what each button does, by where it stands.
+private struct CollectedButtonStyle: PrimitiveButtonStyle {
+    let buttons: MenuButtons
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+            buttons.pressByTop[top] = { configuration.trigger() }
+        }
     }
 }
 

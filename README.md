@@ -24,6 +24,7 @@ own instead, so that it decides how an item lands. [Which one to take](#lazyreor
 - Scrolls at the edges, to the very start and end of the list.
 - Cancels with Esc, with a drop outside, and when the window or the app loses the keyboard.
 - Leaves clicks, buttons, text fields and menus in a row as they are.
+- Makes the same move without a drag, for a menu, a key or a test of your app.
 - Locks single items, and drags by a handle.
 - Shows a pulse around the item on a drop, but not with Reduce Motion.
 
@@ -118,8 +119,8 @@ A move says where the item was and where it is now:
 
 | | |
 | --- | --- |
-| `itemID` | the item that was dragged |
-| `source` | where it was right before the release |
+| `itemID` | the item that moves |
+| `source` | where it was: of a drop, right before the release |
 | `destination` | where it is now |
 | `wasDroppedOnHeading` | no place was chosen, see [Closed and empty groups](#closed-and-empty-groups) |
 
@@ -382,6 +383,106 @@ LazyReorderForEach(items, canDrag: { !$0.isLocked }) { item in
 .lazyReorderContainer(for: Item.self, isEnabled: !isReadOnly) { move in move.apply(to: &items) }
 ```
 
+## Without dragging
+
+Not everybody can drag. For a menu, a key or a test of your app, make the move yourself and give it to the code that
+takes a drop. Here `store` is the one with a number in each row from [Saving the new order](#saving-the-new-order):
+
+```swift
+struct MenuList: View {
+    @Binding var groups: [Part]
+    let store: NumberStore
+
+    var body: some View {
+        ScrollView {
+            LazyVStack {
+                ForEach(groups) { group in
+                    Text(group.title)
+                    LazyReorderForEach(group.items, in: group.id) { item in
+                        Row(item: item)
+                            .contextMenu { menu(for: item.id, in: group.id) }
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, in: groups.map(\.id), move: perform)
+    }
+
+    /// A drop and the menu both end here: the data first, then the saving.
+    func perform(_ move: LazyReorderMove<Item.ID, Part.ID>?) {
+        guard let move = move?.apply(to: &groups, items: \.items) else { return }
+        Task {
+            do {
+                try await store.save(move.itemID, from: move.source, to: move.destination)
+            } catch {
+                move.reversedMove.apply(to: &groups, items: \.items)
+            }
+        }
+    }
+
+    @ViewBuilder func menu(for itemID: Item.ID, in groupID: Part.ID) -> some View {
+        Button("Move Up") { perform(LazyReorderMove(itemID: itemID, stepsForwardInGroup: -1, in: groups, items: \.items)) }
+        Button("Move Down") { perform(LazyReorderMove(itemID: itemID, stepsForwardInGroup: 1, in: groups, items: \.items)) }
+        Button("Move to Top") {
+            let firstItemID = groups.first { $0.id == groupID }?.items.first?.id
+            perform(LazyReorderMove(itemID: itemID, toGroupID: groupID, beforeItemID: firstItemID, in: groups, items: \.items))
+        }
+        ForEach(groups.filter { $0.id != groupID }) { other in
+            Button("Move to \(other.title)") {
+                perform(LazyReorderMove(itemID: itemID, toGroupID: other.id, beforeItemID: nil, in: groups, items: \.items))
+            }
+        }
+    }
+}
+```
+
+| | |
+| --- | --- |
+| `LazyReorderMove(itemID:toGroupID:beforeItemID:in:items:)` | into a group, before an item there, or to its end with `nil` |
+| `LazyReorderMove(itemID:stepsForwardInGroup:in:items:)` | some steps on in its own group: `-1` is one up, `1` one down |
+| `LazyReorderMove(itemID:beforeItemID:in:)` | as the first one, in a list without groups |
+| `LazyReorderMove(itemID:stepsForward:in:)` | as the second one, in a list without groups |
+
+- Each gives `nil` when there is no move: the item, the group or the item to go before is not there, the steps lead out of
+  the group, or the item is at that place already. So "Move Up" does nothing for the first item of a group, and "before the
+  item that follows it" is no way to move it down.
+- Make the move in the action of the button, not while the menu is built: SwiftUI builds the menu of every row together
+  with the row, and each move looks through your data.
+- Read `groups` in the action, not the `group` that the row was made with, which can be an old one.
+- `move` is not called for your own move, there is no pulse, and the list does not scroll. When the item may be out of
+  view afterwards, scroll to it.
+- `canDrag` and `acceptsDrop` are not asked. Leave out the entries your list would not allow.
+
+A list without groups names no group:
+
+```swift
+struct MenuListWithoutGroups: View {
+    @Binding var items: [Item]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack {
+                LazyReorderForEach(items) { item in
+                    Row(item: item)
+                        .contextMenu { menu(for: item.id) }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, move: perform)
+    }
+
+    func perform(_ move: LazyReorderMove<Item.ID, LazyReorderSingleGroup>?) {
+        move?.apply(to: &items)
+    }
+
+    @ViewBuilder func menu(for itemID: Item.ID) -> some View {
+        Button("Move Up") { perform(LazyReorderMove(itemID: itemID, stepsForward: -1, in: items)) }
+        Button("Move Down") { perform(LazyReorderMove(itemID: itemID, stepsForward: 1, in: items)) }
+        Button("Move to Top") { perform(LazyReorderMove(itemID: itemID, beforeItemID: items.first?.id, in: items)) }
+    }
+}
+```
+
 ## The picture and the pulse
 
 A picture of the row follows the pointer. Give `preview:` to draw your own, and `showsDropPulse: false` for a drop without
@@ -428,8 +529,8 @@ field's text is selected then, so the next key replaces it.
 
 ## What it does not do
 
-Not in the first version: horizontal lists, grids, iOS, dragging several items at once, moving
-items with the keyboard or with VoiceOver.
+Not in the first version: horizontal lists, grids, iOS and dragging several items at once. The library itself moves
+nothing by keyboard or VoiceOver: your app can, see [Without dragging](#without-dragging).
 It also saves nothing and keeps nothing for the next start of your app, see [Saving the new order](#saving-the-new-order).
 
 What a list has to keep to:

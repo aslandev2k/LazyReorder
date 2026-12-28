@@ -1,13 +1,17 @@
-/// What the user moved: where the item was, and where it is now.
+/// One move of an item: where the item was, and where it is now.
+///
+/// A drop makes one. For a menu, a key or a test of your app, make it yourself, without a drag:
+/// ``init(itemID:toGroupID:beforeItemID:in:items:)`` and ``init(itemID:stepsForwardInGroup:in:items:)``, or in a list
+/// without groups ``init(itemID:beforeItemID:in:)`` and ``init(itemID:stepsForward:in:)``.
 ///
 /// Give it to ``apply(to:)`` or ``apply(to:items:)``, which move the item in your data and hand back the move as it was
 /// made there: save that one. Or read its values and move the item in your own store. The library saves nothing. Ids
 /// say what goes where, see ``LazyReorderPlace`` for the index.
 nonisolated public struct LazyReorderMove<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Hashable, Sendable {
-    /// The item that was dragged.
+    /// The item that moves.
     public let itemID: ItemID
-    /// Where the item was right before the release, as the list knew it. The list may not know yet what your app changed
-    /// right before: what ``apply(to:items:)`` hands back is as your data has it.
+    /// Where the item was. Of a drop: right before the release, as the list knew it. The list may not know yet what your
+    /// app changed right before: what ``apply(to:items:)`` hands back is as your data has it.
     public let source: LazyReorderPlace<ItemID, GroupID>
     /// Where the item is after the move. After a drop on a heading, the end of that group.
     public let destination: LazyReorderPlace<ItemID, GroupID>
@@ -38,7 +42,8 @@ nonisolated public struct LazyReorderMove<ItemID: Hashable & Sendable, GroupID: 
     public var reversedMove: Self { Self(reversing: self) }
 }
 
-/// The group of a list that has no groups. You never need to write it.
+/// The group of a list that has no groups. You write it only in the type of a move, as in a function of your own that
+/// takes one.
 nonisolated public struct LazyReorderSingleGroup: Hashable, Sendable {
     init() {}
 }
@@ -48,10 +53,26 @@ nonisolated private extension Collection {
     func offset(where isWanted: (Element) -> Bool) -> Int? { firstIndex(where: isWanted).map { distance(from: startIndex, to: $0) } }
 }
 
+nonisolated private extension Collection where Element: Identifiable {
+    /// `nil` at the end.
+    func itemID(atOffset offset: Int) -> Element.ID? { offset < count ? self[index(atOffset: offset)].id : nil }
+
+    /// The offset to put an item before, so that it stands `steps` on from `ownOffset`. `nil`: that is outside the items.
+    func insertionOffset(stepsForward steps: Int, from ownOffset: Int) -> Int? {
+        // Compared like this, no number of steps overflows.
+        guard steps >= -ownOffset, steps < count - ownOffset else { return nil }
+        // The offset counts with the item still in its place, so a step forward goes one further.
+        return ownOffset + steps + (steps > 0 ? 1 : 0)
+    }
+}
+
 nonisolated extension LazyReorderMove where GroupID == LazyReorderSingleGroup {
-    /// The move of an item in an app's data, a list without groups: before `beforeItemID`, or to the end with `nil`.
-    /// `nil` when nothing would change, or one of the two items is not there.
-    init?<Items: Collection>(itemID: ItemID, beforeItemID: ItemID?, in items: Items)
+    /// The move of an item in a list without groups, made without a drag: before `beforeItemID`, which is then
+    /// `destination.nextItemID`, or to the end with `nil`. Give it to ``apply(to:)``, as the move of a drop.
+    ///
+    /// `nil` when there is no move: one of the two items is not in `items`, or the item is at that place already. The
+    /// places count `items`, so give all of your data, or what the list shows. `canDrag` is not asked.
+    public init?<Items: Collection>(itemID: ItemID, beforeItemID: ItemID?, in items: Items)
     where Items.Element: Identifiable, Items.Element.ID == ItemID {
         guard let ownIndex = items.offset(where: { $0.id == itemID }),
               let insertionOffset = beforeItemID == nil ? items.count : items.offset(where: { $0.id == beforeItemID })
@@ -63,6 +84,20 @@ nonisolated extension LazyReorderMove where GroupID == LazyReorderSingleGroup {
             )
         }
         self.init(itemID: itemID, source: place(before: ownIndex), destination: place(before: insertionOffset))
+    }
+
+    /// The move of an item some steps on in a list without groups, made without a drag: `-1` is one up, `1` one down.
+    /// Give it to ``apply(to:)``, as the move of a drop.
+    ///
+    /// `nil` when there is no move: the item is not in `items`, the steps lead out of the list, as up from the first item,
+    /// or there are no steps. The places count `items`, so give all of your data, or what the list shows: in a filtered
+    /// list one step is one item that is seen. `canDrag` is not asked.
+    public init?<Items: Collection>(itemID: ItemID, stepsForward: Int, in items: Items)
+    where Items.Element: Identifiable, Items.Element.ID == ItemID {
+        guard let ownOffset = items.offset(where: { $0.id == itemID }),
+              let insertionOffset = items.insertionOffset(stepsForward: stepsForward, from: ownOffset)
+        else { return nil }
+        self.init(itemID: itemID, beforeItemID: items.itemID(atOffset: insertionOffset), in: items)
     }
 
     /// Moves the item in a list without groups, and hands back the move as it was made in `items`: not an undo, see
@@ -81,9 +116,15 @@ nonisolated extension LazyReorderMove where GroupID == LazyReorderSingleGroup {
 }
 
 nonisolated extension LazyReorderMove {
-    /// The move of an item in an app's data, a list of groups: into `toGroupID`, before `beforeItemID` there, or to its
-    /// end with `nil`. `nil` when nothing would change, or an item or the group is not there.
-    init?<Groups: Collection, Items: Collection>(
+    /// The move of an item in a list of groups, made without a drag: into `toGroupID`, before `beforeItemID` there, which
+    /// is then `destination.nextItemID`, or to the end of that group with `nil`. Give it to ``apply(to:items:)``, as the
+    /// move of a drop.
+    ///
+    /// `nil` when there is no move: an item or the group is not there, `beforeItemID` is not in that group, or the item is
+    /// at that place already. The places count the items in `groups`, so give all of your data, or what the list shows.
+    /// `canDrag` and `acceptsDrop` are not asked: offer no move that your list would not take.
+    /// - Parameter items: where a group keeps its items, for example `\.items`.
+    public init?<Groups: Collection, Items: Collection>(
         itemID: ItemID, toGroupID: GroupID, beforeItemID: ItemID?, in groups: Groups, items: KeyPath<Groups.Element, Items>
     ) where Groups.Element: Identifiable, Groups.Element.ID == GroupID, Items.Element: Identifiable, Items.Element.ID == ItemID {
         guard let newGroup = groups.first(where: { $0.id == toGroupID }),
@@ -103,6 +144,23 @@ nonisolated extension LazyReorderMove {
                 itemIDAt: { newItems[newItems.index(atOffset: $0)].id }
             )
         )
+    }
+
+    /// The move of an item some steps on in its own group, made without a drag: `-1` is one up, `1` one down. Give it to
+    /// ``apply(to:items:)``, as the move of a drop.
+    ///
+    /// `nil` when there is no move: the item is not there, the steps lead out of its group, as up from its first item, or
+    /// there are no steps. So it never changes the group. The places count the items in `groups`, so give all of your
+    /// data, or what the list shows: in a filtered list one step is one item that is seen. `canDrag` is not asked.
+    /// - Parameter items: where a group keeps its items, for example `\.items`.
+    public init?<Groups: Collection, Items: Collection>(
+        itemID: ItemID, stepsForwardInGroup: Int, in groups: Groups, items: KeyPath<Groups.Element, Items>
+    ) where Groups.Element: Identifiable, Groups.Element.ID == GroupID, Items.Element: Identifiable, Items.Element.ID == ItemID {
+        guard let group = groups.first(where: { $0[keyPath: items].contains { $0.id == itemID } }),
+              let ownOffset = group[keyPath: items].offset(where: { $0.id == itemID }),
+              let insertionOffset = group[keyPath: items].insertionOffset(stepsForward: stepsForwardInGroup, from: ownOffset)
+        else { return nil }
+        self.init(itemID: itemID, toGroupID: group.id, beforeItemID: group[keyPath: items].itemID(atOffset: insertionOffset), in: groups, items: items)
     }
 
     /// Moves the item in a list of groups, within its group or to another one, and hands back the move as it was made in

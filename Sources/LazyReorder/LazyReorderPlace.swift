@@ -1,7 +1,7 @@
 /// Where an item stands in its group: one end of a ``LazyReorderMove``, where the item was or where it is now.
 ///
 /// The ids say the place also in a list that shows a part of your data. The index counts the items given to
-/// ``LazyReorderForEach``: in such a list it is not the place in your data.
+/// ``LazyReorderForEach``, or to the `init` of a move you make yourself: in such a list it is not the place in your data.
 nonisolated public struct LazyReorderPlace<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Hashable, Sendable {
     /// The group, as given to ``LazyReorderForEach``. In a list without groups it says nothing.
     public let groupID: GroupID
