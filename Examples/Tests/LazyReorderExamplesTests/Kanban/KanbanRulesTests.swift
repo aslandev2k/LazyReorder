@@ -33,23 +33,32 @@ struct KanbanRulesTests {
     }
 
     @Test func aRefusalSaysWhatTheColumnTakes() {
-        #expect(reason(card("A"), from: .ready, into: .testing) == "Testing takes cards from Review only.")
-        #expect(reason(card("A"), from: .review, into: .done) == "Done takes cards from Testing only.")
-        #expect(reason(card("A"), from: .review, into: .backlog) == "Review cards go back to Ready first.")
+        #expect(reason(card("A"), from: .ready, into: .testing) == "Testing only takes cards from Review. Move it to Review first.")
+        #expect(reason(card("A"), from: .review, into: .done) == "Done only takes cards from Testing. Let it be tested first.")
+        #expect(reason(card("A"), from: .review, into: .backlog) == "Backlog doesn't take cards from Review. Move it to Ready first.")
+    }
+
+    @Test func aRefusalNamesNoWayThatIsClosed() throws {
+        let new = card("New")
+        let columns = columns([.ready: [new], .review: ["1", "2", "3"].map { card($0) }])
+        let move = try #require(KanbanMove(itemID: "New", toGroupID: .testing, beforeItemID: nil, in: columns, items: \.cards))
+        #expect(KanbanRules.refusalReason(for: new, making: move, in: columns) == "Testing only takes cards from Review. Review is full, so make room there first.")
+        // It could not go on to Review either.
+        #expect(reason(card("A", blockedBy: "the bank"), from: .ready, into: .testing) == "It still waits for the bank. Until then it can only go back.")
     }
 
     @Test func aBlockedCardGoesBackAndNotOn() {
         let blocked = card("A", blockedBy: "the bank")
-        #expect(reason(blocked, from: .inProgress, into: .review) == "A is blocked. It can go back, not on.")
+        #expect(reason(blocked, from: .inProgress, into: .review) == "It still waits for the bank. Until then it can only go back.")
         #expect(reason(blocked, from: .inProgress, into: .ready) == nil)
     }
 
     @Test func aLockedCardGoesNowhere() {
         let locked = card("A", isLocked: true)
-        #expect(reason(locked, from: .backlog, into: .ready) == "A is locked. Unlock it first.")
+        #expect(reason(locked, from: .backlog, into: .ready) == "This card is locked. Right-click it to unlock it first.")
         let columns = columns([.ready: [locked, card("B")]])
         let down = KanbanMove(itemID: "A", stepsForwardInGroup: 1, in: columns, items: \.cards)
-        #expect(down.flatMap { KanbanRules.refusalReason(for: locked, making: $0, in: columns) } == "A is locked. Unlock it first.")
+        #expect(down.flatMap { KanbanRules.refusalReason(for: locked, making: $0, in: columns) } == "This card is locked. Right-click it to unlock it first.")
     }
 
     @Test(arguments: [KanbanColumnID.inProgress, .review, .testing])
@@ -65,7 +74,7 @@ struct KanbanRulesTests {
             return KanbanRules.refusalReason(for: moved, making: move, in: columns(holding: count))
         }
         #expect(try reason(holding: limit - 1) == nil)
-        #expect(try reason(holding: limit) == "\(columnID.title) is full. Its limit is \(limit) cards.")
+        #expect(try reason(holding: limit) == "\(columnID.title) is full with \(limit) cards. Move one of them on first.")
 
         let full = columns(holding: limit)
         let within = try #require(KanbanMove(itemID: "0", stepsForwardInGroup: 1, in: full, items: \.cards))
@@ -82,7 +91,7 @@ struct KanbanRulesTests {
             let move = try #require(KanbanMove(itemID: id, toGroupID: .ready, beforeItemID: nextID, in: columns, items: \.cards))
             return KanbanRules.refusalReason(for: card(id, isPinned: id.contains("pinned") || id.hasPrefix("P")), making: move, in: columns)
         }
-        let below = "Pinned cards stay on top. Drop it below them.", above = "Pinned cards stay on top. Drop it above the others."
+        let below = "Pinned cards stay on top. Put it right below them.", above = "This card is pinned, so it stays on top. Put it above the others."
         #expect(try ["P1", "P2", "A", "B", nil].map { try reason("New", before: $0) } == [below, below, nil, nil, nil])
         #expect(try ["P1", "P2", "A", "B", nil].map { try reason("New pinned", before: $0) } == [nil, nil, nil, above, above])
         #expect(try reason("B", before: "P2") == below && reason("P1", before: nil) == above, "within the column too")

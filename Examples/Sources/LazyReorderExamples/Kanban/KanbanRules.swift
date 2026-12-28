@@ -3,7 +3,7 @@ import LazyReorder
 typealias KanbanMove = LazyReorderMove<KanbanCard.ID, KanbanColumnID>
 
 /// What a card may do on the board. The drag, the menu and the keys all ask here. Each rule gives back `nil`, or the
-/// reason in words that stand in the column.
+/// reason in two sentences for the person who holds the card: why not, and what would work.
 enum KanbanRules {
     /// The whole rule: whether this card may make this move.
     /// - Parameters:
@@ -12,36 +12,42 @@ enum KanbanRules {
     static func refusalReason(for card: KanbanCard, making move: KanbanMove, in columns: [KanbanColumn]) -> String? {
         if let reason = refusalReason(for: card, from: move.source.groupID, into: move.destination.groupID, in: columns) { return reason }
         guard index(for: card, making: move, in: columns) == nil else { return nil }
-        return card.isPinned ? "Pinned cards stay on top. Drop it above the others." : "Pinned cards stay on top. Drop it below them."
+        return card.isPinned ? "This card is pinned, so it stays on top. Put it above the others." : "Pinned cards stay on top. Put it right below them."
     }
 
     /// Whether the column takes the card at all, at one place or another.
     static func refusalReason(
         for card: KanbanCard, from sourceID: KanbanColumnID, into columnID: KanbanColumnID, in columns: [KanbanColumn]
     ) -> String? {
-        if let reason = refusalReason(for: card, from: sourceID, into: columnID) { return reason }
-        guard columnID != sourceID, let limit = columnID.cardLimit, let column = columns.first(where: { $0.id == columnID }),
-              column.cards.count >= limit
-        else { return nil }
-        return "\(columnID.title) is full. Its limit is \(limit) cards."
+        func isFull(_ id: KanbanColumnID) -> Bool {
+            guard let limit = id.cardLimit, let column = columns.first(where: { $0.id == id }) else { return false }
+            return column.cards.count >= limit
+        }
+        if let reason = refusalReason(for: card, from: sourceID, into: columnID) {
+            // The way there is to work, not only to be right.
+            let isWayFull = columnID == .testing && lockReason(for: card) == nil && !card.isBlocked && isFull(.review)
+            return isWayFull ? "Testing only takes cards from Review. Review is full, so make room there first." : reason
+        }
+        guard columnID != sourceID, let limit = columnID.cardLimit, isFull(columnID) else { return nil }
+        return "\(columnID.title) is full with \(limit) cards. Move one of them on first."
     }
 
     /// What can be said without a look at the other cards, so that the menu of a card can be built from the card alone.
     static func refusalReason(for card: KanbanCard, from sourceID: KanbanColumnID, into columnID: KanbanColumnID) -> String? {
         if let reason = lockReason(for: card) { return reason }
         guard columnID != sourceID else { return nil }
+        if let blockedBy = card.blockedBy, columnID > sourceID { return "It still waits for \(blockedBy). Until then it can only go back." }
         guard columnID.sourceColumnIDs.contains(sourceID) else {
             return switch columnID {
-            case .testing: "Testing takes cards from Review only."
-            case .done: "Done takes cards from Testing only."
-            default: "\(sourceID.title) cards go back to Ready first."
+            case .testing: "Testing only takes cards from Review. Move it to Review first."
+            case .done: "Done only takes cards from Testing. Let it be tested first."
+            default: "Backlog doesn't take cards from \(sourceID.title). Move it to Ready first."
             }
         }
-        if card.isBlocked, columnID > sourceID { return "\(card.id) is blocked. It can go back, not on." }
         return nil
     }
 
-    static func lockReason(for card: KanbanCard) -> String? { card.isLocked ? "\(card.id) is locked. Unlock it first." : nil }
+    static func lockReason(for card: KanbanCard) -> String? { card.isLocked ? "This card is locked. Right-click it to unlock it first." : nil }
 
     /// The same move among all cards of the column, for `apply`. `nil`: there is no place for the card there, or it is
     /// at that place already.

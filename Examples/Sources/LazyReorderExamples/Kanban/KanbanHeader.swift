@@ -1,191 +1,191 @@
 import SwiftUI
 
-/// The name of the team as the headline of the poster, the numbers of the board, and all controls in one line.
+/// Whose board it is, and in one sentence what needs somebody today. Below that the team.
 struct KanbanHeader: View {
     let board: KanbanBoard
     let grid: KanbanGrid
     @FocusState.Binding var focus: KanbanFocus?
-    @Binding var isHelpShown: Bool
 
     var body: some View {
-        let title = KanbanLettering("Payments", fontSize: grid.titleSize)
-        ZStack(alignment: .topLeading) {
-            HStack(alignment: .bottom, spacing: 28) {
-                title.fill(KanbanColor.bone)
-                    .frame(width: title.size.width, height: title.size.height)
-                    .accessibilityElement()
-                    .accessibilityLabel("Payments")
-                    .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: KanbanSpace.section) {
+            HStack(alignment: .lastTextBaseline, spacing: KanbanSpace.section) {
+                VStack(alignment: .leading, spacing: KanbanSpace.line) {
+                    // Only words up here: the window's title bar takes the clicks.
+                    HStack(alignment: .firstTextBaseline, spacing: KanbanSpace.part) {
+                        Text("Payments team").font(.kanbanPageTitle).accessibilityAddTraits(.isHeader)
+                        Text(KanbanDueDate.todayText).font(.kanbanText).foregroundStyle(KanbanColor.ash)
+                    }
+                    KanbanToday(board: board)
+                }
+                .lineLimit(1)
+                .layoutPriority(1)
                 Spacer(minLength: 0)
-                KanbanFacts(board: board)
+                HStack(spacing: KanbanSpace.near) {
+                    KanbanTopicMenu(board: board)
+                    KanbanSearchField(board: board, focus: $focus).frame(minWidth: 120, maxWidth: 200)
+                }
             }
-            .frame(height: grid.titleBottom, alignment: .bottom)
-            controls
-                .frame(height: 28)
-                .padding(.top, grid.titleBottom + 17)
+            HStack(spacing: KanbanSpace.near) {
+                KanbanTeam(board: board)
+                if board.isFiltered {
+                    Button("Show all", action: board.clearFilter)
+                        .buttonStyle(KanbanWordButtonStyle())
+                        .fixedSize()
+                        .help("Show all cards again")
+                }
+            }
         }
-        .padding(.horizontal, KanbanGrid.margin)
-    }
-
-    private var controls: some View {
-        HStack(spacing: 0) {
-            KanbanSearchField(board: board, focus: $focus)
-                .frame(minWidth: 96, maxWidth: 190)
-                .padding(.trailing, 18)
-            KanbanPersonFilter(board: board).padding(.trailing, 16)
-            KanbanLabelFilter(board: board)
-            Spacer(minLength: 12)
-            KanbanActions(board: board, isHelpShown: $isHelpShown)
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, KanbanSpace.section)
+        .padding(.horizontal, grid.margin)
     }
 }
 
-/// Numbers that follow each move. A view of its own, so that a move does not evaluate the page for them.
-private struct KanbanFacts: View {
+/// One sentence that follows each move. A view of its own, so that a move does not evaluate the page for it.
+private struct KanbanToday: View {
     let board: KanbanBoard
 
     var body: some View {
-        let cards = board.columns.flatMap(\.cards)
-        let openCards = board.columns.filter { $0.id != .done }.flatMap(\.cards)
-        let underWay = board.columns.filter { $0.id.cardLimit != nil }.reduce(0) { $0 + $1.cards.count }
-        HStack(alignment: .bottom, spacing: 24) {
-            fact("Week 51", "16 Dec 2026")
-            fact("\(underWay) under way", "\(cards.count) in all")
-            fact("\(openCards.count { $0.dueDate?.isLate == true }) late", "\(openCards.count { $0.isBlocked }) blocked")
-            if board.isFiltered { fact("\(cards.count(where: board.isShown)) shown", "Filter is on") }
-        }
-        .fixedSize()
+        Text(sentence).font(.kanbanLead).help(String(sentence.characters))
     }
 
-    private func fact(_ first: String, _ second: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(first)
-            Text(second).foregroundStyle(KanbanColor.ash)
+    private var sentence: AttributedString {
+        let cards = board.columns.flatMap(\.cards)
+        if board.isFiltered { return AttributedString("Showing \(cards.count(where: board.isShown)) of \(cards.count) cards.") }
+        let dueDates = board.columns.filter { $0.id != .done }.flatMap(\.cards).compactMap(\.dueDate)
+        let attention = KanbanWords.attention(
+            lateCount: dueDates.count(where: \.isLate), dueTodayCount: dueDates.count(where: \.isToday),
+            fullColumnTitles: board.columns.filter { $0.cards.count >= $0.id.cardLimit ?? .max }.map(\.id.title)
+        )
+        var late = AttributedString(attention.late)
+        late.foregroundColor = KanbanColor.ember
+        return late + AttributedString(attention.others)
+    }
+}
+
+/// The people of the team, and who has too much to do or time to help. A click shows only the cards of that person, or
+/// of several.
+private struct KanbanTeam: View {
+    @Bindable var board: KanbanBoard
+
+    var body: some View {
+        HStack(spacing: KanbanSpace.line) {
+            ForEach(KanbanData.personNames, id: \.self) { name in
+                let isOn = board.shownPersonNames.contains(name)
+                let count = board.cardCountUnderWay(of: name)
+                Button {
+                    board.shownPersonNames.formSymmetricDifference([name])
+                } label: {
+                    HStack(spacing: KanbanSpace.near) {
+                        // Nobody steps aside while all are shown.
+                        KanbanPersonCircle(name: name).opacity(isOn || board.shownPersonNames.isEmpty ? 1 : 0.4)
+                        words(KanbanWords.firstName(of: name), load: KanbanWords.loadWorthSaying(cardCount: count), isFull: count >= KanbanWords.fullPlateCount)
+                    }
+                }
+                .buttonStyle(KanbanPersonButtonStyle(isOn: isOn))
+                .help("\(KanbanWords.load(cardCount: count)). \(isOn ? "Click to show the others too." : "Click to show only the cards of \(name).")")
+                .accessibilityLabel(name)
+                .accessibilityValue(KanbanWords.load(cardCount: count))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
         }
-        .font(.kanbanBold(13))
-        .accessibilityElement(children: .combine)
-        // The feet of the letters stand on the line of the headline, not the box around them.
-        .padding(.bottom, -3)
+        // The circles stand on the edge of the page, and not the grounds they get under the pointer.
+        .padding(.leading, -KanbanSpace.line)
+    }
+
+    private func words(_ name: String, load: String?, isFull: Bool) -> some View {
+        let load = Text(load.map { ", \($0)" } ?? "").foregroundStyle(isFull ? KanbanColor.bone : KanbanColor.ash)
+        return Text("\(name)\(load)").font(.kanbanText).lineLimit(1).fixedSize()
+    }
+}
+
+private struct KanbanPersonButtonStyle: ButtonStyle {
+    let isOn: Bool
+
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, isOn: isOn) }
+
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+        let isOn: Bool
+        @State private var isHovered = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: KanbanGrid.cornerRadius, style: .continuous)
+            configuration.label
+                .padding(.leading, KanbanSpace.line)
+                .padding(.trailing, KanbanSpace.part)
+                .frame(height: KanbanGrid.controlHeight)
+                .background(KanbanColor.lamp.opacity(isOn ? 0.24 : 0), in: shape)
+                .background(KanbanColor.bone.opacity(configuration.isPressed ? 0.2 : isHovered ? 0.11 : 0), in: shape)
+                .contentShape(shape)
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
+private struct KanbanTopicMenu: View {
+    @Bindable var board: KanbanBoard
+
+    var body: some View {
+        Menu {
+            ForEach(KanbanLabel.allCases, id: \.self) { label in
+                Toggle(label.rawValue, isOn: Binding { board.shownLabels.contains(label) } set: { isOn in
+                    if isOn { board.shownLabels.insert(label) } else { board.shownLabels.remove(label) }
+                })
+            }
+            if !board.shownLabels.isEmpty {
+                Divider()
+                Button("All Topics") { board.shownLabels = [] }
+            }
+        } label: {
+            HStack(spacing: KanbanSpace.near) {
+                Text(words)
+                Image(systemName: "chevron.down").font(.kanbanSmall).foregroundStyle(KanbanColor.ash)
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(KanbanWordButtonStyle(isOn: !board.shownLabels.isEmpty))
+        .fixedSize()
+        .help("Show only the cards of some topics")
+        .accessibilityLabel("Topics")
+        .accessibilityValue(words)
+    }
+
+    private var words: String {
+        switch board.shownLabels.count {
+        case 0: "All topics"
+        case 1: board.shownLabels.first?.rawValue ?? ""
+        default: "\(board.shownLabels.count) topics"
+        }
     }
 }
 
 private struct KanbanSearchField: View {
     @Bindable var board: KanbanBoard
     @FocusState.Binding var focus: KanbanFocus?
+    @State private var isHovered = false
 
     var body: some View {
-        TextField("Find a card", text: $board.search)
-            .textFieldStyle(.plain)
-            .font(.kanbanMedium(13))
-            .focused($focus, equals: .search)
-            .onExitCommand {
-                board.search = ""
-                focus = .board
-            }
-            .frame(height: 28)
-            .overlay(alignment: .bottom) {
-                (focus == .search ? KanbanColor.bone : KanbanColor.ash).frame(height: focus == .search ? 2 : 1)
-            }
-    }
-}
-
-private struct KanbanPersonFilter: View {
-    @Bindable var board: KanbanBoard
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(KanbanData.personNames, id: \.self) { name in
-                let isOn = board.shownPersonNames.contains(name)
-                Button {
-                    board.shownPersonNames.formSymmetricDifference([name])
-                } label: {
-                    Text(PersonPicture<EmptyView>.initials(of: name)).frame(width: 26, height: 26)
+        let shape = RoundedRectangle(cornerRadius: KanbanGrid.cornerRadius, style: .continuous)
+        HStack(spacing: KanbanSpace.near) {
+            Image(systemName: "magnifyingglass").font(.kanbanSmall).foregroundStyle(KanbanColor.ash)
+            TextField(text: $board.search) { Text("Find a card").foregroundStyle(KanbanColor.ash) }
+                .textFieldStyle(.plain)
+                .font(.kanbanText)
+                .focused($focus, equals: .search)
+                .onExitCommand {
+                    board.search = ""
+                    focus = .board
                 }
-                .buttonStyle(KanbanChoiceButtonStyle(isOn: isOn))
-                .help("Only cards of \(name)")
-                .accessibilityLabel(name)
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
         }
-    }
-}
-
-private struct KanbanLabelFilter: View {
-    @Bindable var board: KanbanBoard
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(KanbanLabel.allCases, id: \.self) { label in
-                let isOn = board.shownLabels.contains(label)
-                Button {
-                    board.shownLabels.formSymmetricDifference([label])
-                } label: {
-                    Text(label.rawValue).fixedSize().padding(.horizontal, 6).frame(height: 26)
-                }
-                .buttonStyle(KanbanChoiceButtonStyle(isOn: isOn))
-                .help("Only cards for \(label.rawValue)")
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-    }
-}
-
-private struct KanbanActions: View {
-    let board: KanbanBoard
-    @Binding var isHelpShown: Bool
-
-    var body: some View {
-        HStack(spacing: 2) {
-            if board.isFiltered {
-                sign("xmark", "Clear the filter", action: board.clearFilter)
-            }
-            sign("arrow.uturn.backward", "Undo", help: "Undo (Command-Z)", action: board.undo).disabled(!board.canUndo)
-            sign("arrow.uturn.forward", "Redo", help: "Redo (Shift-Command-Z)", action: board.redo).disabled(!board.canRedo)
-            sign("arrow.counterclockwise.circle", "Start over", action: board.startOver).disabled(board.isReadOnly)
-            Button(action: board.toggleReadOnly) {
-                KanbanSign(symbolName: board.isReadOnly ? "lock.fill" : "lock.open")
-            }
-            .buttonStyle(KanbanChoiceButtonStyle(isOn: board.isReadOnly))
-            .help("Read only: no card can be moved")
-            .accessibilityLabel("Read only")
-            .accessibilityAddTraits(board.isReadOnly ? .isSelected : [])
-            sign("questionmark", "What to try") { isHelpShown.toggle() }
-        }
-        .padding(.trailing, -7)
-    }
-
-    private func sign(_ symbolName: String, _ label: String, help: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) { KanbanSign(symbolName: symbolName) }
-        .buttonStyle(KanbanSignButtonStyle())
-        .help(help ?? label)
-        .accessibilityLabel(label)
-    }
-}
-
-private struct KanbanSign: View {
-    let symbolName: String
-
-    var body: some View {
-        Image(systemName: symbolName).font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26).contentShape(.rect)
-    }
-}
-
-/// What the last step did, and the keys.
-struct KanbanFooter: View {
-    let board: KanbanBoard
-
-    var body: some View {
-        HStack(spacing: 16) {
-            LastActionText(message: board.lastAction.text)
-                .foregroundStyle(board.lastAction.isRefusal ? KanbanColor.vermilion : KanbanColor.bone)
-                .layoutPriority(1)
-            Spacer(minLength: 0)
-            Text("Click a card, then arrows select, Option and arrows move").foregroundStyle(KanbanColor.ash).lineLimit(1)
-        }
-        .font(.kanbanBold(12))
-        .padding(.horizontal, KanbanGrid.margin)
-        .frame(maxHeight: .infinity)
-        .overlay(alignment: .top) { KanbanColor.bone.frame(height: 1) }
+        .padding(.horizontal, KanbanSpace.part)
+        .frame(height: KanbanGrid.controlHeight)
+        .background(KanbanColor.bone.opacity(isHovered ? 0.08 : 0), in: shape)
+        .background(KanbanColor.field, in: shape)
+        .overlay { shape.strokeBorder(focus == .search ? KanbanColor.lamp : .clear, lineWidth: 1.5) }
+        .contentShape(shape)
+        .onTapGesture { focus = .search }
+        .onHover { isHovered = $0 }
+        .pointerStyle(.horizontalText)
     }
 }

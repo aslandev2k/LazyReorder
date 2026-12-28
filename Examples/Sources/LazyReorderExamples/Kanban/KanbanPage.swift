@@ -1,3 +1,4 @@
+import AppKit
 import LazyReorder
 import SwiftUI
 
@@ -11,22 +12,23 @@ struct KanbanPage: View {
         GeometryReader { page in
             let grid = KanbanGrid(pageSize: page.size, foldedCount: board.foldedColumnIDs.count)
             VStack(spacing: 0) {
-                KanbanHeader(board: board, grid: grid, focus: $focus, isHelpShown: $isHelpShown)
-                    .frame(height: grid.headerHeight, alignment: .top)
+                KanbanHeader(board: board, grid: grid, focus: $focus)
+                    .frame(height: KanbanGrid.headerHeight, alignment: .top)
                 columns(grid)
                     .frame(height: grid.boardHeight)
-                    // The held card lies over the words of the footer.
+                    // The held card lies over the words above and below.
                     .zIndex(1)
-                KanbanFooter(board: board)
+                KanbanFooter(board: board, grid: grid, isHelpShown: $isHelpShown)
                     .frame(height: KanbanGrid.footerHeight)
             }
+            .onChange(of: page.size.width < KanbanGrid.wideWidth, initial: true) { _, isNarrow in board.isNarrow = isNarrow }
             .overlay { if isHelpShown { KanbanHelp {
                 isHelpShown = false
                 // The sheet had the keyboard. Without this the arrows would do nothing after it.
                 focus = .board
             } } }
         }
-        .background(KanbanColor.ink)
+        .background { LinearGradient(colors: [KanbanColor.groundAtTheTop, KanbanColor.ground], startPoint: .top, endPoint: .bottom) }
         .foregroundStyle(KanbanColor.bone)
         .undoShortcuts(
             undo: board.canUndo ? { board.undo() } : nil, redo: board.canRedo ? { board.redo() } : nil,
@@ -36,14 +38,11 @@ struct KanbanPage: View {
 
     /// Wider than the window when all columns are open in a small one: then the board scrolls sideways.
     private func columns(_ grid: KanbanGrid) -> some View {
-        let footTop = grid.footTop
-        return ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(KanbanColumnID.allCases, id: \.self) { columnID in
                         KanbanColumnView(columnID: columnID, board: board, grid: grid, focusBoard: { focus = .board })
-                            // What a folded column says stands over the one beside it.
-                            .zIndex(board.isFolded(columnID) ? 1 : 0)
                     }
                 }
                 .padding(.horizontal, grid.boardMargin)
@@ -51,7 +50,7 @@ struct KanbanPage: View {
             .scrollIndicators(.never)
             .background { KanbanColumnRevealer(board: board, proxy: proxy) }
         }
-        .overlay(alignment: .top) { KanbanColor.bone.frame(height: 4).allowsHitTesting(false) }
+        .overlay(alignment: .topLeading) { KanbanRefusalNote(board: board, boardSize: CGSize(width: grid.pageSize.width, height: grid.boardHeight)) }
         // Around the scroll view, so that the held card is cut off at no edge of the board.
         .lazyReorderContainer(for: KanbanCard.self, in: KanbanColumnID.allCases, isEnabled: !board.isReadOnly) { move in
             board.drop(move)
@@ -60,22 +59,17 @@ struct KanbanPage: View {
         } onDragChange: { drag in
             board.drag.follow(drag, on: board)
         } preview: { card, rowPicture in
-            KanbanHeldSheet(card: card, rowPicture: rowPicture)
-                // It is told when the answer changes, not on each move of the pointer.
-                .onGeometryChange(for: Bool.self) { sheet in
-                    sheet.frame(in: .named(KanbanBoardSpace())).maxY > footTop
-                } action: { isOverFoot in
-                    board.drag.isSheetOverFoot = isOverFoot
-                }
+            KanbanHeldCard(rowPicture: rowPicture, isPinned: card.isPinned, drag: board.drag)
+                // Read by the note beside the card alone.
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(KanbanBoardSpace())) } action: { board.drag.heldCardFrame = $0 }
         } dropLine: { line in
-            // It lies over the held card, which is bone too: the ink on both sides keeps the two apart.
-            Rectangle().fill(KanbanColor.bone).frame(width: line.length, height: 6)
-                .padding(.vertical, 2.5)
-                .background(KanbanColor.ink)
+            // It lies over the held card, which is lit too: the dark around it keeps the two apart.
+            Capsule().fill(KanbanColor.lamp).frame(width: line.length, height: 4)
+                .background { Capsule().stroke(KanbanColor.dark, lineWidth: 4) }
         }
         .lazyReorderStyle(
-            dropLineThickness: 6, heldRowOpacityInList: 0.22, targetedGroupBackgroundColor: .clear,
-            dropPulseColor: KanbanColor.bone, dropPulseCornerRadius: 0
+            dropLineThickness: 4, heldRowOpacityInList: 0.3, targetedGroupBackgroundColor: .clear,
+            dropPulseColor: KanbanColor.lamp, dropPulseCornerRadius: KanbanGrid.cornerRadius
         )
         // Sooner than the usual second: a card on its way to another column is across a strip in less time than this.
         .lazyReorderHeadingBehavior(opensGroupAfter: .milliseconds(600))
@@ -85,6 +79,10 @@ struct KanbanPage: View {
         .focusEffectDisabled()
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat], action: press)
         .environment(\.isKanbanBoardFocused, focus == .board)
+        .onChange(of: focus) { _, focus in
+            // Who comes here with a key sees where they are. A click has said it already.
+            if focus == .board, board.selectedCardID == nil, NSApp.currentEvent?.type == .keyDown { board.selectCard(stepsDown: 0) }
+        }
     }
 
     /// The arrows select, with Option they move the selected card.
@@ -127,29 +125,5 @@ private struct KanbanColumnRevealer: View {
     private func reveal(_ columnID: KanbanColumnID?) {
         // Once the column has its new width.
         if let columnID { Task { proxy.scrollTo(columnID) } }
-    }
-}
-
-/// The card in the hand: the same print on bone-white stock.
-struct KanbanHeldSheet: View {
-    let card: KanbanCard
-    let rowPicture: LazyReorderHeldRowPicture
-
-    var body: some View {
-        print
-            // Hard, as the edge of a sheet throws it in the light of one lamp.
-            .background { Rectangle().fill(.black).offset(x: 8, y: 10) }
-            .rotationEffect(.degrees(-3))
-    }
-
-    @ViewBuilder private var print: some View {
-        if card.isUrgent {
-            // It has ink type and a stock of its own already: that is mounted on the bone sheet.
-            rowPicture.overlay { Rectangle().strokeBorder(KanbanColor.bone, lineWidth: 4) }
-        } else {
-            // The picture is what is seen of the row, with the ink of the page behind it. So its negative is ink type
-            // on white, and the last step gives the white the tone of the paper.
-            rowPicture.colorInvert().colorMultiply(Color(red: 1, green: 0.975, blue: 0.91))
-        }
     }
 }

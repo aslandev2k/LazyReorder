@@ -18,7 +18,7 @@ struct KanbanCard: Identifiable, Equatable {
     var isPinned = false
     /// Can't be moved by anybody until it is unlocked.
     var isLocked = false
-    /// What it waits for. `nil`: it is not blocked.
+    /// What it waits for, as it stands behind "Waits for". `nil`: it is not blocked.
     var blockedBy: String?
 
     var isBlocked: Bool { blockedBy != nil }
@@ -32,13 +32,29 @@ enum KanbanLabel: String, CaseIterable {
 /// A day, with its words made once: a row that is drawn formats no date.
 struct KanbanDueDate: Equatable {
     /// The board's own today, Wednesday 16 December 2026, so that the page looks the same on any day.
-    private static let today = 16
+    static let todayText = "Wednesday, 16 December"
 
     let text: String
     let isLate: Bool
+    let isToday: Bool
 
-    static func december(_ day: Int) -> Self { Self(text: "\(day) Dec", isLate: day < today) }
-    static func january(_ day: Int) -> Self { Self(text: "\(day) Jan", isLate: false) }
+    static func december(_ day: Int) -> Self { Self(daysFromToday: day - 16, date: "\(day) December") }
+    static func january(_ day: Int) -> Self { Self(daysFromToday: day + 15, date: "\(day) January") }
+
+    /// Days near by are said as one says them, others with their date.
+    private init(daysFromToday days: Int, date: String) {
+        isLate = days < 0
+        isToday = days == 0
+        let weekdays = ["Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday"]
+        text = switch days {
+        case -1: "1 day late"
+        case ..<0: "\(-days) days late"
+        case 0: "Due today"
+        case 1: "Due tomorrow"
+        case 2..<7: "Due \(weekdays[days])"
+        default: "Due \(date)"
+        }
+    }
 }
 
 /// The columns, in their order: a card goes on from the first to the last.

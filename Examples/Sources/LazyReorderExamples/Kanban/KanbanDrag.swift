@@ -1,3 +1,4 @@
+import CoreGraphics
 import LazyReorder
 import Observation
 
@@ -11,8 +12,10 @@ import Observation
     private(set) var takingColumnIDs: Set<KanbanColumnID> = []
     /// The folded columns that the held card has opened. Each stays open until the drag is over, so there can be several.
     private(set) var openedColumnIDs: Set<KanbanColumnID> = []
-    /// Whether the held card hangs over the foot of the board, where a column says why it refuses.
-    var isSheetOverFoot = false
+    /// Whether the card is held over a place that does not take it.
+    private(set) var isOverRefusedPlace = false
+    /// Where the held card is on the board, for the reason to stand beside it.
+    var heldCardFrame = CGRect.zero
 
     func noteOpening(of columnID: KanbanColumnID, isOpened: Bool) {
         if isOpened { openedColumnIDs.insert(columnID) } else { openedColumnIDs.remove(columnID) }
@@ -24,10 +27,11 @@ import Observation
             sourceColumnID = nil
             takingColumnIDs = []
             openedColumnIDs = []
-            isSheetOverFoot = false
+            isOverRefusedPlace = false
             board.refusals.forgetReasons()
             return
         }
+        isOverRefusedPlace = drag.targetedGroupID != nil && !drag.targetAcceptsHeldItem
         guard drag.event == .began, let card = board.card(drag.itemID) else { return }
         isCardHeld = true
         sourceColumnID = drag.source.groupID

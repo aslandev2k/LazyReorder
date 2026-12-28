@@ -1,164 +1,121 @@
 import LazyReorder
 import SwiftUI
 
-/// A card in its column: type on the ink of the page. Only an urgent one has a ground of its own.
+/// A card in its column, with all it answers to.
 struct KanbanCardRow: View {
     let card: KanbanCard
     let columnID: KanbanColumnID
     let board: KanbanBoard
+    var showsSteps = true
     let focusBoard: () -> Void
-    @State private var isHovered = false
+    /// Not private, so that a test can draw a card as it is under the pointer.
+    @State var isHovered = false
+    /// Until the pointer moves away with the card, or lets go of it.
+    @GestureState private var isPressed = false
 
     var body: some View {
-        KanbanCardFace(card: card)
-            .background { if card.isUrgent { KanbanColor.vermilion } }
-            .overlay { KanbanColor.bone.opacity(isHovered ? 0.07 : 0).allowsHitTesting(false) }
-            .overlay { KanbanSelectionMark(cardID: card.id, isUrgent: card.isUrgent, board: board) }
-            .overlay { KanbanPlaceMark(isUrgent: card.isUrgent) }
-            .contentShape(.rect)
+        let shape = RoundedRectangle(cornerRadius: KanbanGrid.cornerRadius, style: .continuous)
+        KanbanCardFace(card: card, columnID: columnID, board: board, showsSteps: showsSteps)
+            .overlay(alignment: .leading) { if isHovered, canDrag { KanbanGrip().frame(width: KanbanSpace.inside) } }
+            .background { KanbanCardGround(card: card, isHovered: isHovered, isPressed: isPressed) }
+            .overlay { KanbanSelectionMark(cardID: card.id, board: board) }
+            .overlay { KanbanPlaceMark() }
+            .modifier(KanbanSettling(isPinned: card.isPinned))
+            .contentShape(shape)
             .onHover { isHovered = $0 }
+            .pointerStyle(canDrag ? .grabIdle : nil)
             .onTapGesture {
                 board.select(card.id)
                 focusBoard()
             }
+            // It is never long enough, so it only tells. It gives up as the pointer moves, else no drag would begin.
+            .simultaneousGesture(LongPressGesture(minimumDuration: 3_600, maximumDistance: 1).updating($isPressed) { isDown, isPressed, _ in isPressed = isDown })
+            .help(card.tooltip(in: columnID))
             .contextMenu { KanbanCardMenu(card: card, columnID: columnID, board: board) }
             .accessibilityElement(children: .ignore)
             .accessibilityIdentifier(card.id)
-            .accessibilityLabel(card.spokenSummary)
+            .accessibilityLabel(card.spokenSummary(in: columnID))
             .accessibilityAddTraits(.isButton)
     }
+
+    private var canDrag: Bool { !card.isLocked && !board.isReadOnly }
 }
 
-/// The type of a card.
-private struct KanbanCardFace: View {
+/// A pinned card is warmer and nearer, a locked one flat: under the pointer it answers, but stays darker than any card at rest.
+private struct KanbanCardGround: View {
     let card: KanbanCard
+    let isHovered: Bool
+    let isPressed: Bool
 
     var body: some View {
-        let secondary = card.isUrgent ? KanbanColor.ink : KanbanColor.ash
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text(card.id).foregroundStyle(secondary)
-                switch card.priority {
-                case .urgent: Text("Urgent").font(.kanbanBold(11))
-                case .high: Text("High").font(.kanbanBold(11))
-                case .normal: EmptyView()
-                }
-                Spacer(minLength: 0)
-                KanbanCardSigns(card: card)
-            }
-            // A sign is higher than the words, and a card with one would be higher than the one beside it.
-            .frame(height: 13)
-            Text(card.title)
-                .font(.kanbanBold(14))
-                .tracking(-0.15)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(card.title)
-                .padding(.top, 5)
-            HStack(spacing: 6) {
-                Text(labels).foregroundStyle(secondary).lineLimit(1).help(labels)
-                Spacer(minLength: 0)
-                if card.commentCount > 0 { KanbanCommentCount(count: card.commentCount) }
-                // A card with no date and no subtasks is one line lower.
-                if !hasProgress { person }
-            }
-            .padding(.top, 5)
-            if hasProgress {
-                HStack(spacing: 6) {
-                    if let dueDate = card.dueDate {
-                        Text(dueDate.isLate ? "Late \(dueDate.text)" : dueDate.text).font(.kanbanBold(11))
-                    }
-                    if card.subtaskCount > 0 { KanbanSubtasks(doneCount: card.doneSubtaskCount, count: card.subtaskCount) }
-                    Spacer(minLength: 0)
-                    person
-                }
-                .padding(.top, 5)
+        let shape = RoundedRectangle(cornerRadius: KanbanGrid.cornerRadius, style: .continuous)
+        Group {
+            if card.isLocked {
+                shape.fill(KanbanColor.lockedCard)
+                    .overlay { shape.fill(KanbanColor.bone.opacity(isHovered ? 0.03 : 0)) }
+            } else if card.isPinned {
+                shape.fill(LinearGradient(colors: KanbanColor.pinnedCard, startPoint: .top, endPoint: .bottom))
+                    .overlay { shape.fill(KanbanColor.bone.opacity(isHovered ? 0.03 : 0)) }
+            } else {
+                shape.fill(isHovered ? KanbanColor.hoveredCard : KanbanColor.card)
             }
         }
-        .font(.kanbanMedium(11))
-        .foregroundStyle(card.isUrgent ? KanbanColor.ink : KanbanColor.bone)
-        .padding(EdgeInsets(top: 9, leading: KanbanGrid.cellInset, bottom: 12, trailing: KanbanGrid.cellInset))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { KanbanColor.hairline.frame(height: card.isUrgent ? 0 : 1) }
-    }
-
-    private var labels: String { card.labels.map(\.rawValue).joined(separator: ", ") }
-    private var hasProgress: Bool { card.dueDate != nil || card.subtaskCount > 0 }
-    private var person: some View {
-        PersonPicture(name: card.personName) { initials in Text(initials).font(.kanbanBold(11)) }
+        // Over the ground of its kind: a card that is taken at once has it in its picture, and a pinned one stays warm.
+        .overlay { shape.fill(KanbanColor.dark.opacity(isPressed ? 0.25 : 0)) }
     }
 }
 
-private struct KanbanCardSigns: View {
-    let card: KanbanCard
+/// The card gives way for a moment as the pin goes in. Only a pin that changes starts it, so nothing moves after a drop.
+private struct KanbanSettling: ViewModifier {
+    let isPinned: Bool
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
-    var body: some View {
-        HStack(spacing: 5) {
-            if let blockedBy = card.blockedBy {
-                Image(systemName: "nosign").help("Waits for \(blockedBy). It can go back, not on.")
-            }
-            if card.isLocked { Image(systemName: "lock.fill").help("Locked. Others move past it.") }
-            if card.isPinned { Image(systemName: "pin.fill").help("Pinned to the top of its column.") }
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 1.0, trigger: isPinned) { content, scale in
+            content.scaleEffect(scale)
+        } keyframes: { _ in
+            CubicKeyframe(isPinned && !reducesMotion ? 0.98 : 1, duration: 0.12)
+            CubicKeyframe(1, duration: 0.2)
         }
-        .font(.system(size: 10, weight: .heavy))
     }
 }
 
-/// One square for each subtask, filled when it is done.
-private struct KanbanSubtasks: View {
-    let doneCount: Int
-    let count: Int
-
+/// Six dots, as on all that can be taken and moved. They hang outside of the edge of the words.
+private struct KanbanGrip: View {
     var body: some View {
-        HStack(spacing: 1.5) {
-            ForEach(0..<count, id: \.self) { index in
-                Rectangle().strokeBorder(lineWidth: 1).background { if index < doneCount { Rectangle() } }.frame(width: 5, height: 5)
-            }
+        Path { path in
+            for column in 0..<2 { for row in 0..<3 { path.addEllipse(in: CGRect(x: 4.5 * Double(column), y: 4.5 * Double(row), width: 2.5, height: 2.5)) } }
         }
-        .help("\(doneCount) of \(count) subtasks done")
-    }
-}
-
-private struct KanbanCommentCount: View {
-    let count: Int
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "bubble.left.fill").font(.system(size: 8))
-            Text("\(count)")
-        }
-        .fixedSize()
-        .help(count == 1 ? "1 comment" : "\(count) comments")
+        .fill(KanbanColor.ash)
+        .frame(width: 7, height: 11.5)
+        .allowsHitTesting(false)
     }
 }
 
 /// Reads the selection for one row, so that a new one evaluates no other view of it.
 private struct KanbanSelectionMark: View {
     let cardID: KanbanCard.ID
-    let isUrgent: Bool
     let board: KanbanBoard
     @Environment(\.isKanbanBoardFocused) private var isBoardFocused
 
     var body: some View {
         if board.selectedCardID == cardID {
-            Rectangle()
-                .strokeBorder(isUrgent ? KanbanColor.ink : isBoardFocused ? KanbanColor.bone : KanbanColor.ash, lineWidth: 2)
-                .padding(isUrgent ? 3 : 0)
+            RoundedRectangle(cornerRadius: KanbanGrid.cornerRadius, style: .continuous)
+                .strokeBorder(isBoardFocused ? KanbanColor.bone : KanbanColor.ash.opacity(0.7), lineWidth: 2)
                 .allowsHitTesting(false)
         }
     }
 }
 
-/// The row beside which the card would land lights up. Where it is refused, the row is hatched instead.
+/// The light of the line falls on the card it is at.
 private struct KanbanPlaceMark: View {
-    let isUrgent: Bool
-
     var body: some View {
         LazyReorderRowReader { row in
-            if row.dropLineEdge != nil {
-                (isUrgent ? KanbanColor.ink : KanbanColor.bone).opacity(0.14)
-            } else if row.isNearestToPointer {
-                KanbanHatching().stroke(isUrgent ? KanbanColor.ink : KanbanColor.vermilion, lineWidth: 1.5).clipped()
+            if let edge = row.dropLineEdge {
+                LinearGradient(
+                    colors: [KanbanColor.lamp.opacity(0.2), .clear], startPoint: edge == .top ? .top : .bottom, endPoint: .center
+                )
+                .clipShape(.rect(cornerRadius: KanbanGrid.cornerRadius, style: .continuous))
             }
         }
         // Without it the row takes no click.
@@ -187,24 +144,8 @@ private struct KanbanCardMenu: View {
         }
         Section {
             Button(card.isPinned ? "Unpin" : "Pin to Top") { board.togglePin(of: card.id) }.disabled(card.isLocked)
-            Button(card.isLocked ? "Unlock" : "Lock") { board.toggleLock(of: card.id) }
-            Button(card.isBlocked ? "No Longer Blocked" : "Mark as Blocked") { board.toggleBlock(of: card.id) }
+            Button(card.isLocked ? "Unlock" : "Lock in Place") { board.toggleLock(of: card.id) }
+            Button(card.isBlocked ? "No Longer Waiting" : "Mark as Waiting") { board.toggleBlock(of: card.id) }
         }
-    }
-}
-
-extension KanbanCard {
-    /// The card as VoiceOver reads it out.
-    var spokenSummary: String {
-        var parts = [id, title]
-        if priority != .normal { parts.append(isUrgent ? "urgent" : "high priority") }
-        if isPinned { parts.append("pinned") }
-        if isLocked { parts.append("locked") }
-        if let blockedBy { parts.append("blocked, waits for \(blockedBy)") }
-        parts.append(labels.map(\.rawValue).joined(separator: " and "))
-        if let dueDate { parts.append((dueDate.isLate ? "late, was due " : "due ") + dueDate.text) }
-        if subtaskCount > 0 { parts.append("\(doneSubtaskCount) of \(subtaskCount) subtasks done") }
-        parts.append(personName)
-        return parts.joined(separator: ", ")
     }
 }

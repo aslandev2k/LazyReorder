@@ -5,11 +5,14 @@ import Observation
 /// The data of the page and all that changes it. A drop, the menu and the keys end in the same `make(_:)`.
 @Observable final class KanbanBoard {
     private(set) var columns = KanbanData.columns
-    private(set) var foldedColumnIDs: Set<KanbanColumnID> = [.done]
+    /// Whether the window has too little room for all columns. The page says so.
+    var isNarrow = false
+    /// What a click has folded or unfolded. It holds in a window of any width.
+    private var foldChoices: [KanbanColumnID: Bool] = [:]
     private(set) var selectedCardID: KanbanCard.ID?
     /// The card a key has selected or moved, for its column to scroll to.
     private(set) var keySelection: KanbanKeySelection?
-    private(set) var lastAction = KanbanLastAction(text: "Drag a card. The columns with a frame take it.")
+    private(set) var lastAction = KanbanLastAction(text: "Drag a card to where its work is now. The columns that can take it light up.")
     private var undoStack = UndoStack<[KanbanColumn]>()
 
     var search = ""
@@ -42,9 +45,12 @@ import Observation
         shownLabels = []
     }
 
-    func isFolded(_ columnID: KanbanColumnID) -> Bool { foldedColumnIDs.contains(columnID) }
+    var foldedColumnIDs: Set<KanbanColumnID> { Set(KanbanColumnID.allCases.filter(isFolded)) }
 
-    func toggleFold(of columnID: KanbanColumnID) { foldedColumnIDs.formSymmetricDifference([columnID]) }
+    /// Finished work is folded from the start, and ideas for later are too where the others need the room.
+    func isFolded(_ columnID: KanbanColumnID) -> Bool { foldChoices[columnID] ?? (columnID == .done || (columnID == .backlog && isNarrow)) }
+
+    func toggleFold(of columnID: KanbanColumnID) { foldChoices[columnID] = !isFolded(columnID) }
 
     // MARK: Moves
 
@@ -83,11 +89,11 @@ import Observation
         // The data first, so that the first frame after the drop is right.
         guard let made = KanbanRules.moveAmongAllCards(for: card, making: move, in: columns)?.apply(to: &columns, items: \.cards) else { return }
         undoStack.record(made) { move, columns in _ = move.apply(to: &columns, items: \.cards) }
-        let place = "\(made.destination.indexInGroup + 1) of \(cardCount(in: made.destination.groupID))"
+        let direction = made.destination.indexInGroup < made.source.indexInGroup ? "up" : "down"
         lastAction = KanbanLastAction(
             text: made.source.groupID == made.destination.groupID
-                ? "\(card.id) is now \(place) in \(made.source.groupID.title)."
-                : "\(card.id) went from \(made.source.groupID.title) to \(made.destination.groupID.title), \(place)."
+                ? "Moved \(KanbanWords.title(card)) \(direction) in \(made.source.groupID.title)."
+                : "Moved \(KanbanWords.title(card)) to \(made.destination.groupID.title)."
         )
     }
 
@@ -104,22 +110,23 @@ import Observation
             card.isPinned.toggle()
             // The last of the pinned ones, or the first of the others.
             columns[column].cards.insert(card, at: columns[column].pinnedCount)
-            return card.isPinned ? "\(card.id) is pinned to the top of \(columns[column].id.title)." : "\(card.id) is no longer pinned."
+            return card.isPinned ? "Pinned \(KanbanWords.title(card)) to the top of \(columns[column].id.title)." : "\(KanbanWords.title(card)) is no longer pinned."
         }
     }
 
     func toggleLock(of cardID: KanbanCard.ID) {
         change(cardID) { columns, column, index in
             columns[column].cards[index].isLocked.toggle()
-            return columns[column].cards[index].isLocked ? "\(cardID) is locked. Others move past it." : "\(cardID) can be moved again."
+            let card = columns[column].cards[index]
+            return card.isLocked ? "Locked \(KanbanWords.title(card)). It stays where it is." : "\(KanbanWords.title(card)) can be moved again."
         }
     }
 
     func toggleBlock(of cardID: KanbanCard.ID) {
         change(cardID) { columns, column, index in
-            let isBlocked = columns[column].cards[index].isBlocked
-            columns[column].cards[index].blockedBy = isBlocked ? nil : "an answer"
-            return isBlocked ? "\(cardID) is free to go on." : "\(cardID) is blocked. It can go back, not on."
+            let card = columns[column].cards[index]
+            columns[column].cards[index].blockedBy = card.isBlocked ? nil : "an answer"
+            return card.isBlocked ? "\(KanbanWords.title(card)) can go on again." : "\(KanbanWords.title(card)) waits for an answer now."
         }
     }
 
@@ -141,30 +148,30 @@ import Observation
     func undo() {
         guard canChange() else { return }
         undoStack.undo(in: &columns)
-        lastAction = KanbanLastAction(text: "The last step is undone.")
+        lastAction = KanbanLastAction(text: "Took back the last step.")
     }
 
     func redo() {
         guard canChange() else { return }
         undoStack.redo(in: &columns)
-        lastAction = KanbanLastAction(text: "The step is done again.")
+        lastAction = KanbanLastAction(text: "Did it again.")
     }
 
     func toggleReadOnly() {
         isReadOnly.toggle()
-        lastAction = KanbanLastAction(text: isReadOnly ? "Read only. The cards stay where they are." : "Cards can be moved again.")
+        lastAction = KanbanLastAction(text: isReadOnly ? "Read only is on. All cards stay where they are." : "Read only is off. Cards can be moved again.")
     }
 
     func startOver() {
         guard canChange() else { return }
         clearFilter()
-        foldedColumnIDs = [.done]
+        foldChoices = [:]
         selectedCardID = nil
         guard columns != KanbanData.columns else { return }
         let columnsBefore = columns
         columns = KanbanData.columns
         recordStep(from: columnsBefore)
-        lastAction = KanbanLastAction(text: "All cards are back where they started.")
+        lastAction = KanbanLastAction(text: "All cards are back where they started today.")
     }
 
     private func recordStep(from columnsBefore: [KanbanColumn]) {
@@ -174,7 +181,7 @@ import Observation
 
     /// Nothing may change under a card that is held.
     private func canChange() -> Bool {
-        if isReadOnly { lastAction = KanbanLastAction(text: "The board is read only. Switch that off to move cards.", isRefusal: true) }
+        if isReadOnly { lastAction = KanbanLastAction(text: "Read only is on. Turn it off to move cards.", isRefusal: true) }
         return !isReadOnly && !drag.isCardHeld
     }
 
@@ -228,7 +235,7 @@ import Observation
     private func seenSelectedCardID() -> KanbanCard.ID? {
         guard let selectedCardID else { return nil }
         let isSeen = shownColumns.contains { !isFolded($0.id) && $0.cards.contains { $0.id == selectedCardID } }
-        if !isSeen { lastAction = KanbanLastAction(text: "\(selectedCardID) is selected but hidden, so no key moves it.", isRefusal: true) }
+        if !isSeen { lastAction = KanbanLastAction(text: "The card you picked is hidden right now. Show it first, then move it.", isRefusal: true) }
         return isSeen ? selectedCardID : nil
     }
 
@@ -237,6 +244,11 @@ import Observation
     func card(_ cardID: KanbanCard.ID) -> KanbanCard? { columns.lazy.flatMap(\.cards).first { $0.id == cardID } }
     func columnID(of cardID: KanbanCard.ID) -> KanbanColumnID? { columns.first { $0.cards.contains { $0.id == cardID } }?.id }
     func cardCount(in columnID: KanbanColumnID) -> Int { columns.first { $0.id == columnID }?.cards.count ?? 0 }
+
+    /// The cards a person works on now: those in the columns with a limit.
+    func cardCountUnderWay(of personName: String) -> Int {
+        columns.filter { $0.id.cardLimit != nil }.flatMap(\.cards).count { $0.personName == personName }
+    }
 }
 
 struct KanbanLastAction: Equatable {

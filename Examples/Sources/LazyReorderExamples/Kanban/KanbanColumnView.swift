@@ -11,23 +11,22 @@ struct KanbanColumnView: View {
 
     var body: some View {
         let isFolded = board.isFolded(columnID)
+        let count = board.cardCount(in: columnID)
+        let cards = board.shownColumns.first { $0.id == columnID }?.cards ?? []
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
+                LazyVStack(spacing: KanbanGrid.cardSpacing, pinnedViews: .sectionHeaders) {
                     Section {
                         // An open column is `nil` and not `true`: then an empty one has a space with words of its own.
-                        LazyReorderForEach(
-                            board.shownColumns.first { $0.id == columnID }?.cards ?? [], in: columnID,
-                            isOpen: isFolded ? false : nil, canDrag: { !$0.isLocked }
-                        ) { card in
-                            KanbanCardRow(card: card, columnID: columnID, board: board, focusBoard: focusBoard)
+                        LazyReorderForEach(cards, in: columnID, isOpen: isFolded ? false : nil, canDrag: { !$0.isLocked }) { card in
+                            KanbanCardRow(card: card, columnID: columnID, board: board, showsSteps: grid.showsSteps, focusBoard: focusBoard)
                         } empty: {
-                            KanbanEmptyColumn(columnID: columnID, hiddenCount: board.cardCount(in: columnID))
+                            KanbanEmptyColumn(columnID: columnID, hiddenCount: count)
                         }
                     } header: {
                         LazyReorderHeading(of: columnID) { heading in
                             KanbanColumnHead(
-                                columnID: columnID, count: board.cardCount(in: columnID), isStrip: isFolded && !heading.isOpenedByDrag,
+                                columnID: columnID, count: count, shownCount: cards.count, isStrip: isFolded && !heading.isOpenedByDrag,
                                 grid: grid, drag: board.drag, toggleFold: { board.toggleFold(of: columnID) }
                             )
                             .onChange(of: heading.isOpenedByDrag) { _, isOpened in
@@ -36,13 +35,23 @@ struct KanbanColumnView: View {
                         }
                     }
                 }
+                .padding(.horizontal, KanbanGrid.cardInset)
+                .padding(.bottom, KanbanGrid.cardInset)
             }
             .scrollIndicators(.never)
             .background { KanbanSelectionRevealer(columnID: columnID, board: board, proxy: proxy) }
         }
+        .background { KanbanVessel(columnID: columnID, count: count, height: grid.boardHeight, drag: board.drag) }
+        .overlay { KanbanColumnLight(columnID: columnID, drag: board.drag).padding(.horizontal, KanbanGrid.vesselInset) }
+        .clipShape(KanbanVesselShape())
         .modifier(KanbanColumnWidth(columnID: columnID, isFolded: isFolded, grid: grid, drag: board.drag))
-        .overlay(alignment: .leading) { KanbanColor.hairline.frame(width: 1).allowsHitTesting(false) }
-        .overlay { KanbanColumnMarks(columnID: columnID, count: board.cardCount(in: columnID), isFolded: isFolded, grid: grid, board: board) }
+    }
+}
+
+/// The outline of a column, inside of its cell.
+nonisolated private struct KanbanVesselShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        RoundedRectangle(cornerRadius: KanbanGrid.vesselCornerRadius, style: .continuous).path(in: rect.insetBy(dx: KanbanGrid.vesselInset, dy: 0))
     }
 }
 
@@ -73,109 +82,116 @@ private struct KanbanSelectionRevealer: View {
     }
 }
 
-/// Name, rule, count and scale of a column, or all of its strip while it is folded.
+/// Name, count and room of a column, or all of its strip while it is folded.
 struct KanbanColumnHead: View {
     let columnID: KanbanColumnID
     let count: Int
+    /// Fewer while one looks for some cards only.
+    let shownCount: Int
     let isStrip: Bool
     let grid: KanbanGrid
     let drag: KanbanDrag
     let toggleFold: () -> Void
 
     var body: some View {
-        if isStrip { strip } else { head }
+        content
+            .frame(height: isStrip ? grid.boardHeight : KanbanGrid.columnHeadHeight, alignment: .top)
+            .frame(maxWidth: .infinity)
+            .background(alignment: .top) {
+                KanbanVessel(columnID: columnID, count: count, height: grid.boardHeight, drag: drag)
+                    .frame(height: isStrip ? grid.boardHeight : KanbanGrid.columnHeadHeight, alignment: .top)
+                    .clipped()
+                    .padding(.horizontal, -KanbanGrid.cardInset)
+            }
+            // Else a click goes through to a card that has scrolled under it.
+            .contentShape(.rect)
+            .onTapGesture {}
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(columnID.title), \(count == 1 ? "1 card" : "\(count) cards"), \(KanbanWords.room(in: columnID, count: count))")
     }
 
-    private var head: some View {
-        ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(columnID.title).font(.kanbanBold(15))
-                Text(columnID.sourceSummary).font(.kanbanMedium(11)).foregroundStyle(KanbanColor.ash)
+    @ViewBuilder private var content: some View {
+        if isStrip {
+            Button(action: toggleFold) {
+                VStack(spacing: KanbanSpace.part) {
+                    Image(systemName: "chevron.right").font(.kanbanSmall).foregroundStyle(KanbanColor.ash).frame(height: 24)
+                    // Upright: an 8 that lies on its side is another sign.
+                    countText
+                    // Turned as the back of a book, and read as easily.
+                    Text(columnID.title).font(.kanbanSection)
+                        .frame(width: 160, height: 24, alignment: .leading)
+                        .rotationEffect(.degrees(90))
+                        .frame(width: 24, height: 160)
+                }
+                .padding(.top, KanbanSpace.inside)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // Out to the edges of the strip.
+                .padding(.horizontal, KanbanSpace.near)
+            }
+            .buttonStyle(KanbanStripButtonStyle())
+            .modifier(KanbanFocusRing(cornerRadius: KanbanGrid.vesselCornerRadius))
+            .padding(.horizontal, -KanbanSpace.near)
+            .help("Unfold \(columnID.title)")
+            .accessibilityLabel("Unfold \(columnID.title)")
+        } else {
+            VStack(alignment: .leading, spacing: KanbanSpace.line) {
+                HStack(alignment: .firstTextBaseline, spacing: KanbanSpace.near) {
+                    Text(columnID.title).font(.kanbanSection)
+                    countText
+                }
+                KanbanRoomText(columnID: columnID, count: count, shownCount: shownCount, drag: drag)
             }
             .lineLimit(1)
-            .padding(.top, 14)
-            KanbanFigure(count: count, limit: columnID.cardLimit, fontSize: grid.figureSize)
-                // Not around the figure: a reader may be built anew when the drag ends, and the level would not rise.
-                .overlay(alignment: .topLeading) { nextStep }
-                .padding(.top, KanbanGrid.figureTop)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // On one edge with the words of the cards.
+            .padding(.horizontal, KanbanSpace.inside)
+            .overlay(alignment: .topTrailing) { KanbanFoldButton(columnTitle: columnID.title, fold: toggleFold) }
+            .padding(.top, KanbanSpace.inside)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, KanbanGrid.cellInset)
-        .frame(height: grid.columnHeadHeight)
-        .overlay(alignment: .topTrailing) {
-            KanbanFoldButton(isFolded: false, columnTitle: columnID.title, toggleFold: toggleFold)
-                .padding(.top, 11)
-                .padding(.trailing, 4)
-        }
-        .background(KanbanColor.ink)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(spokenCount)
     }
 
-    private var nextStep: some View {
-        LazyReorderGroupReader(of: columnID) { group in
-            if let limit = columnID.cardLimit, group.isTargeted, group.acceptsHeldItem, drag.sourceColumnID != columnID {
-                KanbanFigureNextStep(count: count, limit: limit, fontSize: grid.figureSize)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private var strip: some View {
-        let figure = KanbanLettering("\(count)", fontSize: 40)
-        return VStack(spacing: 0) {
-            KanbanFoldButton(isFolded: true, columnTitle: columnID.title, toggleFold: toggleFold)
-                .padding(.top, 11)
-            figure.stroke(KanbanColor.bone, lineWidth: 1.25)
-                .frame(width: figure.size.width, height: figure.size.height)
-                .padding(.top, 18)
-            KanbanTurnedTitle(title: columnID.title)
-                .padding(.top, 22)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: grid.boardHeight)
-        .background(KanbanColor.ink)
-        .contentShape(.rect)
-        .onTapGesture(perform: toggleFold)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(spokenCount)
-    }
-
-    private var spokenCount: String {
-        columnID.cardLimit.map { "\(columnID.title), \(count) of \($0) cards" } ?? "\(columnID.title), \(count) cards"
+    private var countText: some View {
+        Text("\(count)").font(.kanbanText).foregroundStyle(KanbanColor.ash).monospacedDigit()
     }
 }
 
-/// Set from the foot up, as the name on a sheet that is seen from the side.
-private struct KanbanTurnedTitle: View {
-    let title: String
+/// How much room is left, and while a card is held over the column, how much there would be with it.
+private struct KanbanRoomText: View {
+    let columnID: KanbanColumnID
+    let count: Int
+    let shownCount: Int
+    let drag: KanbanDrag
 
     var body: some View {
-        let lettering = KanbanLettering(title, fontSize: 40)
-        lettering.fill(KanbanColor.bone)
-            .frame(width: lettering.size.width, height: lettering.size.height)
-            .rotationEffect(.degrees(90))
-            .frame(width: lettering.size.height, height: lettering.size.width)
-            .accessibilityHidden(true)
+        LazyReorderGroupReader(of: columnID) { group in
+            let isPlace = group.isTargeted && group.acceptsHeldItem && drag.sourceColumnID != columnID
+            let isFull = shownCount == count && columnID.cardLimit.map { count >= $0 } ?? false
+            Text(
+                isPlace ? KanbanWords.roomAfterDrop(in: columnID, count: count)
+                    : shownCount < count ? "Showing \(shownCount) of \(count)" : KanbanWords.room(in: columnID, count: count)
+            )
+            .foregroundStyle(isPlace || isFull ? KanbanColor.bone : KanbanColor.ash)
+        }
+        .font(.kanbanText)
+        .allowsHitTesting(false)
     }
 }
 
 private struct KanbanFoldButton: View {
-    let isFolded: Bool
     let columnTitle: String
-    let toggleFold: () -> Void
+    let fold: () -> Void
 
     var body: some View {
-        Button(action: toggleFold) {
-            Image(systemName: isFolded ? "arrow.left.and.line.vertical.and.arrow.right" : "arrow.right.and.line.vertical.and.arrow.left")
-                .font(.system(size: 10, weight: .bold))
+        Button(action: fold) {
+            Image(systemName: "chevron.left")
+                .font(.kanbanSmall)
+                .foregroundStyle(KanbanColor.ash)
                 .frame(width: 24, height: 24)
-                .contentShape(.rect)
         }
-        .buttonStyle(KanbanSignButtonStyle())
-        .help(isFolded ? "Unfold \(columnTitle)" : "Fold \(columnTitle)")
-        .accessibilityLabel(isFolded ? "Unfold \(columnTitle)" : "Fold \(columnTitle)")
+        .buttonStyle(KanbanQuietButtonStyle())
+        .modifier(KanbanFocusRing())
+        .help("Fold \(columnTitle)")
+        .accessibilityLabel("Fold \(columnTitle)")
     }
 }
 
@@ -185,23 +201,20 @@ private struct KanbanEmptyColumn: View {
     let hiddenCount: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(hiddenCount == 0 ? "Empty" : "None shown").font(.kanbanBold(15))
-            Text(hiddenCount == 0 ? "Drag a card here. \(columnID.sourceSummary)." : "The filter hides \(hiddenCount) here.")
-                .font(.kanbanMedium(11))
-                .foregroundStyle(KanbanColor.ash)
+        VStack(alignment: .leading, spacing: KanbanSpace.line) {
+            Text(hiddenCount == 0 ? "Nothing here" : "Nothing to show").foregroundStyle(KanbanColor.bone)
+            Text(words).foregroundStyle(KanbanColor.ash)
         }
-        .padding(KanbanGrid.cellInset)
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-        .overlay(alignment: .top) { KanbanColor.hairline.frame(height: 1) }
+        .font(.kanbanText)
+        .lineSpacing(KanbanSpace.betweenWrappedLines)
+        .fixedSize(horizontal: false, vertical: true)
+        // Where the words of a card would be.
+        .padding(KanbanSpace.inside)
+        .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
     }
-}
 
-extension KanbanColumnID {
-    /// "From Review only"
-    var sourceSummary: String {
-        let sources = sourceColumnIDs.sorted()
-        if sources.count == 1 { return "From \(sources[0].title) only" }
-        return sources.count > 2 ? "From any column" : "From \(sources.map(\.title).joined(separator: ", "))"
+    private var words: String {
+        if hiddenCount == 0 { return "Drag a card here from \(columnID.sourceTitles)." }
+        return hiddenCount == 1 ? "1 card is hidden by what you look for." : "\(hiddenCount) cards are hidden by what you look for."
     }
 }

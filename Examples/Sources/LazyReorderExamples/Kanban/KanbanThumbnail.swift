@@ -1,28 +1,27 @@
 import SwiftUI
 
-/// The page in small, for the sidebar: a figure that is filled in part, the thick rule and one urgent card.
+/// The page in small, for the sidebar: three columns, each filled a little more, with their cards. It is one drawing,
+/// with all places as shares of it.
 struct KanbanThumbnail: View {
     var body: some View {
-        GeometryReader { place in
-            let figure = KanbanLettering("3", fontSize: place.size.height * 1.02)
-            let half = place.size.width / 2
-            KanbanColor.bone.frame(width: place.size.width - 8, height: 2).offset(x: 4, y: 3)
-            ZStack {
-                figure.fill(KanbanColor.bone).mask(alignment: .bottom) { Rectangle().frame(height: figure.size.height * 0.66) }
-                figure.stroke(KanbanColor.bone, lineWidth: 0.75)
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(KanbanColor.ground))
+            for (column, level) in [0, 0.5, 1.0].enumerated() {
+                let x = 0.07 + 0.3 * Double(column)
+                func draw(_ y: Double, _ height: Double, inset: Double = 0, corner: Double = 0, _ color: Color) {
+                    let place = CGRect(
+                        x: (x + inset) * size.width, y: y * size.height, width: (0.26 - 2 * inset) * size.width, height: height * size.height
+                    )
+                    context.fill(Path(roundedRect: place, cornerRadius: corner), with: .color(color))
+                }
+                draw(0.1, 0.8, KanbanColor.vessel)
+                draw(0.9 - 0.8 * level, 0.8 * level, KanbanColor.fill[0])
+                for card in 0...column {
+                    draw(0.17 + 0.24 * Double(card), 0.17, inset: 0.04, corner: 1, column == 2 && card == 0 ? KanbanColor.ember : KanbanColor.bone.opacity(0.85))
+                }
             }
-            .frame(width: figure.size.width, height: figure.size.height)
-            .offset(x: 5, y: 6)
-            VStack(spacing: 2) {
-                KanbanColor.vermilion.frame(height: 10)
-                KanbanColor.ash.frame(height: 1)
-                KanbanColor.ash.frame(height: 1).padding(.trailing, 5)
-            }
-            .frame(width: half - 6)
-            .offset(x: half + 2, y: 7.5)
         }
-        .background(KanbanColor.ink)
-        .overlay { Rectangle().strokeBorder(KanbanColor.hairline, lineWidth: 0.5) }
+        .clipShape(.rect(cornerRadius: 5, style: .continuous))
     }
 }
 

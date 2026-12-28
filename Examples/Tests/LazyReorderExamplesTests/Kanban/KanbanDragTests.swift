@@ -24,32 +24,29 @@ extension HiddenWindowPageTests {
             CGPoint(x: Self.size.width - grid.boardMargin - KanbanGrid.foldedCellWidth / 2, y: Self.size.height * 0.6)
         }
 
-        /// Where the large count of a column stands.
-        private func figure(of columnID: KanbanColumnID) -> CGRect {
-            CGRect(
-                x: grid.boardMargin + CGFloat(columnID.rawValue) * grid.cellWidth, y: grid.headerHeight + KanbanGrid.figureTop,
-                width: grid.cellWidth, height: grid.figureHeight
-            )
+        /// Between the left edge of a column and its cards, at a share of its height from the top: only its ground is there.
+        private func ground(of columnID: KanbanColumnID, down share: CGFloat) -> CGPoint {
+            CGPoint(x: grid.boardMargin + CGFloat(columnID.rawValue) * grid.cellWidth + 7, y: KanbanGrid.headerHeight + grid.boardHeight * share)
         }
 
-        /// On the left edge of a column, below its cards: the frame of one that takes the held card, else a hairline.
+        /// On the left edge of a column: lit while it takes the held card.
         private func edge(of columnID: KanbanColumnID) -> CGPoint {
-            CGPoint(x: grid.boardMargin + CGFloat(columnID.rawValue) * grid.cellWidth + 0.5, y: Self.size.height - KanbanGrid.footerHeight - 12)
+            CGPoint(x: grid.boardMargin + CGFloat(columnID.rawValue) * grid.cellWidth + KanbanGrid.vesselInset + 0.5, y: Self.size.height / 2)
         }
 
-        private func isBone(_ color: PagePicture.Color) -> Bool { color.red > 0.85 && color.green > 0.8 && color.blue > 0.75 }
-        private func isVermilion(_ color: PagePicture.Color) -> Bool { color.red > 0.9 && color.green < 0.4 && color.blue < 0.25 }
+        private func isFilled(_ color: PagePicture.Color) -> Bool { color.red - color.blue > 0.12 }
+        private func isLit(_ color: PagePicture.Color) -> Bool { color.red > 0.5 && color.red - color.blue > 0.2 }
 
         @Test func aDropLandsAtTheLineAndCommandZTakesItBack() async throws {
             let page = try await page()
             defer { page.close() }
             let ready = cardIDs(.ready, on: page)
-            let filledBefore = try await page.stillPicture().count(in: figure(of: .inProgress), where: isBone)
+            let before = try await page.stillPicture()
+            #expect(!isFilled(before.color(at: ground(of: .inProgress, down: 0.15))) && isFilled(before.color(at: ground(of: .inProgress, down: 0.35))), "three of four")
             try await page.dragAndDrop("PAY-142", to: try page.point(in: "PAY-134", y: 0.75))
             #expect(cardIDs(.inProgress, on: page) == ["PAY-134", "PAY-142", "PAY-129", "PAY-136"])
-            #expect(page.isShown("In Progress, 4 of 4 cards") && page.isShown("PAY-142 went from Ready to In Progress, 2 of 4."))
-            let filled = try await page.stillPicture().count(in: figure(of: .inProgress), where: isBone)
-            #expect(filled > filledBefore + 1_000, "the figure is full at the limit")
+            #expect(page.isShown("In Progress, 4 cards, Full") && page.isShown("Moved “Refund a part of an order” to In Progress."))
+            #expect(isFilled(try await page.stillPicture().color(at: ground(of: .inProgress, down: 0.15))), "full up to its edge at the limit")
 
             try await page.pressKey("z", modifiers: .command)
             #expect(cardIDs(.ready, on: page) == ready && cardIDs(.inProgress, on: page) == ["PAY-134", "PAY-129", "PAY-136"])
@@ -61,25 +58,27 @@ extension HiddenWindowPageTests {
             let page = try await page()
             defer { page.close() }
             let ready = cardIDs(.ready, on: page)
-            let isShownBefore = page.isShown("Testing takes cards from Review only.")
+            let isShownBefore = page.isShown("Testing only takes cards from Review.")
             let before = try await page.stillPicture()
-            #expect(!isShownBefore && before.count(in: figure(of: .testing), where: isVermilion) == 0)
-            #expect(!KanbanColumnID.allCases.contains { isBone(before.color(at: edge(of: $0))) }, "no column has a frame")
+            #expect(!isShownBefore && !KanbanColumnID.allCases.contains { isLit(before.color(at: edge(of: $0))) }, "no column is lit")
 
             try await page.hold("PAY-142", at: try page.point(in: "PAY-124", y: 0.75))
-            try await page.waitUntil("the column says why") { page.isShown("Testing takes cards from Review only.") }
+            try await page.waitUntil("the column says why") { page.isShown("Testing only takes cards from Review. Review is full, so make room there first.") }
             let held = try await page.stillPicture()
-            #expect(held.count(in: figure(of: .testing), where: isVermilion) > 1_000, "the figure is struck through")
-            #expect(KanbanColumnID.allCases.filter { isBone(held.color(at: edge(of: $0))) } == [.backlog, .ready, .inProgress], "a frame where it is taken")
+            #expect(KanbanColumnID.allCases.filter { isLit(held.color(at: edge(of: $0))) } == [.backlog, .ready, .inProgress], "lit where it is taken")
+            for columnID in [KanbanColumnID.review, .testing] {
+                let foot = ground(of: columnID, down: 0.9)
+                #expect(held.color(at: foot).red < before.color(at: foot).red * 0.8, "\(columnID) steps back")
+            }
 
             // Full: another reason, in the column that has it.
             try await page.drag(to: try page.point(in: "PAY-131"))
             try await page.waitUntil("the other column says why") {
-                page.isShown("Review is full. Its limit is 3 cards.") && !page.isShown("Testing takes cards from Review only.")
+                page.isShown("Review is full with 3 cards. Move one of them on first.") && !page.isShown("Testing only takes cards from Review.")
             }
             try await page.release()
             #expect(cardIDs(.ready, on: page) == ready && cardIDs(.testing, on: page) == ["PAY-124"])
-            let isShownAfter = page.isShown("Its limit is 3 cards.")
+            let isShownAfter = page.isShown("Move one of them on first.")
             #expect(!isShownAfter)
         }
 
@@ -87,9 +86,10 @@ extension HiddenWindowPageTests {
             let page = try await page()
             defer { page.close() }
             try await page.hold("PAY-168", at: try page.point(in: "PAY-138", y: 0.25))
-            try await page.waitUntil("the place is refused") { page.isShown("Drop it below them.") }
+            try await page.waitUntil("the place is refused") { page.isShown("Put it right below them.") }
+            try await page.writePicture(named: "kanban-refused-above-the-pinned")
             try await page.drag(to: try page.point(in: "PAY-138", y: 0.75))
-            try await page.waitUntil("the place below is not") { !page.isShown("Drop it below them.") }
+            try await page.waitUntil("the place below is not") { !page.isShown("Put it right below them.") }
             try await page.release()
             #expect(cardIDs(.ready, on: page).prefix(3) == ["PAY-138", "PAY-168", "PAY-142"])
         }
@@ -113,8 +113,35 @@ extension HiddenWindowPageTests {
             try await page.pressEscape()
             let after = try await page.stillPicture()
             try await page.release()
-            // The first line of the footer is the same, as a drag that is cancelled says nothing.
+            // The words at the foot are the same, as a drag that is cancelled says nothing.
             #expect(after == before)
+        }
+
+        @Test func undoAndRedoStandBesideTheWordsOnTheLastMove() async throws {
+            let page = try await page()
+            defer { page.close() }
+            let ready = cardIDs(.ready, on: page)
+            #expect(page.shownFrame(of: "Undo") == nil && page.isShown("Drag a card to where its work is now."), "a first line for the first time")
+            try await page.dragAndDrop("PAY-142", to: try page.point(in: "PAY-134", y: 0.75))
+            let words = try page.frame(of: "Moved “Refund a part of an order” to In Progress."), undo = try page.frame(of: "Undo")
+            #expect((0..<40).contains(undo.minX - words.maxX) && abs(undo.midY - words.midY) < 4)
+            #expect(!page.isShown("Drag a card to where"))
+            try await page.click("Undo")
+            #expect(cardIDs(.ready, on: page) == ready && page.isShown("Took back the last step."))
+            try await page.click("Redo")
+            #expect(cardIDs(.inProgress, on: page).contains("PAY-142"))
+        }
+
+        @Test func theHeadOfAColumnSaysWhatADropWouldLeave() async throws {
+            let page = try await page()
+            defer { page.close() }
+            let above = ground(of: .inProgress, down: 0.15)
+            let before = try page.picture().color(at: above).red
+            try await page.hold("PAY-142", at: try page.point(in: "PAY-134", y: 0.75))
+            try await page.waitUntil("it says so") { page.isShown("Full with this one") }
+            #expect(try await page.stillPicture().color(at: above).red > before + 0.08, "the next level is seen")
+            try await page.pressEscape()
+            try await page.waitUntil("it is as before") { page.isShown("Room for 1 more") && !page.isShown("Full with this one") }
         }
 
         // MARK: The folded column
@@ -123,8 +150,8 @@ extension HiddenWindowPageTests {
             let page = try await page()
             defer { page.close() }
             try await page.dragAndDrop("PAY-124", to: stripMiddle)
-            #expect(page.isShown("Done, 9 cards") && page.isShown("PAY-124 went from Testing to Done, 1 of 9."))
-            #expect(cardIDs(.testing, on: page) == [] && page.isShown("Drag a card here. From Review only."))
+            #expect(page.isShown("Done, 9 cards") && page.isShown("Moved “Send payouts in the shop's own currency” to Done."))
+            #expect(cardIDs(.testing, on: page) == [] && page.isShown("Drag a card here from Review."))
         }
 
         /// How long a card that is taken has to be held on the strip, on a page of its own.
@@ -144,7 +171,7 @@ extension HiddenWindowPageTests {
             let page = try await page()
             defer { page.close() }
             try await page.hold("PAY-142", at: stripMiddle)
-            try await page.waitUntil("the strip says why") { page.isShown("Done takes cards from Testing only.") }
+            try await page.waitUntil("the strip says why") { page.isShown("Done only takes cards from Testing. Let it be tested first.") }
             try await Task.sleep(for: openingTime)
             let isOpened = page.isShown("PAY-121")
             #expect(!isOpened)
@@ -161,12 +188,12 @@ extension HiddenWindowPageTests {
             try await page.waitUntil("the column opens") { page.isShown("PAY-121") }
             try await page.waitUntilStill()
             let first = try page.frame(of: "PAY-121"), second = try page.frame(of: "PAY-118")
-            #expect(first.width == grid.cellWidth && first.maxX <= Self.size.width && first.minX <= stripMiddle.x, "all of it is seen, under the pointer")
+            #expect(first.width == grid.cellWidth - 2 * KanbanGrid.cardInset && first.maxX <= Self.size.width && first.minX <= stripMiddle.x, "all of it is seen, under the pointer")
             try await page.writePicture(named: "kanban-opened-strip")
 
             try await page.drag(to: CGPoint(x: second.midX, y: second.minY + 10))
             try await page.release()
-            #expect(page.isShown("PAY-124 went from Testing to Done, 2 of 9.") && page.isShown("Done, 9 cards"))
+            #expect(page.isShown("Moved “Send payouts in the shop's own currency” to Done.") && page.isShown("Done, 9 cards"))
             // By what is seen: what the page tells VoiceOver can name the rows of a folded column a while longer.
             let lowerStrip = CGRect(x: stripMiddle.x - 16, y: 560, width: 32, height: 280)
             let typeCount = try await page.stillPicture().count(in: lowerStrip) { $0.red > 0.4 }
@@ -188,8 +215,22 @@ extension HiddenWindowPageTests {
             try await page.waitUntil("Ready opens") { page.isShown("PAY-145") }
             try await page.waitUntilStill()
             let backlog = try page.frame(of: "PAY-168"), ready = try page.frame(of: "PAY-145")
-            #expect(backlog.width == grid.cellWidth && ready.width == grid.cellWidth && backlog.maxX <= ready.minX)
+            #expect(backlog.width == grid.cellWidth - 2 * KanbanGrid.cardInset && ready.width == backlog.width && backlog.maxX <= ready.minX)
             try await page.release()
+        }
+
+        @Test func aPressedCardAndAPressedStripAreSeenToBe() async throws {
+            let page = try await page()
+            defer { page.close() }
+            let card = try page.frame(of: "PAY-142")
+            // In the ground of the card, and of the strip far below its name.
+            for place in [CGPoint(x: card.minX + 6, y: card.minY + 20), CGPoint(x: stripMiddle.x, y: 780)] {
+                let before = try await page.stillPicture().color(at: place)
+                try await page.press(at: place)
+                #expect(try await abs(page.stillPicture().color(at: place).red - before.red) > 0.02)
+                try await page.release()
+            }
+            try await page.waitUntil("a click on the foot of the strip opens it") { page.isShown("PAY-121") }
         }
 
         @Test func aColumnFoldsAndUnfoldsByItsSign() async throws {
@@ -226,7 +267,7 @@ extension HiddenWindowPageTests {
             defer { page.close() }
             try await page.click("PAY-142")
             try await page.click("What to try")
-            try await page.waitUntil("the sheet is there") { page.isShown("Take a card and look") }
+            try await page.waitUntil("the sheet is there") { page.isShown("Pick up a card") }
             try await page.click("Close")
             try await page.pressKey(.downArrow, modifiers: .option)
             #expect(cardIDs(.ready, on: page).prefix(3) == ["PAY-138", "PAY-145", "PAY-142"])
@@ -244,7 +285,7 @@ extension HiddenWindowPageTests {
             try await page.pressKey("z", modifiers: .command)
             #expect(cardIDs(.ready, on: page) == ["PAY-138", "PAY-150"])
             try await page.pressKey("z", modifiers: [.command, .shift])
-            try await page.click("Clear the filter")
+            try await page.click("Show all")
             #expect(cardIDs(.backlog, on: page).prefix(6) == ["PAY-171", "PAY-168", "PAY-166", "PAY-163", "PAY-160", "PAY-150"])
         }
 

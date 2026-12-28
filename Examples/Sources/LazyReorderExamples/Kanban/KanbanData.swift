@@ -7,7 +7,7 @@ enum KanbanData {
             KanbanCard(id: "PAY-171", title: "Decide which banks we drop in 2027", labels: [.payouts], priority: .high, personName: "Mira Okafor", dueDate: .january(8), commentCount: 14, isPinned: true),
             KanbanCard(id: "PAY-168", title: "Show the exchange rate before a customer confirms", labels: [.checkout], personName: "Ada Lindqvist", doneSubtaskCount: 0, subtaskCount: 4, commentCount: 3),
             KanbanCard(id: "PAY-166", title: "Split one payment over two cards", labels: [.checkout, .mobile], personName: "Tomas Rey", subtaskCount: 6, commentCount: 9),
-            KanbanCard(id: "PAY-163", title: "Pay out on Saturdays", labels: [.payouts], personName: "Jonas Weber", commentCount: 2, blockedBy: "the bank's weekend window"),
+            KanbanCard(id: "PAY-163", title: "Pay out on Saturdays", labels: [.payouts], personName: "Jonas Weber", commentCount: 2, blockedBy: "the bank"),
             KanbanCard(id: "PAY-160", title: "Export the ledger as one file for each month", labels: [.ledger], personName: "Priya Nair", subtaskCount: 3),
             KanbanCard(id: "PAY-159", title: "Remember the last card on a shared tablet, but never its number", labels: [.mobile, .fraud], personName: "Ada Lindqvist", commentCount: 6),
             KanbanCard(id: "PAY-157", title: "Receipts in Portuguese", labels: [.checkout], personName: "Tomas Rey", subtaskCount: 2),
@@ -28,10 +28,10 @@ enum KanbanData {
         KanbanColumn(id: .inProgress, cards: [
             KanbanCard(id: "PAY-134", title: "Match bank transfers by their reference", labels: [.ledger], personName: "Jonas Weber", dueDate: .december(15), doneSubtaskCount: 2, subtaskCount: 6, commentCount: 4),
             KanbanCard(id: "PAY-129", title: "Shops are paid twice after a timeout", labels: [.payouts, .ledger], priority: .urgent, personName: "Priya Nair", dueDate: .december(16), doneSubtaskCount: 3, subtaskCount: 4, commentCount: 23),
-            KanbanCard(id: "PAY-136", title: "Keep the basket when the bank's page fails", labels: [.checkout, .mobile], priority: .high, personName: "Ada Lindqvist", dueDate: .december(18), doneSubtaskCount: 1, subtaskCount: 3, commentCount: 6, blockedBy: "PAY-138"),
+            KanbanCard(id: "PAY-136", title: "Keep the basket when the bank's page fails", labels: [.checkout, .mobile], priority: .high, personName: "Ada Lindqvist", dueDate: .december(18), doneSubtaskCount: 1, subtaskCount: 3, commentCount: 6, blockedBy: "the new certificate"),
         ]),
         KanbanColumn(id: .review, cards: [
-            KanbanCard(id: "PAY-126", title: "Block a stolen card within one minute", labels: [.fraud], priority: .high, personName: "Tomas Rey", dueDate: .december(17), doneSubtaskCount: 5, subtaskCount: 5, commentCount: 12),
+            KanbanCard(id: "PAY-126", title: "Block a stolen card within one minute", labels: [.fraud], priority: .high, personName: "Ada Lindqvist", dueDate: .december(17), doneSubtaskCount: 5, subtaskCount: 5, commentCount: 12),
             KanbanCard(id: "PAY-131", title: "Close the books on the 31st without a night shift", labels: [.ledger], personName: "Mira Okafor", dueDate: .december(23), doneSubtaskCount: 4, subtaskCount: 4, commentCount: 9),
             KanbanCard(id: "PAY-133", title: "One checkout for web and app", labels: [.checkout, .mobile], personName: "Ada Lindqvist", dueDate: .december(14), doneSubtaskCount: 5, subtaskCount: 6, commentCount: 17, isLocked: true),
         ]),

@@ -23,8 +23,9 @@ struct KanbanBoardTests {
     @Test func theMenuMovesACardBelowThePinnedOnesAndUndoAndRedoFollow() {
         board.moveCard("PAY-168", to: .ready)
         #expect(cardIDs(.ready).prefix(3) == ["PAY-138", "PAY-168", "PAY-142"] && !cardIDs(.backlog).contains("PAY-168"))
-        #expect(board.lastAction.text == "PAY-168 went from Backlog to Ready, 2 of 7.")
+        #expect(board.lastAction.text == "Moved “Show the exchange rate before a customer confirms” to Ready.")
         board.moveCard("PAY-168", stepsDown: 1)
+        #expect(board.lastAction.text == "Moved “Show the exchange rate before a customer confirms” down in Ready.")
         #expect(cardIDs(.ready).prefix(3) == ["PAY-138", "PAY-142", "PAY-168"])
 
         board.undo()
@@ -37,9 +38,9 @@ struct KanbanBoardTests {
 
     @Test func aMoveOfTheMenuThatIsRefusedChangesNothingAndSaysWhy() {
         board.moveCard("PAY-142", to: .review)
-        #expect(board.lastAction == KanbanLastAction(text: "Review is full. Its limit is 3 cards.", isRefusal: true))
+        #expect(board.lastAction == KanbanLastAction(text: "Review is full with 3 cards. Move one of them on first.", isRefusal: true))
         board.moveCard("PAY-142", stepsDown: -1)
-        #expect(board.lastAction == KanbanLastAction(text: "Pinned cards stay on top. Drop it below them.", isRefusal: true))
+        #expect(board.lastAction == KanbanLastAction(text: "Pinned cards stay on top. Put it right below them.", isRefusal: true))
         #expect(board.columns == KanbanData.columns && !board.canUndo)
     }
 
@@ -72,7 +73,7 @@ struct KanbanBoardTests {
     @Test func aLockedCardIsNotPinnedAsThatWouldMoveIt() {
         board.togglePin(of: "PAY-133")
         #expect(board.columns == KanbanData.columns && !board.canUndo)
-        #expect(board.lastAction == KanbanLastAction(text: "PAY-133 is locked. Unlock it first.", isRefusal: true))
+        #expect(board.lastAction == KanbanLastAction(text: "This card is locked. Right-click it to unlock it first.", isRefusal: true))
     }
 
     @Test func aKeyMovesNoCardThatIsHidden() {
@@ -110,6 +111,16 @@ struct KanbanBoardTests {
         board.select("PAY-168")
         board.moveSelectedCard(stepsDown: 1)
         #expect(cardIDs(.backlog).suffix(4) == ["PAY-148", "PAY-168", "PAY-144", "PAY-139"], "right before the next one shown")
+    }
+
+    @Test func inANarrowWindowTheIdeasForLaterAreFoldedUntilTheyAreAskedFor() {
+        #expect(board.foldedColumnIDs == [.done])
+        board.isNarrow = true
+        #expect(board.foldedColumnIDs == [.backlog, .done])
+        board.toggleFold(of: .backlog)
+        #expect(board.foldedColumnIDs == [.done])
+        board.isNarrow = false
+        #expect(board.foldedColumnIDs == [.done], "what was asked for stays in a wider window")
     }
 
     @Test func aReadOnlyBoardChangesNothing() {
