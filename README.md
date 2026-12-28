@@ -2,12 +2,15 @@
 
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
+A Swift package that adds drag and drop reordering to a `LazyVStack` in a `ScrollView`: within a list, between
+groups, and between lists, such as the columns of a board. No dependencies, MIT.
+
 **Status: what is listed below works, and there is no release yet. Still to come before the first one: a try
 on a Mac with macOS 26. So far it was tried on macOS 27 only.**
 
 SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
 before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
-own instead, so that it decides how an item lands.
+own instead, so that it decides how an item lands. [Which one to take](#lazyreorder-or-swiftuis-own) is below.
 
 ## What it does
 
@@ -25,6 +28,19 @@ own instead, so that it decides how an item lands.
 - Shows a pulse around the item on a drop, but not with Reduce Motion.
 
 The full list, with numbers, is in [STANDARDS.md](STANDARDS.md). What it does not do is [below](#what-it-does-not-do).
+
+## LazyReorder or SwiftUI's own
+
+| | LazyReorder | SwiftUI's `reorderable()` |
+| --- | --- | --- |
+| Needs | macOS 26 | macOS 27, iOS 27 |
+| Works in | a `LazyVStack` in a `ScrollView` | lists, stacks, grids and custom layouts |
+| While an item is held | a line shows the place, the other items stand still unless a group opens or closes | the other items move to show a space |
+| After the drop | in its place in the first frame the app draws, with [few exceptions](#what-it-does-not-do) | in its place after about 0.3 seconds (measured on macOS 27.3) |
+
+Take SwiftUI's own for a grid, for iOS, or to drag items out to other apps. Take LazyReorder for a `LazyVStack` where
+you can't ask for macOS 27 (not yet tried on macOS 26, see the status above), or where the wait after a drop is too long.
+LazyReorder does not work in a `List`: use `onMove` for one on macOS 26.
 
 ## Requirements
 
@@ -87,6 +103,9 @@ when it is the last one of its group:
     store.move(move.item, before: move.before)
 }
 ```
+
+If LazyReorder saved you time, [a star](https://github.com/aslandev2k/LazyReorder) helps other developers find it.
+Using it in an app? [Open an issue](https://github.com/aslandev2k/LazyReorder/issues/new) and I will list it here.
 
 ## Groups
 
