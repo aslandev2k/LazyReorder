@@ -30,7 +30,8 @@ nonisolated struct Sprint: Identifiable, Equatable, Sendable {
     }
 
     let id: Int
-    let dates: String
+    let firstDay: SprintDay
+    let lastDay: SprintDay
     /// How many points the team takes on in it.
     let capacity: Int
     var state: State
@@ -54,6 +55,8 @@ nonisolated struct SprintIssue: Identifiable, Equatable, Sendable {
     /// Where it is kept: its group, and a number between those of its two neighbours.
     var groupID: SprintGroupID
     var rank: Double
+
+    var firstName: String { SprintWords.firstName(of: person) }
 }
 
 /// A group as the lists show it.
@@ -62,6 +65,21 @@ nonisolated struct SprintPlanGroup: Identifiable, Equatable, Sendable {
     var issues: [SprintIssue]
 
     var points: Int { issues.reduce(0) { $0 + ($1.points ?? 0) } }
+}
+
+/// One issue that has to be finished before another one can start.
+nonisolated struct SprintWaitingPair: Hashable, Sendable {
+    let firstIssueID: SprintIssue.ID
+    let waitingIssueID: SprintIssue.ID
+}
+
+/// What one person still has to do.
+nonisolated struct SprintPersonLoad: Identifiable, Equatable, Sendable {
+    let name: String
+    let points: Int
+
+    var id: String { name }
+    var firstName: String { SprintWords.firstName(of: name) }
 }
 
 /// The store of the page: a table of issues, each with its group and its rank. What the lists show is worked out from
@@ -74,7 +92,6 @@ nonisolated struct SprintPlan: Equatable, Sendable {
     /// What waits for what, without the issues that are done: nobody waits for those any more.
     private(set) var waitingPairs: [SprintWaitingPair] = []
     private(set) var issueIDsWaitedFor: [SprintIssue.ID: [SprintIssue.ID]] = [:]
-    private(set) var leaderParts: [SprintIssue.ID: [SprintLeaderPart]] = [:]
 
     init(sprints: [Sprint], issues: [SprintIssue]) {
         self.sprints = sprints
@@ -90,6 +107,15 @@ nonisolated struct SprintPlan: Equatable, Sendable {
         switch groupID {
         case .sprint(let id): sprint(id)?.name ?? ""
         case .backlog(let epic): epic.rawValue
+        }
+    }
+
+    /// The open points of each person in the sprints that are not over.
+    func loads(of people: [String]) -> [SprintPersonLoad] {
+        let openSprintIDs = sprints.filter { $0.state != .completed }.map { SprintGroupID.sprint($0.id) }
+        let issues = groups.filter { openSprintIDs.contains($0.id) }.flatMap(\.issues).filter { !$0.isDone }
+        return people.map { name in
+            SprintPersonLoad(name: name, points: issues.filter { $0.person == name }.reduce(0) { $0 + ($1.points ?? 0) })
         }
     }
 
@@ -159,6 +185,5 @@ nonisolated struct SprintPlan: Equatable, Sendable {
                 .map { SprintWaitingPair(firstIssueID: $0, waitingIssueID: issue.id) }
         }
         issueIDsWaitedFor = Dictionary(grouping: waitingPairs, by: \.waitingIssueID).mapValues { $0.map(\.firstIssueID) }
-        leaderParts = SprintLeaderPart.parts(for: waitingPairs, in: groups)
     }
 }

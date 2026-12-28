@@ -38,15 +38,20 @@ struct SprintPlannerTests {
         #expect(planner.plan.groups.map { $0.issues.map(\.id) } == SprintPlan.start.groups.map { $0.issues.map(\.id) })
         planner.redo()
         #expect(planner.plan.groups.map { $0.issues.map(\.id) } == moved)
-        #expect(planner.revisions.currentLetter == "A" && planner.revisions.all.count == 1)
+        #expect(planner.changeLog.standingCount == 1 && planner.changeLog.all.count == 1)
     }
 
     @Test func aRefusedMoveChangesNothingAndSaysWhy() {
         let planner = SprintPlanner()
         planner.move("FT-250", to: .sprint(24), from: .bottom)
-        #expect(planner.note == SprintNote(text: "Room for 3 pt in Sprint 24, FT-250 has 5", isRefusal: true))
+        #expect(planner.note == SprintNote(
+            text: "Nothing moved. Sprint 24 has room for 3 points, and this one has 5. Move something out first, or choose a later sprint.",
+            kind: .refusal
+        ))
         planner.move("FT-226", stepsForwardInGroup: -2)
-        #expect(planner.note == SprintNote(text: "FT-226 waits for FT-224: below it only", isRefusal: true))
+        #expect(planner.note == SprintNote(
+            text: "Nothing moved. This one waits for “Sign tickets, so that a copy is noticed”. Drop it below that one.", kind: .refusal
+        ))
         #expect(planner.plan == .start && !planner.canUndo)
     }
 
@@ -86,29 +91,48 @@ struct SprintPlannerTests {
         #expect(planner.plan.issue("FT-212")?.points == 8 && !planner.canUndo)
     }
 
-    @Test func aChangeAfterAnUndoTakesTheRevisionsThatWereUndoneAway() {
+    @Test func aChangeAfterAnUndoTakesTheChangesThatWereUndoneAway() {
         let planner = SprintPlanner()
         planner.setPoints(5, of: "FT-251")
         planner.setPoints(8, of: "FT-251")
         planner.undo()
-        #expect(planner.revisions.all.count == 2 && planner.revisions.currentLetter == "A")
+        #expect(planner.changeLog.all.count == 2 && planner.changeLog.standingCount == 1)
         planner.setPoints(1, of: "FT-256")
-        #expect(planner.revisions.all.map(\.change) == ["FT-251 estimated at 5 pt", "FT-256 estimated at 1 pt"])
-        #expect(planner.revisions.currentLetter == "B" && !planner.canRedo)
+        #expect(planner.changeLog.all.map(\.doneText) == [
+            "Estimated “Sales report for the harbour office” at 5 points.", "Estimated “Let a spare scanner take over” at 1 point.",
+        ])
+        #expect(planner.changeLog.standingCount == 2 && !planner.canRedo)
     }
 
-    @Test func theLettersOfTheRevisionsLeaveOutThoseReadAsOthers() {
-        #expect((0..<10).map(SprintRevisions.letter(at:)).joined() == "ABCDEFGHJK")
-        #expect(SprintRevisions.letter(at: 19) == "Y" && SprintRevisions.letter(at: 20) == "AA" && SprintRevisions.letter(at: 40) == "BA")
+    @Test func eachChangeIsSaidInASentenceAndSoIsItsUndo() {
+        let planner = SprintPlanner()
+        #expect(planner.note.kind == .hint)
+        planner.move("FT-232", to: .sprint(26), from: .bottom)
+        #expect(planner.note == SprintNote(text: "Moved “Timetable in four languages” to Sprint 26.", kind: .done))
+        planner.undo()
+        #expect(planner.note.text == "“Timetable in four languages” is back in Sprint 25.")
+        planner.redo()
+        #expect(planner.note.text == "Moved “Timetable in four languages” to Sprint 26.")
+        planner.moveToBacklog("FT-232")
+        #expect(planner.note.text == "Moved “Timetable in four languages” to Timetables in the backlog.")
+        planner.move("FT-227", stepsForwardInGroup: -1)
+        #expect(planner.note.text == "Moved “Show delays on the pier displays” within Sprint 25.")
+        planner.move("FT-252", to: .sprint(25), from: .bottom)
+        #expect(planner.note.text == "Moved “Crash at start when the disk is full” to Sprint 25. It now has 1 point too many.")
+        planner.setPoints(nil, of: "FT-246")
+        planner.undo()
+        #expect(planner.note.text == "“Delete tickets after 90 days” has 3 points again.")
+        planner.completeActiveSprint()
+        #expect(planner.note.text == "Sprint 24 is finished. 3 issues went on to Sprint 25.")
+        planner.undo()
+        #expect(planner.note.text == "Sprint 24 is open again, as it was.")
     }
 
-    @Test func theMeasureSaysWhatThePointsWouldBe() {
-        var reading = SprintCapacityReading(plannedPoints: 25, capacity: 28)
-        #expect(reading.text == "25 / 28 pt" && reading.remainderText == "3 free")
-        reading.addedPoints = 3
-        #expect(reading.text == "25 + 3 = 28 / 28 pt" && reading.remainderText == "full")
-        reading.addedPoints = 8
-        #expect(reading.text == "25 + 8 = 33 / 28 pt" && reading.remainderText == "5 over" && reading.overrunPoints == 5)
+    @Test func anIssueClickedInTheBarOfAClosedSprintIsShownInIt() {
+        let planner = SprintPlanner()
+        #expect(!planner.openGroupIDs.contains(.sprint(24)))
+        planner.showIssue("FT-221")
+        #expect(planner.openGroupIDs.contains(.sprint(24)) && planner.selectedIssueID == "FT-221" && planner.rowToShow?.issueID == "FT-221")
     }
 
     @Test func searchFindsByKeyTitleAndPersonAndGoesFromOneToTheNext() {

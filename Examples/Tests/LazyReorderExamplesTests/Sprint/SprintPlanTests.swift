@@ -15,6 +15,8 @@ enum SprintSample {
         )
     }
 
+    static let noRoomForLarge = "Sprint 2 has room for 3 points, and this one has 8. Move something out first, or choose a later sprint."
+
     static let plan: SprintPlan = {
         let issues = [
             issue("Old", in: .sprint(1), isDone: true),
@@ -27,8 +29,8 @@ enum SprintSample {
         ]
         return SprintPlan(
             sprints: [
-                Sprint(id: 1, dates: "", capacity: 10, state: .completed), Sprint(id: 2, dates: "", capacity: 10, state: .active),
-                Sprint(id: 3, dates: "", capacity: 8, state: .planned), Sprint(id: 4, dates: "", capacity: 8, state: .planned),
+                Sprint(id: 1, firstDay: .today, lastDay: .today, capacity: 10, state: .completed), Sprint(id: 2, firstDay: .today, lastDay: .today, capacity: 10, state: .active),
+                Sprint(id: 3, firstDay: .today, lastDay: .today, capacity: 8, state: .planned), Sprint(id: 4, firstDay: .today, lastDay: .today, capacity: 8, state: .planned),
             ],
             issues: issues.enumerated().map { index, issue in
                 var issue = issue
@@ -96,22 +98,30 @@ struct SprintPlanTests {
         #expect(SprintPlan.rank(between: 1, and: 1.0.nextUp) == nil)
     }
 
-    @Test func theLeaderLineGoesFromAnIssueDownToTheOneThatWaits() throws {
+    @Test func aCardSaysWithTheTitleWhatItWaitsForWhereverThatIs() throws {
         var plan = SprintSample.plan
-        #expect(plan.leaderParts["A"]?.map(\.kind) == [.start])
-        #expect(plan.leaderParts["Between"]?.map(\.kind) == [.through])
-        #expect(plan.leaderParts["B"]?.map(\.kind) == [.end])
-        #expect(plan.leaderParts["Open"] == nil, "what it waited for is done")
+        #expect(SprintWords.waitingText(for: "B", in: plan) == "Waits for “A”")
+        #expect(SprintWords.waitingText(for: "A", in: plan) == nil && SprintWords.waitingText(for: "Between", in: plan) == nil)
+        #expect(SprintWords.waitingText(for: "Open", in: plan) == nil, "what it waited for is done")
         try plan.apply(plan.move("B", to: .sprint(4), before: nil))
-        #expect(plan.leaderParts["A"] == nil && plan.leaderParts["B"] == nil, "in two sprints, the row says it in words")
+        #expect(SprintWords.waitingText(for: "B", in: plan) == "Waits for “A”", "in two sprints too")
     }
 
-    @Test func leaderLinesSideBySideHaveLanesOfTheirOwn() {
-        let issues = ["1", "2", "3", "4", "5"].map { SprintSample.issue($0, in: .sprint(1)) }
-        let pairs = [("1", "3"), ("2", "4"), ("4", "5")].map { SprintWaitingPair(firstIssueID: $0.0, waitingIssueID: $0.1) }
-        let parts = SprintLeaderPart.parts(for: pairs, in: [SprintPlanGroup(id: .sprint(1), issues: issues)])
-        #expect(parts["2"] == [SprintLeaderPart(kind: .through, lane: 0), SprintLeaderPart(kind: .start, lane: 1)])
-        #expect(parts["4"] == [SprintLeaderPart(kind: .end, lane: 1), SprintLeaderPart(kind: .start, lane: 0)])
+    @Test func aCardThatWaitsForSeveralNamesThemAll() {
+        let issues = [
+            SprintSample.issue("1", in: .sprint(1)), SprintSample.issue("2", in: .sprint(1)), SprintSample.issue("3", in: .sprint(1), isDone: true),
+            SprintSample.issue("4", in: .sprint(1), waitsFor: ["1", "2", "3"]),
+        ]
+        let plan = SprintPlan(sprints: [Sprint(id: 1, firstDay: .today, lastDay: .today, capacity: 8, state: .planned)], issues: issues)
+        #expect(SprintWords.waitingText(for: "4", in: plan) == "Waits for “1” and “2”")
+    }
+
+    @Test func theLoadOfAPersonIsWhatIsOpenInTheSprints() {
+        let loads = SprintPlan.start.loads(of: SprintPlan.team)
+        #expect(loads.map(\.firstName) == ["Ines", "Sam", "Tomasz", "Priya", "Aiko", "Jonas"])
+        #expect(loads.map(\.points) == [13, 10, 8, 7, 5, 2], "not what is done, and not the backlog")
+        let people = Set(SprintPlan.start.groups.flatMap(\.issues).map(\.person))
+        #expect(people == Set(SprintPlan.team), "nobody is missing")
     }
 
     @Test func thePlanAtTheStartKeepsItsOwnRules() {

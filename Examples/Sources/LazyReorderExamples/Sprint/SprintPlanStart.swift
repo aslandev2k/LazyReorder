@@ -1,11 +1,14 @@
 extension SprintPlan {
-    /// On Thursday 5 March 2026, the fourth day of Sprint 24: the same plan at each start of the page.
+    /// The team, in the order the page shows it.
+    static let team = ["Ines Moreau", "Sam Okafor", "Tomasz Wrona", "Priya Raman", "Aiko Tanaka", "Jonas Lindqvist"]
+
+    /// On Tuesday 10 March 2026, in the second week of Sprint 24: the same plan at each start of the page.
     static let start = SprintPlan(
         sprints: [
-            Sprint(id: 23, dates: "16 to 27 Feb", capacity: 26, state: .completed),
-            Sprint(id: 24, dates: "2 to 13 Mar", capacity: 28, state: .active),
-            Sprint(id: 25, dates: "16 to 27 Mar", capacity: 30, state: .planned),
-            Sprint(id: 26, dates: "30 Mar to 10 Apr", capacity: 24, state: .planned),
+            Sprint(id: 23, firstDay: SprintDay(day: 16, month: 2), lastDay: SprintDay(day: 27, month: 2), capacity: 26, state: .completed),
+            Sprint(id: 24, firstDay: SprintDay(day: 2, month: 3), lastDay: SprintDay(day: 13, month: 3), capacity: 28, state: .active),
+            Sprint(id: 25, firstDay: SprintDay(day: 16, month: 3), lastDay: SprintDay(day: 27, month: 3), capacity: 30, state: .planned),
+            Sprint(id: 26, firstDay: SprintDay(day: 30, month: 3), lastDay: SprintDay(day: 10, month: 4), capacity: 24, state: .planned),
         ],
         issues: numbered(.sprint(23), [
             issue(201, "Print tickets without a network", .feature, .offline, 1, "Ines Moreau", 8, isDone: true),

@@ -2,11 +2,12 @@ import LazyReorder
 import Observation
 
 /// The page's state: the plan, its undo, what is selected and what is held. Each view reads only what it shows, so
-/// that a held issue evaluates the capacity lines and nothing else.
+/// that a held issue evaluates the capacity bars and nothing else.
 @Observable final class SprintPlanner {
     private(set) var plan = SprintPlan.start
-    private(set) var note = SprintNote(text: "Sprint 25 is 3 pt over. Open it, and drag an issue on to Sprint 26.")
-    private(set) var revisions = SprintRevisions()
+    /// What the line at the bottom says. A hint for the first time, until something was moved.
+    private(set) var note = SprintNote(text: "Drag an issue into a sprint and watch its bar fill up.", kind: .hint)
+    private(set) var changeLog = SprintChangeLog()
     private var undoStack = UndoStack<SprintPlan>()
 
     var openGroupIDs = SprintPlanner.openGroupIDsAtStart
@@ -17,14 +18,17 @@ import Observation
 
     /// The issue in the hand, and whether it is over a place that refuses it.
     private(set) var heldIssue: SprintIssue?
-    private(set) var isHeldIssueRefused = false
+    private var refusingGroupID: SprintGroupID?
+    var isHeldIssueRefused: Bool { refusingGroupID != nil }
+    var heldIssueRefusalReason: String? { refusingGroupID.flatMap(refusals.refusalReason) }
     let refusals = RefusalReasons<SprintGroupID>()
 
     /// The row that a menu or a key asks the lists to show.
     private(set) var rowToShow: SprintRowToShow?
 
+    /// The next sprint and not the one that runs: it is the one to plan, and it needs a look. So all three bars are in view.
     private static let openGroupIDsAtStart: Set<SprintGroupID> = [
-        .sprint(24), .backlog(.offline), .backlog(.gates), .backlog(.timetables), .backlog(.refunds),
+        .sprint(25), .backlog(.offline), .backlog(.gates), .backlog(.timetables), .backlog(.refunds),
     ]
 
     var canUndo: Bool { undoStack.canUndo }
@@ -36,14 +40,32 @@ import Observation
     func perform(_ move: SprintMove) {
         guard let move = plan.apply(move) else { return }
         // Dropped among the rows of a group that the drag had opened: it stays open, so that the row stays in view.
-        // Dropped on the heading, the capacity line there shows the issue, and the group stays closed.
+        // Dropped on the heading, the bar there shows the issue, and the group stays closed.
         if !move.wasDroppedOnHeading { openGroupIDs.insert(move.destination.groupID) }
         undoStack.record(move) { move, plan in plan.apply(move) }
-        let isSameGroup = move.source.groupID == move.destination.groupID
-        let change = isSameGroup ? "\(move.itemID) moved in \(plan.name(of: move.destination.groupID))" : "\(move.itemID) to \(plan.name(of: move.destination.groupID))"
-        revisions.add(change)
-        note = SprintNote(text: change)
+        tell(of: change(by: move))
     }
+
+    private func change(by move: SprintMove) -> SprintChange {
+        let title = plan.issue(move.itemID).map { SprintWords.quoted($0.title) } ?? ""
+        func text(_ groupID: SprintGroupID) -> String { groupID.isBacklog ? "\(plan.name(of: groupID)) in the backlog" : plan.name(of: groupID) }
+        let groupID = move.destination.groupID
+        guard groupID != move.source.groupID else {
+            return SprintChange(doneText: "Moved \(title) within \(text(groupID)).", undoneText: "\(title) is back where it was.")
+        }
+        var doneText = "Moved \(title) to \(text(groupID))."
+        if case .sprint(let id) = groupID, let sprint = plan.sprint(id), let group = plan.group(groupID), group.points > sprint.capacity {
+            doneText += " It now has \(SprintWords.points(group.points - sprint.capacity)) too many."
+        }
+        return SprintChange(doneText: doneText, undoneText: "\(title) is back in \(text(move.source.groupID)).")
+    }
+
+    private func tell(of change: SprintChange) {
+        changeLog.add(change)
+        note = SprintNote(text: change.doneText, kind: .done)
+    }
+
+    private func tellRefusal(_ reason: String) { note = SprintNote(text: "Nothing moved. \(reason)", kind: .refusal) }
 
     func refusalReason(for move: SprintMove) -> String? { SprintRule.refusalReason(for: move, in: plan) }
 
@@ -51,14 +73,14 @@ import Observation
     func move(_ issueID: SprintIssue.ID, to groupID: SprintGroupID, from end: SprintGroupEnd) {
         switch SprintRule.moveToNearestAllowedPlace(of: issueID, to: groupID, from: end, in: plan) {
         case .success(let move): performAndShow(move)
-        case .failure(let refusal): note = SprintNote(text: refusal.reason, isRefusal: true)
+        case .failure(let refusal): tellRefusal(refusal.reason)
         }
     }
 
     func move(_ issueID: SprintIssue.ID, stepsForwardInGroup steps: Int) {
         guard let move = SprintMove(itemID: issueID, stepsForwardInGroup: steps, in: plan.groups, items: \.issues) else { return }
         if let reason = refusalReason(for: move) {
-            note = SprintNote(text: reason, isRefusal: true)
+            tellRefusal(reason)
         } else {
             performAndShow(move)
         }
@@ -92,9 +114,11 @@ import Observation
         let oldPoints = issue.points
         plan.setPoints(points, of: issueID)
         undoStack.record(undo: { $0.setPoints(oldPoints, of: issueID) }, redo: { $0.setPoints(points, of: issueID) })
-        let change = points.map { "\(issueID) estimated at \($0) pt" } ?? "\(issueID) without an estimate"
-        revisions.add(change)
-        note = SprintNote(text: change)
+        let title = SprintWords.quoted(issue.title)
+        tell(of: SprintChange(
+            doneText: points.map { "Estimated \(title) at \(SprintWords.points($0))." } ?? "Took the estimate off \(title).",
+            undoneText: oldPoints.map { "\(title) has \(SprintWords.points($0)) again." } ?? "\(title) has no estimate again."
+        ))
     }
 
     /// The sprint that can be completed now, and the one that starts then.
@@ -122,8 +146,8 @@ import Observation
             },
             redo: complete
         )
-        revisions.add("\(active.name) complete")
-        note = SprintNote(text: "\(active.name) is complete. \(moves.count) open \(moves.count == 1 ? "issue" : "issues") went on to \(next.name).")
+        let went = moves.isEmpty ? "" : " \(SprintWords.issues(moves.count)) went on to \(next.name)."
+        tell(of: SprintChange(doneText: "\(active.name) is finished.\(went)", undoneText: "\(active.name) is open again, as it was."))
     }
 
     /// Closes the sprint that is over and opens the one that is active now, also when that comes from an undo or a redo.
@@ -143,7 +167,7 @@ import Observation
         let previousSprintID = activeSprintID
         undoStack.undo(in: &plan)
         showActiveSprint(insteadOf: previousSprintID)
-        note = SprintNote(text: "Undone: \(revisions.takeBack())")
+        if let change = changeLog.takeBack() { note = SprintNote(text: change.undoneText, kind: .done) }
     }
 
     func redo() {
@@ -151,17 +175,17 @@ import Observation
         let previousSprintID = activeSprintID
         undoStack.redo(in: &plan)
         showActiveSprint(insteadOf: previousSprintID)
-        note = SprintNote(text: "Redone: \(revisions.putBack())")
+        if let change = changeLog.putBack() { note = SprintNote(text: change.doneText, kind: .done) }
     }
 
     func startOver() {
         plan = .start
         undoStack = UndoStack()
-        revisions = SprintRevisions()
+        changeLog = SprintChangeLog()
         openGroupIDs = Self.openGroupIDsAtStart
         selectedIssueID = nil
         searchText = ""
-        note = SprintNote(text: "The plan is as it was at the start.")
+        note = SprintNote(text: "The plan is as it was at the start.", kind: .done)
     }
 
     // MARK: A drag
@@ -169,14 +193,14 @@ import Observation
     func follow(_ drag: LazyReorderDrag<SprintIssue.ID, SprintGroupID>) {
         if drag.isInProgress {
             if drag.event == .began { heldIssue = plan.issue(drag.itemID) }
-            isHeldIssueRefused = drag.targetedGroupID != nil && !drag.targetAcceptsHeldItem
+            refusingGroupID = drag.targetAcceptsHeldItem ? nil : drag.targetedGroupID
         } else {
-            // Let go where it is refused: the reason stays to be read, now in the line under the lists.
+            // Let go where it is refused: the reason stays to be read, now in the line at the bottom.
             if drag.event == .droppedWithoutMove, isHeldIssueRefused, let reason = drag.targetedGroupIDBeforeChange.flatMap(refusals.refusalReason) {
-                note = SprintNote(text: reason, isRefusal: true)
+                tellRefusal(reason)
             }
             heldIssue = nil
-            isHeldIssueRefused = false
+            refusingGroupID = nil
             refusals.forgetReasons()
         }
     }
@@ -187,6 +211,17 @@ import Observation
         selectedIssueID = issueID
         rowClickCount += 1
     }
+
+    /// Shows an issue that was clicked in the bar of its sprint: its card, also in a sprint that was closed.
+    func showIssue(_ issueID: SprintIssue.ID) {
+        guard let groupID = plan.issue(issueID)?.groupID else { return }
+        openGroupIDs.insert(groupID)
+        rowClickCount += 1
+        select(issueID)
+    }
+
+    /// Marks what one person works on, and with a second click no more.
+    func toggleSearch(for person: String) { searchText = searchText == person ? "" : person }
 
     /// The issues whose rows the lists show, in their order, at the left or at the right.
     private func shownIssueIDs(inBacklog isBacklog: Bool) -> [SprintIssue.ID] {
@@ -246,10 +281,14 @@ import Observation
     }
 }
 
-/// What the line under the lists says of the last drag, menu or key.
+/// What the line at the bottom says of the last drag, menu or key.
 nonisolated struct SprintNote: Equatable {
+    enum Kind: Sendable {
+        case hint, done, refusal
+    }
+
     let text: String
-    var isRefusal = false
+    let kind: Kind
 }
 
 nonisolated struct SprintRowToShow: Equatable {
@@ -261,42 +300,33 @@ nonisolated struct SprintRowToShow: Equatable {
     let requestNumber: Int
 }
 
-/// The steps of the undo, as the revisions of a drawing.
-nonisolated struct SprintRevisions: Equatable {
-    struct Revision: Identifiable, Equatable {
-        let id: Int
-        let change: String
-        var letter: String { SprintRevisions.letter(at: id) }
-    }
+/// One step of the undo, in the words for when it is made and for when it is taken back.
+nonisolated struct SprintChange: Equatable {
+    let doneText: String
+    let undoneText: String
+}
 
-    private(set) var all: [Revision] = []
+/// What the steps of the undo are told as.
+nonisolated struct SprintChangeLog: Equatable {
+    private(set) var all: [SprintChange] = []
     /// How many of them stand. Those after it were undone, and can be redone.
     private(set) var standingCount = 0
 
-    var currentLetter: String { standingCount == 0 ? "-" : Self.letter(at: standingCount - 1) }
-
-    mutating func add(_ change: String) {
+    mutating func add(_ change: SprintChange) {
         all.removeSubrange(standingCount...)
-        all.append(Revision(id: standingCount, change: change))
+        all.append(change)
         standingCount += 1
     }
 
-    mutating func takeBack() -> String {
-        guard standingCount > 0 else { return "" }
+    mutating func takeBack() -> SprintChange? {
+        guard standingCount > 0 else { return nil }
         standingCount -= 1
-        return all[standingCount].change
+        return all[standingCount]
     }
 
-    mutating func putBack() -> String {
-        guard standingCount < all.count else { return "" }
+    mutating func putBack() -> SprintChange? {
+        guard standingCount < all.count else { return nil }
         standingCount += 1
-        return all[standingCount - 1].change
-    }
-
-    /// As on drawings: no letter that is read as a digit or as another one. After Y comes AA.
-    static func letter(at index: Int) -> String {
-        let letters = Array("ABCDEFGHJKLMNPRTUVWY")
-        let last = String(letters[index % letters.count])
-        return index < letters.count ? last : letter(at: index / letters.count - 1) + last
+        return all[standingCount - 1]
     }
 }
