@@ -7,13 +7,17 @@ import SwiftUI
 /// One container goes around all six lists. What a drag changes on screen is read by small views in `background` and
 /// `overlay`, never by a view that holds a list.
 struct SupportPage: View {
-    @State private var desk = SupportDeskModel()
+    @State private var desk: SupportDeskModel
     @State private var drag = SupportDragState()
     @State private var refusals = RefusalReasons<SupportListID>()
     @State private var builtRows = SupportBuiltRowCounter()
     @State private var showsNotes = false
     @FocusState private var isDeskFocused: Bool
     @FocusState private var isSearching: Bool
+
+    init(refusalShowDuration: Duration = SupportDeskModel.refusalShowDuration) {
+        _desk = State(initialValue: SupportDeskModel(refusalShowDuration: refusalShowDuration))
+    }
 
     var body: some View {
         GeometryReader { page in
@@ -70,18 +74,23 @@ struct SupportPage: View {
     /// The keys of the lists. A key that is typed into the search field comes by here too, and is the field's.
     private func keyPressed(_ press: KeyPress) -> KeyPress.Result {
         guard !isSearching, press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+        /// The words of a refusal go at the key, before it does its work: that work may refuse anew.
+        func handled(_ work: () -> Void) -> KeyPress.Result {
+            desk.endRefusal()
+            work()
+            return .handled
+        }
         switch press.key {
-        case .upArrow: press.modifiers.contains(.option) ? desk.moveSelected(stepsForward: -1) : desk.selectNext(stepsForward: -1)
-        case .downArrow: press.modifiers.contains(.option) ? desk.moveSelected(stepsForward: 1) : desk.selectNext(stepsForward: 1)
-        case .leftArrow: desk.selectInNextList(listsForward: -1)
-        case .rightArrow: desk.selectInNextList(listsForward: 1)
-        case .escape where showsNotes: showsNotes = false
+        case .upArrow: return handled { press.modifiers.contains(.option) ? desk.moveSelected(stepsForward: -1) : desk.selectNext(stepsForward: -1) }
+        case .downArrow: return handled { press.modifiers.contains(.option) ? desk.moveSelected(stepsForward: 1) : desk.selectNext(stepsForward: 1) }
+        case .leftArrow: return handled { desk.selectInNextList(listsForward: -1) }
+        case .rightArrow: return handled { desk.selectInNextList(listsForward: 1) }
+        case .escape where showsNotes: return handled { showsNotes = false }
         default:
             guard press.phase == .down, let selectedID = desk.selectedID, let digit = Int(press.characters), 0...desk.people.count ~= digit
             else { return .ignored }
-            desk.send(selectedID, to: digit == 0 ? .queue : .person(digit))
+            return handled { desk.send(selectedID, to: digit == 0 ? .queue : .person(digit)) }
         }
-        return .handled
     }
 }
 

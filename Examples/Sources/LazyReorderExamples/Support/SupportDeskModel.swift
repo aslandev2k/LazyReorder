@@ -10,7 +10,14 @@ import SwiftUI
     /// How many of those need an answer within half an hour.
     private(set) var dueSoonCount = 0
     private(set) var isLoaded = false
-    private(set) var message = "Drag a request to someone who can help,\nor click it and press 1 to 5"
+    private(set) var message = "Drag a request to someone who can help,\nor click it and press 1 to 5" {
+        didSet { endRefusal() }
+    }
+    /// Why a person did not get the request that a key or the menu gave them. It is read at them, where their rows are,
+    /// for `refusalShowDuration`, or until the next press there, the next key, a taken request or another `message`.
+    private(set) var personRefusal: PersonRefusal?
+    /// How often such words stood their whole time. Only then do the rows come back by a fade.
+    private(set) var timedOutRefusalCount = 0
     private(set) var saveState = SaveState.saved
     private(set) var undoStack = UndoStack<SupportRequestStore>()
     private(set) var selectedID: SupportRequest.ID? {
@@ -26,7 +33,17 @@ import SwiftUI
     /// The switch "Connection fails" of the page.
     var connectionFails = false
 
+    /// How long the words of a refusal stand at a person before their rows come back.
+    static let refusalShowDuration = Duration.seconds(4)
+
     enum SaveState { case saved, saving, failed }
+
+    struct PersonRefusal: Equatable {
+        let personID: SupportPerson.ID
+        let reason: String
+        /// What would work instead. `nil`: nothing would, the request stays where it is.
+        let otherHelp: String?
+    }
 
     struct RowToReveal: Equatable {
         let requestID: SupportRequest.ID
@@ -49,6 +66,10 @@ import SwiftUI
     @ObservationIgnored private var keptIDs: Set<SupportRequest.ID> = []
     /// Nothing may change under a held request, so what a failed save takes back waits for its end.
     @ObservationIgnored private var isRequestHeld = false
+    @ObservationIgnored private var refusalTimer: Task<Void, Never>?
+    private let refusalShowDuration: Duration
+
+    init(refusalShowDuration: Duration = SupportDeskModel.refusalShowDuration) { self.refusalShowDuration = refusalShowDuration }
 
     var people: [SupportPerson] { store.people }
     var listIDs: [SupportListID] { [.queue] + people.map { .person($0.id) } }
@@ -125,7 +146,10 @@ import SwiftUI
             return
         }
         if let reason = refusalReason(for: request, movedBy: move) {
-            message = request.isLocked ? reason : "\(reason). \(SupportWords.otherHelp(from: SupportRules.helperNames(for: request, in: store)))"
+            let otherHelp = request.isLocked ? nil : SupportWords.otherHelp(from: SupportRules.helperNames(for: request, in: store))
+            message = otherHelp.map { "\(reason). \($0)" } ?? reason
+            // After the message, which takes what was refused before with it.
+            if let person = person(of: listID) { showRefusal(PersonRefusal(personID: person.id, reason: reason, otherHelp: otherHelp)) }
             return
         }
         let nextID = requestAfter(requestID)
@@ -196,6 +220,31 @@ import SwiftUI
         for move in moves where move.destination.groupID == .queue { keptIDs.insert(move.itemID) }
     }
 
+    // MARK: Refusals
+
+    func refusal(atPerson personID: SupportPerson.ID) -> PersonRefusal? { personRefusal.flatMap { $0.personID == personID ? $0 : nil } }
+
+    /// The rows come back at once.
+    func endRefusal() {
+        refusalTimer?.cancel()
+        if personRefusal != nil { personRefusal = nil }
+    }
+
+    /// A press is on the words: their time must not end them under it, or the row that comes back there could be taken.
+    /// The release ends them.
+    func keepRefusalUntilRelease() { refusalTimer?.cancel() }
+
+    private func showRefusal(_ refusal: PersonRefusal) {
+        endRefusal()
+        personRefusal = refusal
+        refusalTimer = Task { [weak self, refusalShowDuration] in
+            try? await Task.sleep(for: refusalShowDuration)
+            guard !Task.isCancelled, let self else { return }
+            personRefusal = nil
+            timedOutRefusalCount += 1
+        }
+    }
+
     // MARK: Saving
 
     /// One save after the other. When one fails, it is taken back together with all that wait behind it, the newest
@@ -249,7 +298,9 @@ import SwiftUI
 
     func dragChanged(_ drag: LazyReorderDrag<SupportRequest.ID, SupportListID>) {
         isRequestHeld = drag.isInProgress
-        if drag.event == .began { select(drag.itemID) }
+        guard drag.event == .began else { return }
+        endRefusal()
+        select(drag.itemID)
     }
 
     // MARK: The selection

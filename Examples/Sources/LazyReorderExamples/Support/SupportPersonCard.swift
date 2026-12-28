@@ -11,13 +11,16 @@ struct SupportPersonCard: View {
     let refusals: RefusalReasons<SupportListID>
     /// How many rows the list was scrolled up.
     @State private var scrolledRowCount = 0
+    /// For the wheel over what covers the list.
+    @State private var listScrollViewReference = SupportListScrollViewReference()
 
     private var listID: SupportListID { .person(person.id) }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            list
-            SupportCardReason(person: person, layout: layout, drag: drag)
+            list.modifier(SupportGivesWayToRefusal(personID: person.id, desk: desk))
+            SupportCardReason(person: person, layout: layout, desk: desk, drag: drag)
+                .modifier(SupportRefusalFade(desk: desk))
             SupportPersonPanel(person: person, requestCount: requests.count, layout: layout, desk: desk, drag: drag)
                 .frame(width: layout.personWidth, height: layout.size.height)
                 .modifier(SupportOpenToHeldRequest(drag: drag))
@@ -26,6 +29,7 @@ struct SupportPersonCard: View {
         .background { SupportCardLight(person: person, requestCount: requests.count, layout: layout, drag: drag) }
         .clipShape(.rect(cornerRadius: SupportCorner.card))
         .overlay { SupportCardEdge(person: person, drag: drag) }
+        .modifier(SupportPressEndsRefusal(personID: person.id, desk: desk))
     }
 
     private var list: some View {
@@ -38,6 +42,7 @@ struct SupportPersonCard: View {
                         if desk.isLoaded { SupportEmptyList(person: person, airAbove: layout.airInRow) }
                     }
                 }
+                .background { SupportListScrollViewFinder(listScrollViewReference: listScrollViewReference) }
             }
             .scrollIndicators(.never)
             // The list is as large as the card and keeps its rows beside the person. Over a margin a request means the
@@ -55,11 +60,11 @@ struct SupportPersonCard: View {
             } action: { _, count in
                 scrolledRowCount = count
             }
-            // No row is cut: those above and below are left out, but for the air in them, which the line of a drop needs.
+            // No row is cut: those above and below are left out.
             .mask {
                 Rectangle()
-                    .padding(.top, layout.marginAboveRows - layout.airInRow)
-                    .padding(.bottom, layout.marginBelowRows(of: requests.count) - layout.airInRow)
+                    .padding(.top, layout.marginAboveRows)
+                    .padding(.bottom, layout.marginBelowRows(of: requests.count))
             }
             .overlay(alignment: .topLeading) { restOfRows(proxy) }
             .background { SupportRowRevealer(listID: listID, desk: desk, proxy: proxy) }
@@ -67,17 +72,17 @@ struct SupportPersonCard: View {
     }
 
     /// Over the rows that are left out: how many there are, and a click shows them. It keeps clicks from those rows, or one
-    /// could take a request that one does not see.
+    /// could take a request that one does not see. The wheel goes through to them.
     @ViewBuilder private func restOfRows(_ proxy: ScrollViewProxy) -> some View {
         if requests.count > layout.wholeRowCount {
             let seenRowCount = layout.seenRowCount(of: requests.count), belowCount = max(requests.count - seenRowCount - scrolledRowCount, 0)
             VStack(alignment: .leading, spacing: 0) {
-                Color.clear.contentShape(.rect).frame(height: layout.marginAboveRows).onTapGesture {}
+                Color.clear.contentShape(.rect).frame(height: layout.marginAboveRows).onTapGesture {}.modifier(SupportWheelToList(listScrollViewReference: listScrollViewReference))
                 Spacer(minLength: 0).allowsHitTesting(false)
                 Button(belowCount > 0 ? "\(belowCount) more" : "\(scrolledRowCount) more above") {
                     if let end = belowCount > 0 ? requests.last : requests.first { proxy.scrollTo(end.id) }
                 }
-                .buttonStyle(SupportRestOfRowsStyle())
+                .buttonStyle(SupportRestOfRowsStyle(listScrollViewReference: listScrollViewReference))
                 .frame(height: layout.marginBelowRows(of: requests.count), alignment: .top)
             }
             .padding(.leading, layout.personWidth)
@@ -95,10 +100,15 @@ struct SupportPersonCard: View {
 
 /// "2 more", in the place of a row and as wide as one.
 private struct SupportRestOfRowsStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+    let listScrollViewReference: SupportListScrollViewReference
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, listScrollViewReference: listScrollViewReference)
+    }
 
     private struct Face: View {
         let configuration: Configuration
+        let listScrollViewReference: SupportListScrollViewReference
         @State private var isHovered = false
 
         var body: some View {
@@ -108,6 +118,8 @@ private struct SupportRestOfRowsStyle: ButtonStyle {
                 .padding(.leading, SupportSpace.word)
                 .frame(maxWidth: .infinity, minHeight: SupportCardLayout.rowHeight, alignment: .leading)
                 .contentShape(.rect)
+                // Inside the hover, so that the words still light up under the pointer with that view on them.
+                .modifier(SupportWheelToList(listScrollViewReference: listScrollViewReference))
                 .onHover { isHovered = $0 }
                 .focusEffectDisabled(false)
         }
@@ -169,32 +181,77 @@ private struct SupportCardEdge: View {
     }
 }
 
-/// Why this person can't take the held request, over their list from the moment it is held. Under the pointer it says
-/// also what would work.
+/// The rows are not seen while the words of a refusal stand in their place. So the card keeps its ground and its light.
+private struct SupportGivesWayToRefusal: ViewModifier {
+    let personID: SupportPerson.ID
+    let desk: SupportDeskModel
+
+    func body(content: Content) -> some View {
+        content.opacity(desk.refusal(atPerson: personID) == nil ? 1 : 0).modifier(SupportRefusalFade(desk: desk))
+    }
+}
+
+/// Words of a refusal that stood their time give way to the rows by a fade. At a press, a key or a taken request the rows
+/// are there at once.
+private struct SupportRefusalFade: ViewModifier {
+    let desk: SupportDeskModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: desk.timedOutRefusalCount)
+    }
+}
+
+/// A press anywhere on the card brings the rows back. It is told at the release, so that the press that began on the
+/// words can't take a row that comes back under it.
+private struct SupportPressEndsRefusal: ViewModifier {
+    let personID: SupportPerson.ID
+    let desk: SupportDeskModel
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 0).onEnded { _ in desk.endRefusal() }, isEnabled: desk.refusal(atPerson: personID) != nil
+        )
+    }
+}
+
+/// Why this person can't take a request, where their list is: the held one from the moment it is held, where under the pointer
+/// it says also what would work, or for a short while the one that a key or the menu gave them.
 private struct SupportCardReason: View {
     let person: SupportPerson
     let layout: SupportCardLayout
+    let desk: SupportDeskModel
     let drag: SupportDragState
 
     var body: some View {
         if case .cannotHelp(let reason) = drag.answer(of: person.id) {
-            let isTargeted = drag.targetedListID == .person(person.id)
-            VStack(alignment: .leading, spacing: SupportSpace.line) {
-                Text(reason).foregroundStyle(isTargeted ? SupportPaint.text : SupportPaint.quietText)
-                Text(SupportWords.otherHelp(from: drag.helperNames)).foregroundStyle(SupportPaint.lamp).opacity(isTargeted ? 1 : 0)
-            }
-            .font(SupportFont.text)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, SupportSpace.word)
-            .padding(.trailing, SupportSpace.card)
-            .padding(.top, layout.marginAboveRows + layout.airInRow)
-            .frame(width: layout.size.width - layout.personWidth, height: layout.size.height, alignment: .topLeading)
-            .background(SupportPaint.shadedCard)
-            .padding(.leading, layout.personWidth)
-            .allowsHitTesting(false)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(reason). \(SupportWords.otherHelp(from: drag.helperNames))")
+            let otherHelp = SupportWords.otherHelp(from: drag.helperNames)
+            words(reason, otherHelp: otherHelp, isSaidInFull: drag.targetedListID == .person(person.id), ground: SupportPaint.shadedCard)
+                .allowsHitTesting(false)
+        } else if let refusal = desk.refusal(atPerson: person.id) {
+            // It keeps the press from the rows it stands for, or one could take a request that one does not see. A gesture
+            // of its own, as the library takes a row under any press that nothing else claims.
+            words(refusal.reason, otherHelp: refusal.otherHelp, isSaidInFull: true, ground: .clear)
+                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in desk.keepRefusalUntilRelease() })
         }
+    }
+
+    private func words(_ reason: String, otherHelp: String?, isSaidInFull: Bool, ground: Color) -> some View {
+        VStack(alignment: .leading, spacing: SupportSpace.line) {
+            Text(reason).foregroundStyle(isSaidInFull ? SupportPaint.text : SupportPaint.quietText)
+            if let otherHelp { Text(otherHelp).foregroundStyle(SupportPaint.lamp).opacity(isSaidInFull ? 1 : 0) }
+        }
+        .font(SupportFont.text)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, SupportSpace.word)
+        .padding(.trailing, SupportSpace.card)
+        .padding(.top, layout.marginAboveRows + layout.airInRow)
+        .frame(width: layout.size.width - layout.personWidth, height: layout.size.height, alignment: .topLeading)
+        .background(ground)
+        .contentShape(.rect)
+        .padding(.leading, layout.personWidth)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([reason + ".", otherHelp].compactMap(\.self).joined(separator: " "))
     }
 }
 
