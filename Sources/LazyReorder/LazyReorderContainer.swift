@@ -135,8 +135,9 @@ extension View {
     ///     without `preview:`.
     ///   - preview: what follows the pointer, made of the item and of a picture of its row, a ``LazyReorderHeldRowPicture``.
     ///     The point where the row was taken stays at the pointer, whatever you put around that picture. A preview without
-    ///     the picture is held as one of the item alone is. A row without a background of its own gives a picture that is
-    ///     clear between its parts, so that a shadow falls from the letters: give it `.background(...)` first. A scale of
+    ///     the picture is held as one of the item alone is. What the app paints behind a row without a background of its
+    ///     own is in the picture too. With nothing there but the color of the window the picture is clear between its
+    ///     parts, so that a shadow falls from the letters: give it `.background(...)` first. A scale of
     ///     much more than 1 makes the picture soft, as it has the pixels of the row. Show a shadow or a scale from the
     ///     first frame: a size or a place that you animate is not followed on its way.
     ///   - dropLine: your own view in place of the library's line. It is as in the form without `preview:` for a list

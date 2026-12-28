@@ -243,6 +243,9 @@ ScrollView {
 ```
 
 - A press on the heading starts no drag. Its clicks, buttons and menu work as before, and it looks as you made it.
+- A click on a heading at the upper edge of its list reaches no row that lies under it, also where the heading paints nothing,
+  and nothing else you have behind the rows. Beside a heading that is narrower than its list the rows are clicked as ever. The
+  wheel scrolls the list over a heading too.
 - An item that is dropped on a heading that lies over rows goes to the first place that is seen right below it, and the
   line is there while the item is over the heading. The list still scrolls while the item is held near its top.
 - The id of the group is of the same type as those you give to the container.
@@ -252,7 +255,9 @@ ScrollView {
 ## Closed and empty groups
 
 A group that can be closed, or that should not keep a space while it is empty, takes a held item by its heading. Give
-its `LazyReorderForEach` `isOpen:`, and wrap its heading in `LazyReorderHeading`:
+its `LazyReorderForEach` `isOpen:`, and wrap its heading in `LazyReorderHeading`. Whole pages with such groups are under
+[Lists, groups and rows](https://github.com/aslandev2k/LazyReorder/blob/main/Examples/README.md#lists-groups-and-rows)
+of the examples.
 
 ```swift
 ScrollView {
@@ -341,7 +346,9 @@ HStack {
 
 `canDrag` and `acceptsDrop` are each about one thing. A rule that depends on the item, on where it comes from and on where
 it would go at once is `allowsMove:` on the container. It gets the item and the very move that a drop would make. Here a
-card goes on and never back, a column has a limit, and pinned cards stay on top:
+card goes on and never back, a column has a limit, and pinned cards stay on top. More rules, each in a whole page, are under
+[What may go where](https://github.com/aslandev2k/LazyReorder/blob/main/Examples/README.md#what-may-go-where)
+of the examples.
 
 ```swift
 struct Board: View {
@@ -433,7 +440,9 @@ LazyReorderForEach(items, canDrag: { !$0.isLocked }) { item in
 ## Without dragging
 
 Not everybody can drag. For a menu, a key or a test of your app, make the move yourself and give it to the code that
-takes a drop. Here `store` is the one with a number in each row from [Saving the new order](#saving-the-new-order):
+takes a drop. Pages that do so, with undo too, are under
+[Saving, and moves without a drag](https://github.com/aslandev2k/LazyReorder/blob/main/Examples/README.md#saving-and-moves-without-a-drag)
+of the examples. Here `store` is the one with a number in each row from [Saving the new order](#saving-the-new-order):
 
 ```swift
 struct MenuList: View {
@@ -535,8 +544,10 @@ struct MenuListWithoutGroups: View {
 
 A column with a border, a heading that turns red where it refuses, words of its own in an empty group, a row that lights
 up. A `LazyReorderGroupReader` hands your view what the drag does with one group, `LazyReorderHeading` hands the same to
-a heading, and a `LazyReorderRowReader` hands [a row](#a-row-that-lights-up) its part of it. Here each column has a border, red where it takes no draft, and the library's own background of an empty
-group is off:
+a heading, and a `LazyReorderRowReader` hands [a row](#a-row-that-lights-up) its part of it. The examples show many such
+answers, a message over a refused place too, under
+[While an item is held](https://github.com/aslandev2k/LazyReorder/blob/main/Examples/README.md#while-an-item-is-held).
+Here each column has a border, red where it takes no draft, and the library's own background of an empty group is off:
 
 ```swift
 struct MarkedColumns: View {
@@ -827,8 +838,10 @@ animate, and after a move SwiftUI then evaluates the view that holds the list a 
 
 ## The picture and the pulse
 
-A picture of the row follows the pointer, held at the point where you took it. To put a look of your own around it, give
-`preview:` two values: `rowPicture` is the row as it was at the press, so your app builds it only once.
+A picture of the row follows the pointer, held at the point where you took it. Pictures, lines and pulses of whole pages are
+under [The look of the drag](https://github.com/aslandev2k/LazyReorder/blob/main/Examples/README.md#the-look-of-the-drag)
+of the examples. To put a look of your own around it, give `preview:` two values: `rowPicture` is the row as it was at the
+press, so your app builds it only once.
 
 ```swift
 .lazyReorderContainer(for: Item.self) { move in
@@ -838,7 +851,7 @@ A picture of the row follows the pointer, held at the point where you took it. T
 }
 ```
 
-With a badge, and with a background for a row that has none of its own:
+With a badge, and with a background for a row that has none of its own and nothing painted behind it:
 
 ```swift
 .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
@@ -856,8 +869,11 @@ With a badge, and with a background for a row that has none of its own:
 - The point where you took the row stays at the pointer, whatever padding, scale or turn you put around `rowPicture`. Where
   the item lands depends on the pointer alone.
 - A shadow is not cut off at the edge of the list. Only the window cuts it, or a view of yours that clips the container.
-- A row without a background of its own gives a picture that is clear between its letters, so a shadow falls from the
-  letters. Give it `.background(...)` first. The library fills nothing in by itself.
+- The picture is what the window shows at the row. So what you paint behind a row that has no background of its own, behind
+  the rows, the list or the container, is in the picture too, and a shadow falls from all of it. A row with round corners has
+  that ground in its corners: put `.clipShape(...)` with the same shape around `rowPicture`.
+- Where nothing is painted behind such a row but the color of the window itself, the picture is clear between its letters,
+  so a shadow falls from the letters. Give it `.background(...)` first. The library fills nothing in by itself.
 - It is a picture: what changes in the row after the press is not in it. What you put around it follows your app.
 - It has the pixels of the row, so a scale much above 1 makes it soft. For a large one, draw a view of your own.
 - Show a shadow or a scale from the first frame. A size or a place that you animate is not followed on its way, so the
@@ -979,8 +995,16 @@ What a list has to keep to:
 - **One `ScrollView` for each list**, and lists that do not overlap, as a drawer over a list would.
 - **One type of view for the rows of all groups.** Put what differs from group to group inside the closure of the row,
   not around the `LazyReorderForEach`.
-- **No `Button` as a whole row or as a handle.** A drag that starts on a button or a text field belongs to that control.
-  Use `onTapGesture` for a row that is clicked.
+- **No `Button` as a whole row or as a handle.** A drag that starts on a button or a text field belongs to that control,
+  whatever its `ButtonStyle`. Use `onTapGesture` for a row that is clicked.
+- **No `DragGesture` on a whole row**, not to note a press with `minimumDistance: 0` either, and not with
+  `.simultaneousGesture`: a drag that starts there belongs to that gesture. On a part of a row it keeps just that part from
+  dragging the row. For a pressed look, see [A row that looks pressed](#a-row-that-looks-pressed).
+- **A long press that has an end stops a drag that starts after a rest.** Once its time is up, half a second with
+  `onLongPressGesture`, the rest of that press belongs to it. A drag that starts sooner works.
+- **A view that lies over rows does not keep them from being dragged**, such as a badge or a bar with a background or an
+  `onTapGesture`: a row is found by its place. Where it should, give that view `.gesture(DragGesture(minimumDistance: 0))`, or
+  lock the rows with `canDrag:`.
 - **`scrollDisabled` after `lazyReorderContainer`.** Directly on the `ScrollView` it is not seen by the library, and the
   list still scrolls at its edges.
 - **`disabled` after `lazyReorderContainer`**, or `isEnabled: false`. Directly on the `ScrollView` it does not stop a drag.
@@ -989,7 +1013,30 @@ What a list has to keep to:
 - **No padding around the stack of a list that may be empty.** With padding only the space of the empty group takes an
   item, not all of the list. For space at the edges use `contentMargins`.
 
-What is not right yet:
+### A row that looks pressed
+
+A long press that never ends tells of the press and leaves both the click and the drag as they are. The picture of the held
+row has that look too:
+
+```swift
+struct PressedRow: View {
+    let item: Item
+    let open: () -> Void
+    @State private var isPressed = false
+
+    var body: some View {
+        Text(item.title)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(isPressed ? Color.gray.opacity(0.3) : .clear)
+            .contentShape(.rect)
+            .onTapGesture(perform: open)
+            .onLongPressGesture(minimumDuration: .infinity) {} onPressingChanged: { isPressed = $0 }
+    }
+}
+```
+
+### What is not right yet
 
 - Footers that stay in view (`pinnedViews: .sectionFooters`) are not known to the library, nor is a heading that is not
   wrapped in `LazyReorderHeading`: a press or a drop on one means the row under it.
@@ -1014,7 +1061,8 @@ What is not right yet:
   animations off until the drop is drawn, so for an animated scroll wait a moment first:
   `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.itemID) } }`.
 - When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the
-  rest of that press can drag the row. From further away nothing is dragged.
+  rest of that press can drag the row. From further away nothing is dragged. The same goes for a view of yours that lies over
+  the row.
 - A row with a long press whose `maximumDistance` is above 12 points can't be dragged slowly. SwiftUI's own default is fine.
 - When your app moves its window while an item is held and the mouse stands still, the line can be off until the mouse
   moves again. When it resizes the window, or moves the lists inside it, the line is right at once.

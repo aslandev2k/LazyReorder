@@ -558,6 +558,22 @@ extension Readme {
             }
         }
 
+        struct PressedRow: View {
+            let item: Item
+            let open: () -> Void
+            @State private var isPressed = false
+
+            var body: some View {
+                Text(item.title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(isPressed ? Color.gray.opacity(0.3) : .clear)
+                    .contentShape(.rect)
+                    .onTapGesture(perform: open)
+                    .onLongPressGesture(minimumDuration: .infinity) {} onPressingChanged: { isPressed = $0 }
+            }
+        }
+
         struct DottedLine: View {
             @State private var columns = parts
 

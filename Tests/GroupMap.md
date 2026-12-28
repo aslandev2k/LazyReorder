@@ -17,7 +17,8 @@ About 1 minute. Rules that need no list on screen, and this map.
 
 ### press
 
-About 1 minute. Where a drag starts: a click, a handle, a margin.
+About 1 minute. Where a drag starts and where a click goes: a click, a gesture of a row, a heading over rows, a handle, a
+margin.
 
     swift test --filter '^LazyReorderTests\..*(ClickTests/|HandleTests/|MarginDragTests/)'
 
@@ -148,7 +149,7 @@ an app draws itself.
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
 | `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift`, `LazyReorderPlace.swift` | rules, groups, two-lists |
 | `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |
-| `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups, reactions |
+| `HeadingCover.swift`, `LazyReorderHeading.swift` | press, groups, closed-groups, reactions |
 | `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups, nothing-lost, reactions |
 | `LazyReorderGroupReader.swift`, `LazyReorderRowReader.swift`, `LazyReorderDropLineState.swift` | reactions |
 | `EdgeScrollSpeed.swift` | rules, edge-drops, edge-scroll |

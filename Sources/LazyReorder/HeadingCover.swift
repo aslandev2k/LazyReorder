@@ -17,6 +17,9 @@ nonisolated struct HeadingFrame: Equatable, Sendable {
 /// A plain rule: it is told where things stand and knows no list. Where the list is seen says which one is meant, and
 /// that is never changed for a heading: a row and a heading are in one list when they say the same.
 nonisolated enum HeadingCover {
+    /// Whether a heading stands where one that stays in view does: at the upper edge of what is seen of its list, or above it.
+    static func isAtUpperEdge(_ heading: CGRect, of viewport: CGRect) -> Bool { heading.minY <= viewport.minY + 1 }
+
     /// An area of a list without what such headings lie over, and without what is above that: a margin at the top. As
     /// much of the list is left as an item needs to be seen.
     /// - Parameters:
@@ -26,7 +29,7 @@ nonisolated enum HeadingCover {
     /// - Returns: the area as it was when no heading lies over the list.
     static func areaBelowHeadings(_ area: CGRect, of viewport: CGRect, under headings: [HeadingFrame]) -> CGRect {
         var edge = viewport.minY
-        for heading in headings where heading.frame.minY <= viewport.minY + 1 && LandingScroll.isSameList(heading.viewport, viewport) {
+        for heading in headings where isAtUpperEdge(heading.frame, of: viewport) && LandingScroll.isSameList(heading.viewport, viewport) {
             edge = max(edge, heading.frame.maxY)
         }
         edge = min(edge, viewport.maxY - LandingScroll.minimumVisibleHeight)

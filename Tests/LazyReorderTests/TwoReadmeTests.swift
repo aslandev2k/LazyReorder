@@ -150,6 +150,14 @@ struct TwoReadmeTests {
         #expect(dead == [])
     }
 
+    /// The guide names the examples on the web, as they are not beside it in every way to take the library.
+    @Test func everyLinkOfTheGuideToTheExamplesLeadsToAHeading() throws {
+        let page = "https://github.com/aslandev2k/LazyReorder/blob/main/Examples/README.md#"
+        let named = try Self.links(guide()).filter { $0.contains("/Examples/") }, anchors = try Self.anchors(text("Examples/README.md"))
+        #expect(!named.isEmpty)
+        #expect(named.filter { !$0.hasPrefix(page) || !anchors.contains(String($0.dropFirst(page.count))) } == [])
+    }
+
     @Test func theArchiveHasTheManifestOfTheLibrary() throws {
         #expect(try Self.manifestOfLibrary(text("Package.swift")) == text("Archive/Package.swift"))
     }

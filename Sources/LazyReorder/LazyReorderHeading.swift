@@ -24,7 +24,8 @@ import SwiftUI
 /// A press on it starts no drag. An item that is dropped on it while it lies over rows goes to the first place that is
 /// seen right below it, and the line is there while the item is over it. Such a heading is at the upper edge of its
 /// list: one in the middle of the view is as any space between rows. The library adds nothing to what is seen: the
-/// look, the clicks, the buttons and the menu of the heading stay as they are.
+/// look, the clicks, the buttons and the menu of the heading stay as they are. A click on one at the upper edge of its list
+/// reaches no row that lies under it, also where the heading shows nothing, and nothing else that lies behind the rows.
 ///
 /// A heading that is not wrapped is not known: a press or a drop on it means what lies under it.
 public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: View {
@@ -68,6 +69,7 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
         let state = LazyReorderHeadingState(status: headed)
         // As one view, also when the app gives two: each would tell of a place of its own.
         VStack(spacing: 0) { content(state) }
+            .background { ClickBarrier() }
             .onDrawnPlaceChange(in: ContainerSpace()) { place in
                 registry?.placed(HeadingFrame(frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
             }
@@ -81,6 +83,25 @@ extension LazyReorderHeading where GroupID == LazyReorderSingleGroup {
     /// - Parameter content: the heading: one view.
     public init(@ViewBuilder content: @escaping () -> Content) {
         self.init(of: LazyReorderSingleGroup(), content: content)
+    }
+}
+
+/// Keeps clicks from the rows a heading lies over, where the heading itself takes none. It has no gesture of its own, so
+/// what the app has around the list is told of such a click as ever. The wheel still reaches the list.
+///
+/// On at the upper edge of the list, also at its very start: that a row lies under the heading is not known here. Off
+/// further down: no row lies under it there, and the app may have something behind it.
+/// A view of its own, so that the app's heading is not evaluated when this changes.
+private struct ClickBarrier: View {
+    @State private var isAtUpperEdge = false
+
+    var body: some View {
+        Color.clear
+            .contentShape(.rect)
+            .allowsHitTesting(isAtUpperEdge)
+            .onGeometryChange(for: Bool.self) { heading in
+                heading.bounds(of: .scrollView).map { HeadingCover.isAtUpperEdge(CGRect(origin: .zero, size: heading.size), of: $0) } ?? false
+            } action: { isAtUpperEdge = $0 }
     }
 }
 
