@@ -58,7 +58,7 @@ struct DemoCasesTests {
             2: ["long-and-short", "ten-thousand", "heights", "single", "own-picture", "no-pulse", "height-changes", "item-deleted", "new-neighbor"],
             3: ["edges"], 4: ["escape", "outside", "own-place"], 5: ["controls"],
             6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
-            8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 43: ["own-look"], 44: ["decorated-picture"], 45: ["told-of-the-drag"], 47: ["menu"], 52: ["rules-of-the-app"],
+            8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 43: ["own-look"], 44: ["decorated-picture"], 45: ["told-of-the-drag"], 47: ["menu"], 50: ["reactions"], 52: ["rules-of-the-app"],
         ])
     }
 
@@ -77,6 +77,7 @@ struct DemoCasesTests {
         #expect(try filled("own-look") == [true, false, true] && !demoCase("own-look").lists.secondList.isEmpty)
         #expect(DemoCase.all.filter(\.look.hasOwnLook).map(\.id) == ["own-look"])
         #expect(DemoCase.all.filter(\.look.hasDecoratedPicture).map(\.id) == ["decorated-picture"])
+        #expect(DemoCase.all.filter(\.look.hasReactions).map(\.id) == ["reactions"])
     }
 
     /// A drag by hand can be compared with one of `--measure --heights mixed`.

@@ -14,15 +14,31 @@ nonisolated public enum LazyReorderGroupClosing: Hashable, Sendable {
     case afterPointerLeaves(Duration)
 }
 
-/// What a ``LazyReorderHeading`` is told of the drag.
-nonisolated public struct LazyReorderHeadingState: Hashable, Sendable {
+/// What a ``LazyReorderHeading`` is told of the drag. It is read when you ask: a heading that reads only one of the
+/// values is evaluated when that one changes.
+public struct LazyReorderHeadingState {
+    let status: GroupDragStatus?
+
     /// The group is open because the item was held on its heading: its arrow can point as for a group that is open. The
     /// library shows the rows, your app need not do anything.
-    public let isOpenedByDrag: Bool
-    /// The item is over the heading of this group, which is closed or empty. A drop there goes into the group, except
-    /// with `acceptsDrop: false`, or when the item is in this group already: then it moves nothing. `false` over a group
-    /// that refuses the item with its `acceptsDrop`, or with the `allowsMove:` of the container.
-    public let isTargeted: Bool
+    public var isOpenedByDrag: Bool { status?.isOpenedByDrag == true }
+
+    /// The item is over the heading of this group, which is closed or empty. Also where the group refuses the item, or
+    /// its heading takes no drop: ``acceptsHeldItem`` says whether it does. It follows the drag a frame after the line,
+    /// and is `false` for the heading of an open group, which is no place.
+    public var isTargeted: Bool {
+        status?.noteRead(ofAcceptance: false)
+        return status?.isHeadingTargeted == true
+    }
+
+    /// An item is held, and a drop on this heading would put it into the group: the group is closed or empty, its
+    /// ``LazyReorderForEach`` has `isOpen:`, its heading takes drops (`acceptsDrop` of
+    /// `lazyReorderHeadingBehavior`), and neither `acceptsDrop` of the group nor `allowsMove:` of the container says no.
+    /// In the group of the item it is `true` too, though a drop there moves nothing.
+    public var acceptsHeldItem: Bool {
+        status?.noteRead(ofAcceptance: true)
+        return status?.acceptsHeldItemByHeading == true
+    }
 }
 
 /// What the headings in a view do with a held item.

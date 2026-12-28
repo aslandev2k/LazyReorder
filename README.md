@@ -27,6 +27,7 @@ own instead, so that it decides how an item lands. [Which one to take](#lazyreor
 - Leaves clicks, buttons, text fields and menus in a row as they are.
 - Makes the same move without a drag, for a menu, a key or a test of your app.
 - Locks single items, and drags by a handle.
+- Hands your own views [what the drag does](#what-your-views-can-show): a border around a column, a group that refuses.
 - [Tells your app](#following-a-drag), if it asks, when an item is held, which group it is over and how the drag ended.
 - Shows a pulse around the item on a drop, but not with Reduce Motion.
 - Takes the [look of your app](#the-look-of-a-drag) for the line, the row left behind, the background of a group and the pulse.
@@ -292,7 +293,7 @@ ScrollView {
                     group.isOpen.toggle()
                 } label: {
                     Label(group.title, systemImage: group.isOpen || heading.isOpenedByDrag ? "chevron.down" : "chevron.right")
-                        .bold(heading.isTargeted)
+                        .bold(heading.isTargeted && heading.acceptsHeldItem)
                 }
                 .buttonStyle(.plain)
             }
@@ -320,8 +321,9 @@ ScrollView {
   `move.apply` puts it at the end.
 - An item that is held on the heading for a second opens the group for the time of the drag, and can be dropped between
   its rows, or in the space of an empty one. `heading.isOpenedByDrag` says so, for your arrow.
-- `heading.isTargeted` says that the item is over the heading of a closed or empty group. A drop there moves nothing
-  with `acceptsDrop: false`, or when the item is in that group already.
+- `heading.isTargeted` says that the item is over the heading of a closed or empty group, and
+  `heading.acceptsHeldItem` whether a drop there puts it into the group: see [What your views can show](#what-your-views-can-show).
+  A drop moves nothing with `acceptsDrop: false`, or when the item is in that group already.
 - `lazyReorderHeadingBehavior(opensGroupAfter:closesGroup:acceptsDrop:)` goes around the headings and sets it, both on by
   default: `opensGroupAfter: nil` opens no group, and `acceptsDrop: false` takes no drop. `closesGroup:` says when an opened
   group closes: `.whenDragEnds` at the end of the drag, `.whenPointerLeaves` as soon as the pointer leaves it,
@@ -426,7 +428,8 @@ struct Board: View {
 - An item is dropped only where `canDrag`, `acceptsDrop` and `allowsMove` all say yes. Its own place is never asked about,
   the rest of its own group is.
 - It is asked when the pointer means another move, again when your data have changed, and once more at the release, not on
-  each movement. Over the heading of a closed or empty group it is asked about the end of that group, with
+  each movement. A view that [reads whether a group takes the item](#what-your-views-can-show) has it asked about the end of
+  that group too. Over the heading of a closed or empty group it is asked about the end of that group, with
   `move.wasDroppedOnHeading`, and a group that it refuses does not open.
 - The list scrolls while it is asked: answer at once, change nothing in it, and look nothing up over the network. A rule
   that has to wait for a server is not for this.
@@ -558,10 +561,136 @@ struct MenuListWithoutGroups: View {
 }
 ```
 
+## What your views can show
+
+A column with a border, a heading that turns red where it refuses, words of its own in an empty group. A
+`LazyReorderGroupReader` hands your view what the drag does with one group, and `LazyReorderHeading` hands the same to
+a heading. Here each column has a border, red where it takes no draft, and the library's own background of an empty
+group is off:
+
+```swift
+struct MarkedColumns: View {
+    @State private var columns = parts
+
+    var body: some View {
+        HStack {
+            ForEach(columns) { column in
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(column.items, in: column.id, acceptsDrop: { !$0.isDraft }) { item in
+                            Row(item: item)
+                        } empty: {
+                            LazyReorderGroupReader(of: column.id) { group in
+                                Text(group.isTargeted && !group.acceptsHeldItem ? "Not here" : "No items")
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                    }
+                }
+                .background {
+                    LazyReorderGroupReader(of: column.id) { group in
+                        // Blue where the item would land, faint where it could, red where the column refuses it.
+                        RoundedRectangle(cornerRadius: 8).stroke(
+                            group.isTargeted ? group.acceptsHeldItem ? Color.blue : .red : group.acceptsHeldItem ? .blue.opacity(0.2) : .clear,
+                            lineWidth: 2
+                        )
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+            move.apply(to: &columns, items: \.items)
+        }
+        .lazyReorderStyle(targetedGroupBackgroundColor: .clear)
+    }
+}
+```
+
+In a list without groups the reader takes no id:
+
+```swift
+struct MarkedList: View {
+    @State private var items = parts[0].items
+
+    var body: some View {
+        ScrollView {
+            LazyVStack {
+                LazyReorderForEach(items) { item in
+                    Row(item: item)
+                }
+            }
+        }
+        .background {
+            LazyReorderGroupReader { group in
+                Color.blue.opacity(group.isTargeted ? 0.05 : 0)
+            }
+        }
+        .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+    }
+}
+```
+
+The heading of a closed or empty group, which [takes the item](#closed-and-empty-groups) itself:
+
+```swift
+struct MarkedHeadings: View {
+    @State private var groups = parts
+
+    var body: some View {
+        ScrollView {
+            LazyVStack {
+                ForEach(groups) { group in
+                    LazyReorderHeading(of: group.id) { heading in
+                        Text(group.title)
+                            .bold(heading.isTargeted && heading.acceptsHeldItem)
+                            .foregroundStyle(heading.isTargeted && !heading.acceptsHeldItem ? Color.red : .primary)
+                    }
+                    LazyReorderForEach(group.items, in: group.id, isOpen: group.isOpen, acceptsDrop: { !$0.isDraft }) { item in
+                        Row(item: item)
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+            move.apply(to: &groups, items: \.items)
+        }
+    }
+}
+```
+
+| Value | `true` |
+| --- | --- |
+| `group.isTargeted` | the pointer means a place in this group: a row, its space, or its heading while that takes items. Also where the group refuses the item |
+| `group.acceptsHeldItem` | an item is held and this group takes it: where the pointer is, or, while the pointer is elsewhere, at its end |
+| `heading.isTargeted` | the item is over the heading of a closed or empty group, also one that refuses it |
+| `heading.acceptsHeldItem` | a drop on this heading puts the item into the group |
+| `heading.isOpenedByDrag` | the group is open because the item was held on its heading |
+
+- All are `false` while nothing is held. In the item's own group `acceptsHeldItem` is `true` too, though a drop in its own
+  place moves nothing.
+- A view that reads `acceptsHeldItem` of a group the pointer is not in makes the library ask about the end of that group:
+  `acceptsDrop`, and `allowsMove:` with a move to there. Only groups whose views are built are asked, once each, and
+  again when your data have changed or a list is built, as while a list scrolls. A group whose rows have never been built,
+  as one far off screen, is `false` until they are.
+- The values follow the line a frame later, at most once a frame, and only for the newest place: what was passed on the way
+  is never told. At the end of the drag all are taken back in the first frame, with no animation.
+- A reader whose group the item was in, and left, is built anew at the end of the drag, so that nothing of an animation is
+  left: its `@State` is lost then. A heading is not, nor a reader with a `LazyReorderForEach` in it: there an animation
+  that began before the release runs out.
+
+To keep a reaction light:
+
+- Put the reader in the `background` or an `overlay` of a view, not around it: then only what it shows is evaluated. An
+  overlay needs `.allowsHitTesting(false)`: one that takes clicks keeps the list from scrolling at its edges.
+- Read only what you show. A view that reads one value is evaluated only when that one changes.
+- Change paint, such as a color, an opacity or a border, not size: a row that moves under the pointer changes where the
+  item lands.
+- Answer at once: your closure runs on the main thread, and the picture stands still while it works.
+
 ## Following a drag
 
-Your app can be told of each drag, to mark the column an item is over, to show a bar while one is held, or to note how
-drags end. Give the container `onDragChange:`. It is given a `LazyReorderDrag`, which says all there is to know each time:
+Your app can be told of each drag, to show a bar while an item is held, or to note how drags end. To mark a column or a
+heading, [let the view read it](#what-your-views-can-show). Give the container `onDragChange:`. It is given a `LazyReorderDrag`, which says all there is to know each time:
 
 ```swift
 @Observable final class BoardDrag {
@@ -732,7 +861,7 @@ HStack {
         ScrollView {
             LazyVStack {
                 LazyReorderHeading(of: column.id) { heading in
-                    Text(column.title).bold(heading.isTargeted)
+                    Text(column.title).bold(heading.isTargeted && heading.acceptsHeldItem)
                 }
                 .lazyReorderStyle(targetedGroupBackgroundColor: .clear)
                 LazyReorderForEach(column.items, in: column.id, isOpen: column.isOpen) { item in
@@ -753,7 +882,8 @@ HStack {
   the rows of its old group.
 - The row left behind has the look of its own list. The line, the background and the pulse have that of the place they are at.
 - The background lies over what is there, so a color that lets nothing through hides it: give it an opacity, such as
-  `.blue.opacity(0.2)`. `.clear` draws none, and `heading.isTargeted` is told all the same.
+  `.blue.opacity(0.2)`. `.clear` draws none, and your views
+  [are told all the same](#what-your-views-can-show).
 
 | What is seen of a drag | As it is | How to change it, or why it is fixed |
 | --- | --- | --- |

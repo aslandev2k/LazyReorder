@@ -30,6 +30,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     private let empty: () -> Empty
     @State private var record = GroupRecord<Data.Element.ID>()
     @Environment(DragState<Data.Element.ID, GroupID>.self) private var state: DragState<Data.Element.ID, GroupID>?
+    @Environment(\.groupReader) private var reader
 
     /// The rows of one group of a list.
     /// - Parameters:
@@ -51,7 +52,8 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     movement. Refused, the group shows no line and takes nothing. It is not asked about an item of its own:
     ///     within its group an item can always be moved, unless the `allowsMove` of `lazyReorderContainer` says no,
     ///     which also says which place in a group an item may take. Left out: every item may. An item of another type
-    ///     than those of this group is refused without asking, but taken where this is left out.
+    ///     than those of this group is refused without asking, but taken where this is left out. Where a view reads
+    ///     `acceptsHeldItem` of this group or of its heading, it is asked from the start of the drag on.
     ///   - row: the row of one item: one view, of the same type in all groups. A row whose item goes to another
     ///     group of its list is kept, with its focus and its state, and SwiftUI leaves it in what is around the rows
     ///     of its old group. So what differs from group to group, such as `.foregroundStyle` or `.padding`, belongs
@@ -86,6 +88,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         let _ = record.updateCount += 1
         let _ = record.isOpen = isOpen
         let _ = state?.updateItems(record, for: groupID)
+        let _ = reader?.noteRows()
         // Only a group that opted in asks, and is evaluated when the held item opens or closes it.
         let headed = isOpen == nil ? nil : state?.headings.status(of: groupID)
         let _ = headed?.groupRecord = record

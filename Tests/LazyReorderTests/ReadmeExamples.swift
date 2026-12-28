@@ -104,7 +104,7 @@ extension Readme {
                                     group.isOpen.toggle()
                                 } label: {
                                     Label(group.title, systemImage: group.isOpen || heading.isOpenedByDrag ? "chevron.down" : "chevron.right")
-                                        .bold(heading.isTargeted)
+                                        .bold(heading.isTargeted && heading.acceptsHeldItem)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -328,7 +328,7 @@ extension Readme {
                         ScrollView {
                             LazyVStack {
                                 LazyReorderHeading(of: column.id) { heading in
-                                    Text(column.title).bold(heading.isTargeted)
+                                    Text(column.title).bold(heading.isTargeted && heading.acceptsHeldItem)
                                 }
                                 .lazyReorderStyle(targetedGroupBackgroundColor: .clear)
                                 LazyReorderForEach(column.items, in: column.id, isOpen: column.isOpen) { item in
@@ -458,6 +458,86 @@ extension Readme {
                     } preview: { item in
                         Text(item.title).padding(8).background(.tint, in: .capsule)
                     }
+            }
+        }
+
+        struct MarkedColumns: View {
+            @State private var columns = parts
+
+            var body: some View {
+                HStack {
+                    ForEach(columns) { column in
+                        ScrollView {
+                            LazyVStack {
+                                LazyReorderForEach(column.items, in: column.id, acceptsDrop: { !$0.isDraft }) { item in
+                                    Row(item: item)
+                                } empty: {
+                                    LazyReorderGroupReader(of: column.id) { group in
+                                        Text(group.isTargeted && !group.acceptsHeldItem ? "Not here" : "No items")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                }
+                            }
+                        }
+                        .background {
+                            LazyReorderGroupReader(of: column.id) { group in
+                                // Blue where the item would land, faint where it could, red where the column refuses it.
+                                RoundedRectangle(cornerRadius: 8).stroke(
+                                    group.isTargeted ? group.acceptsHeldItem ? Color.blue : .red : group.acceptsHeldItem ? .blue.opacity(0.2) : .clear,
+                                    lineWidth: 2
+                                )
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+                    move.apply(to: &columns, items: \.items)
+                }
+                .lazyReorderStyle(targetedGroupBackgroundColor: .clear)
+            }
+        }
+
+        struct MarkedList: View {
+            @State private var items = parts[0].items
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(items) { item in
+                            Row(item: item)
+                        }
+                    }
+                }
+                .background {
+                    LazyReorderGroupReader { group in
+                        Color.blue.opacity(group.isTargeted ? 0.05 : 0)
+                    }
+                }
+                .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+            }
+        }
+
+        struct MarkedHeadings: View {
+            @State private var groups = parts
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        ForEach(groups) { group in
+                            LazyReorderHeading(of: group.id) { heading in
+                                Text(group.title)
+                                    .bold(heading.isTargeted && heading.acceptsHeldItem)
+                                    .foregroundStyle(heading.isTargeted && !heading.acceptsHeldItem ? Color.red : .primary)
+                            }
+                            LazyReorderForEach(group.items, in: group.id, isOpen: group.isOpen, acceptsDrop: { !$0.isDraft }) { item in
+                                Row(item: item)
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+                    move.apply(to: &groups, items: \.items)
+                }
             }
         }
 

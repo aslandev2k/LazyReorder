@@ -33,6 +33,9 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var hasOwnLook = false
     /// The app has a rule for every place, see ``DemoLists/allowsMove(_:_:)``.
     var hasMoveRules = false
+    /// Views of the app show what the drag does: a border around a list, words in an empty group and in a heading. The
+    /// library draws no background then.
+    var hasReactions = false
 }
 
 /// Something that happens to the list while an item is held.
@@ -296,6 +299,19 @@ extension DemoCase {
                     rows(6..<8, group: 2, name: "Done", pinned: [6])
                 ),
                 look: DemoLook(hasSecondList: false, hasMoveRules: true)
+            ),
+        ]),
+        DemoCaseSection(title: "Views of the App", cases: [
+            DemoCase(
+                id: "reactions", title: "Views that answer a held item",
+                toTry: "Hold an item over its own group, over the empty Group 2, on the heading of Group 3 and over the list on the right, which takes none. Drop it, or press Esc.",
+                toExpect: "The list the item is over has a border, red where the group under the pointer refuses it. The empty group says so in words, the heading of a closed group by its color, and the library draws no background. All of it is gone at once after the drop.",
+                standards: ["5.1", "5.2"], issue: 50, worksWithSystem: false,
+                lists: DemoLists(
+                    firstList: [rows(0..<5, group: 0), rows(5..<5, group: 1), rows(5..<10, group: 2, isOpen: false)],
+                    secondList: [rows(100..<105, group: 3, name: "Takes no items", takesItems: false)]
+                ),
+                look: DemoLook(foldsGroups: true, hasReactions: true)
             ),
         ]),
         DemoCaseSection(title: "Locks and Handles", cases: [

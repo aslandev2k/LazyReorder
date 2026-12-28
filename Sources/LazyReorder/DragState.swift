@@ -155,8 +155,17 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     @ObservationIgnored var groupsOpenedByDrag: [GroupID: OpenedGroup] = [:]
     /// What the last release has left to do, see `drop`.
     @ObservationIgnored private var pendingFinish: Once?
-    /// The group whose heading was told that the item is over it.
-    @ObservationIgnored var targetedHeadingGroup: GroupID?
+    /// Counts how often the line, a background or what there is to tell has changed.
+    @ObservationIgnored private var placeChangeCount = 0
+    /// The group whose heading is under the pointer, also one that takes nothing, as it was last looked for.
+    @ObservationIgnored private var headingGroupUnderPointer: GroupID?
+    /// Whether a group that the pointer is not in takes the held item at its end: asked once, and again when outdated.
+    @ObservationIgnored private var endAnswers: [GroupID: EndAnswer] = [:]
+    @ObservationIgnored private let endWatchStopper = WatchStopper()
+    /// Whether answers were let go of whose watches are still to be ended.
+    @ObservationIgnored private var hasDroppedEndAnswers = false
+    /// The groups opened by the drag whose heading still takes the item, as it was last looked for.
+    @ObservationIgnored private var openedGroupsTakingByHeading: Set<GroupID> = []
     /// How long the item has been on a heading, and what looks again when a pointer stands still there long enough.
     @ObservationIgnored var headingHold = HeadingHold<GroupID>()
     @ObservationIgnored var headingOpenTask: Task<Void, Never>?
@@ -221,6 +230,8 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     @ObservationIgnored private var dragChangeTask: Task<Void, Never>?
 
     #if DEBUG
+    /// How often the drag was told, to the views of the app or to `onDragChange`: a test counts it.
+    @ObservationIgnored private(set) var tellingCount = 0
     /// How often the wrapper of a row was evaluated: a test counts it.
     @ObservationIgnored var rowEvaluationCount = 0
     /// How often a row told its place: a test counts it.
@@ -249,6 +260,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
 
     init() {
         headings.didChange = { [weak self] in self?.headingChanged($0) }
+        headings.reading.didReadMore = { [weak self] in self?.scheduleDragChange() }
     }
 
     // MARK: Rows and groups
@@ -265,6 +277,8 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         if !rowRecords.isEmpty { scheduleRowUpdate(for: id) }
         if heldItemID != nil, heldGroupID == id { Task { letGoIfDeleted() } }
         outdateDropAnswer()
+        // A view may read about this group, which was not known until now, or what takes the item for it has changed.
+        if heldItemID != nil, headings.reading.isRead { scheduleDragChange() }
         #if DEBUG
         // Later: the container may be told of a new group after its rows are.
         if !groupOrder.contains(id), !hasWarnedOfUnknownGroup { Task { warnIfUnknownGroup(id) } }
@@ -297,6 +311,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         groupsOpenedByDrag = groupsOpenedByDrag.filter { headings.statusByGroup[$0.key] != nil }
         if heldItemID != nil {
             dropAnswer = nil
+            outdateEndAnswers()
             Task {
                 letGoIfDeleted()
                 findPlace()
@@ -315,6 +330,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     /// What the app answered with may have changed: the place under the pointer is looked at again, in the next turn. With
     /// no `allowsMove` and nothing that was asked, there is nothing to do. Safe to call while views are updated.
     private func outdateDropAnswer() {
+        outdateEndAnswers()
         guard isDragActive, dropAnswer != nil || allowsMove != nil else { return }
         dropAnswer = nil
         isDropAnswerOutdated = true
@@ -1052,15 +1068,29 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     func findPlace() {
         guard heldItemID != nil, isDropFeedbackShown else { return }
         let underPointer = targetUnderPointer, new = dropTarget(underPointer)
-        if line != new?.line { line = new?.line }
+        if line != new?.line {
+            line = new?.line
+            placeChangeCount += 1
+        }
         let targeted = targetedGroup(underPointer, takenBy: new)
         var painted = new?.highlight
         if case .heading = new, !targeted.acceptsHeldItem { painted = nil }
-        if highlight != painted { highlight = painted }
+        if highlight != painted {
+            highlight = painted
+            placeChangeCount += 1
+        }
         updateTargetLook(new)
-        updateTargetedHeading(new, underPointer: underPointer)
-        if targetedGroup != targeted {
+        updateOpenedGroups(new, underPointer: underPointer)
+        var heading: GroupID?
+        if case .heading(let group, _) = underPointer { heading = group }
+        // What the heading of a group that the drag opened takes changes too, as its rows come.
+        let openedTaking = Set(groupsOpenedByDrag.keys.filter(takesByHeading))
+        let isHeadingChanged = heading != headingGroupUnderPointer || openedTaking != openedGroupsTakingByHeading
+        headingGroupUnderPointer = heading
+        openedGroupsTakingByHeading = openedTaking
+        if targetedGroup != targeted || isHeadingChanged {
             targetedGroup = targeted
+            placeChangeCount += 1
             scheduleDragChange()
         }
     }
@@ -1080,17 +1110,26 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
 
     // MARK: What the app is told of the drag
 
-    /// The one question whether there is something to work out for somebody: with nobody who listens, nothing is told.
-    private var isAnyoneToldOfDrag: Bool { onDragChange != nil }
+    /// The one question whether there is something to work out for somebody: with nobody who listens and no view that
+    /// reads, nothing is told.
+    private var isAnyoneToldOfDrag: Bool { onDragChange != nil || headings.reading.isRead }
 
-    /// Tells of the drag a frame later, only the newest. So no turn that takes the picture or moves the line has the app's
-    /// work too, and the app is never told from inside a layout, where `findPlace` runs.
-    private func scheduleDragChange() {
+    /// Tells of the drag a frame later, only the newest: the views of the app that read it, and then `onDragChange`. So
+    /// no turn that takes the picture or moves the line has the app's work too, and the app is never told from inside a
+    /// layout, where `findPlace` runs.
+    func scheduleDragChange() {
         guard isAnyoneToldOfDrag, dragChangeTask == nil, isDragActive, isDropFeedbackShown else { return }
         let framesPerSecond = overlay?.window?.screen?.maximumFramesPerSecond ?? 0
         let frame: Duration = framesPerSecond > 0 ? .seconds(1) / framesPerSecond : .milliseconds(8)
         dragChangeTask = Task { [weak self] in
             try? await Task.sleep(for: frame)
+            // What has just changed is drawn first, so that a slow view of the app is never part of the same update as the
+            // line. So it goes on once the main run loop has made a whole pass with no change of the place.
+            var seen: Int?
+            while !Task.isCancelled, let count = self?.placeChangeCount, count != seen {
+                seen = count
+                await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+            }
             guard !Task.isCancelled, let self else { return }
             dragChangeTask = nil
             tellDragChange()
@@ -1099,8 +1138,12 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
 
     private func tellDragChange() {
         guard isDragActive, isDropFeedbackShown, let heldItemID else { return }
+        #if DEBUG
+        tellingCount += 1
+        #endif
         _ = isHeldThere()
-        guard let source = heldItemPlace ?? toldDrag?.source,
+        if headings.reading.isRead { tellViews() }
+        guard onDragChange != nil, let source = heldItemPlace ?? toldDrag?.source,
               let drag = Drag.dragToTell(after: toldDrag, itemID: heldItemID, source: source, targeted: targetedGroup) else { return }
         toldDrag = drag
         // Last: the app may end the drag in it, as by opening a window.
@@ -1119,15 +1162,95 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     ///   - isReleasedOverGroup: whether the button went up over a group, also one that does not take the item. `false` for
     ///     a cancel.
     ///   - targeted: what the begin says of a drag so short that it was not told yet.
-    /// - Returns: the begin, where that was not told, and the end. `nil`: nobody is told, or nothing was and the item is gone.
-    private func dragEnd(completedMove: Move?, isReleasedOverGroup: Bool, targeted: TargetedGroup<GroupID>) -> (begin: Drag?, end: Drag)? {
-        guard isAnyoneToldOfDrag, let heldItemID else { return nil }
+    ///   - isRefusedSinceRelease: the app said no only after the release: `targeted` is that answer, and is told first
+    ///     where another one was told last.
+    /// - Returns: what is still to be told before the end, the begin or that change, and the end. `nil`: nobody is told,
+    ///   or nothing was and the item is gone.
+    private func dragEnd(
+        completedMove: Move?, isReleasedOverGroup: Bool, targeted: TargetedGroup<GroupID>, isRefusedSinceRelease: Bool = false
+    ) -> (before: Drag?, end: Drag)? {
+        guard onDragChange != nil, let heldItemID else { return nil }
         let isThere = isHeldThere()
         guard let source = completedMove?.source ?? heldItemPlace ?? toldDrag?.source else { return nil }
-        let begin = toldDrag == nil ? Drag.dragToTell(after: nil, itemID: heldItemID, source: source, targeted: targeted) : nil
-        guard let lastTold = toldDrag ?? begin else { return nil }
+        let before = toldDrag == nil || isRefusedSinceRelease ? Drag.dragToTell(after: toldDrag, itemID: heldItemID, source: source, targeted: targeted) : nil
+        guard let lastTold = before ?? toldDrag else { return nil }
         let event: LazyReorderDragEvent = completedMove != nil ? .dropped : isReleasedOverGroup && isThere ? .droppedWithoutMove : .cancelled
-        return (begin, lastTold.ended(event, source: source, completedMove: completedMove))
+        return (before, lastTold.ended(event, source: source, completedMove: completedMove))
+    }
+
+    // MARK: What the views of the app read
+
+    /// Tells the group and the heading under the pointer, and whether each group that was read takes the held item.
+    /// Only what differs is written.
+    private func tellViews() {
+        // Not where the answers were let go of, which is often while a list is evaluated: that would then depend on the
+        // count, and be evaluated again when it is next counted up.
+        if hasDroppedEndAnswers {
+            hasDroppedEndAnswers = false
+            endWatchStopper.stoppedWatchCount += 1
+        }
+        let built = headings.builtGroups()
+        for (group, status) in headings.statusByGroup where status.isRead {
+            let isTargeted = group == targetedGroup.groupID
+            // Only a view that is built is asked for: nil leaves what the others have.
+            var accepts: Bool?
+            if isTargeted {
+                accepts = targetedGroup.acceptsHeldItem
+            } else if status.isAcceptanceRead, built.contains(group) {
+                accepts = acceptsHeldItemAtEnd(of: group)
+            }
+            status.tell(
+                isGroupTargeted: isTargeted, acceptsHeldItemAsGroup: accepts, isHeadingTargeted: group == headingGroupUnderPointer,
+                acceptsHeldItemByHeading: accepts.map { $0 && takesByHeading(group) && status.settings.acceptsDrop }
+            )
+        }
+    }
+
+    /// Whether a group would take the held item at its end, which is where a drop on its heading goes too.
+    private func acceptsHeldItemAtEnd(of group: GroupID) -> Bool {
+        guard let heldItemID, let heldGroupID, let heldIndex, groupOrder.contains(group), let known = items(of: group) else { return false }
+        let status = headings.status(of: group)
+        let isByHeading = groupRecords[group]?.isOpen != nil && shownCount(of: group) == 0 && !status.isOpenedByDrag
+        // With no heading that takes it, such a group takes nothing.
+        if isByHeading, !status.hasHeading || !status.settings.acceptsDrop { return false }
+        let canTake = group == heldGroupID ? nil : known.acceptsDrop
+        guard canTake != nil || allowsMove != nil else { return true }
+        if let answer = endAnswers[group] { return answer.isAllowed }
+        guard let item = items(of: heldGroupID)?.item(heldIndex) else { return false }
+        // No move: the item is there already, and its own place is never refused.
+        let move = allowsMove == nil ? nil : makeMove(of: heldItemID, toOffset: known.count, in: group, isOnHeading: isByHeading)
+        let answer = EndAnswer()
+        answer.isAllowed = withObservationTracking {
+            _ = endWatchStopper.stoppedWatchCount
+            return (canTake?(item) ?? true) && (move.map { allowsMove?(item, $0) ?? true } ?? true)
+        } onChange: { [weak self, weak answer] in
+            guard answer != nil else { return }
+            // Told before the change: a turn later it is made.
+            Task { @MainActor [weak self, weak answer] in
+                guard answer != nil else { return }
+                self?.outdateDropAnswer()
+            }
+        }
+        endAnswers[group] = answer
+        return answer.isAllowed
+    }
+
+    /// What the app answered about the ends of groups may have changed. Safe to call while views are updated.
+    private func outdateEndAnswers() {
+        guard !endAnswers.isEmpty else { return }
+        // Let go of first: their watches then do nothing as they end.
+        endAnswers = [:]
+        hasDroppedEndAnswers = true
+        scheduleDragChange()
+    }
+
+    /// The drag is over: nothing is set for any view, in this same update, and nothing of it is animated.
+    private func takeBackFromViews() {
+        let told = headings.statusByGroup.values.filter(\.isTold)
+        guard !told.isEmpty else { return }
+        disableAnimationsUntilDrawn()
+        headings.renewReadersThatTookBack()
+        for status in told { status.takeBack() }
     }
 
     /// The button went up. The order, the picture, the line and the row change in one update, with
@@ -1169,9 +1292,10 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
             // place are looked for again, while the drag still says where the item was. Its own place stays no move.
             var made = isLater && madeAtRelease != nil ? target.flatMap { makeMove(of: heldItemID, at: $0) } : madeAtRelease
             // Another move by now: the app is asked about that one too.
+            var isRefusedSinceRelease = false
             if let target, made != nil, made != madeAtRelease {
                 dropAnswer = nil
-                if !isDropAllowed(at: target) { made = nil }
+                if !isDropAllowed(at: target) { (made, isRefusedSinceRelease) = (nil, true) }
             }
             if listsAtRelease != nil || made != nil { disableAnimationsUntilDrawn() }
             if made != nil {
@@ -1196,10 +1320,13 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
             withTransaction(still) {
-                let told = dragEnd(completedMove: made, isReleasedOverGroup: underPointer != nil, targeted: targetedGroup(underPointer, takenBy: target))
+                let told = dragEnd(
+                    completedMove: made, isReleasedOverGroup: underPointer != nil,
+                    targeted: targetedGroup(underPointer, takenBy: isRefusedSinceRelease ? nil : target), isRefusedSinceRelease: isRefusedSinceRelease
+                )
                 resetDrag()
                 // Only now that nothing is held: what the app does in it can cancel nothing then.
-                if let begin = told?.begin { onDragChange?(begin) }
+                if let before = told?.before { onDragChange?(before) }
                 if let made {
                     lastDrop = (heldItemID, made.destination.groupID, groupRecords[made.destination.groupID]?.lastFoundIndex ?? 0)
                     move(made)
@@ -1373,6 +1500,11 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
             ),
             wasDroppedOnHeading: isOnHeading
         )
+    }
+
+    /// What the app said of the end of one group.
+    private final class EndAnswer {
+        var isAllowed = false
     }
 
     /// Runs once, later in this turn but before anything of it is drawn. In a gesture's own update the rows
@@ -1754,7 +1886,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
             withTransaction(still) {
                 let told = dragEnd(completedMove: nil, isReleasedOverGroup: false, targeted: targetedGroup)
                 resetDrag()
-                if let begin = told?.begin { onDragChange?(begin) }
+                if let before = told?.before { onDragChange?(before) }
                 if let end = told?.end { onDragChange?(end) }
             }
             if let listsAtRelease { _ = restoreLists(listsAtRelease) }
@@ -1777,12 +1909,18 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
         dragChangeTask = nil
         toldDrag = nil
         targetedGroup = TargetedGroup()
+        headingGroupUnderPointer = nil
+        openedGroupsTakingByHeading = []
+        takeBackFromViews()
         heldItemID = nil
         heldGroupID = nil
         heldIndex = nil
         dropAnswer = nil
         isDropAnswerOutdated = false
         watchStopper.stoppedWatchCount += 1
+        endAnswers = [:]
+        hasDroppedEndAnswers = false
+        endWatchStopper.stoppedWatchCount += 1
         isDropFeedbackShown = false
         heldPicture = nil
         grabPointsOfRowPictures = []

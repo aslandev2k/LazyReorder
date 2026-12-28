@@ -32,8 +32,9 @@ extension View {
     ///     ``LazyReorderForEach`` and this one all say yes. It is asked when the pointer means another move, again when
     ///     your lists or what it read have changed, and at the release, never for a movement within one place; data that
     ///     SwiftUI is not told of count from the next of those on. The list scrolls while it is asked, so answer at once,
-    ///     change nothing in it and look nothing up over the network. For a move that your app makes itself, as from a
-    ///     menu, ask the same function. `nil`, as here by default: every move may be made.
+    ///     change nothing in it and look nothing up over the network. Where a view reads `acceptsHeldItem` of a group or
+    ///     of its heading, it is also asked about the end of that group, while the pointer is elsewhere. For a move that
+    ///     your app makes itself, as from a menu, ask the same function. `nil`, as here by default: every move may be made.
     ///   - onDragChange: told when an item is taken, when it comes to another group or to none, and how the drag ended:
     ///     never on each pointer move. Each time it says all there is to know, as a ``LazyReorderDrag``. The end is told
     ///     right after `move`, in the same update. `nil`, as here by default: nobody is told. While an item is held, do
@@ -182,9 +183,11 @@ extension View {
     ///     ``LazyReorderForEach`` and this one all say yes. It is asked when the pointer means another move, again when
     ///     your lists or what it read have changed, and at the release, never for a movement within one place; data that
     ///     SwiftUI is not told of count from the next of those on. The list scrolls while it is asked, so answer at once,
-    ///     change nothing in it and look nothing up over the network. For a move that your app makes itself, as from a
-    ///     menu, ask the same function. Over the heading of a closed or an empty group it is asked about the end of that
-    ///     group, with `wasDroppedOnHeading`. `nil`, as here by default: every move may be made.
+    ///     change nothing in it and look nothing up over the network. Where a view reads `acceptsHeldItem` of a group or
+    ///     of its heading, it is also asked about the end of that group, while the pointer is elsewhere. For a move that
+    ///     your app makes itself, as from a menu, ask the same function. Over the heading of a closed or an empty group it
+    ///     is asked about the end of that group, with `wasDroppedOnHeading`. `nil`, as here by default: every move may be
+    ///     made.
     ///   - onDragChange: told when an item is taken, when it comes to another group or to none, and how the drag ended:
     ///     never on each pointer move. Each time it says all there is to know, as a ``LazyReorderDrag``. The end is told
     ///     right after `move`, in the same update. `nil`, as here by default: nobody is told. While an item is held, do

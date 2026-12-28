@@ -47,7 +47,8 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
     /// The heading of one group of a list, which is told what the drag does with that group.
     /// - Parameters:
     ///   - groupID: the group it heads, an id of the same type as those given to `lazyReorderContainer(for:in:)`.
-    ///   - content: the heading: one view. It is evaluated anew when what it is told changes.
+    ///   - content: the heading: one view. It is evaluated anew when a value it has read changes. Change the paint in it,
+    ///     not the size: rows that move under the pointer change the place the item would land.
     public init(of groupID: GroupID, @ViewBuilder content: @escaping (LazyReorderHeadingState) -> Content) {
         self.groupID = groupID
         self.content = content
@@ -64,7 +65,7 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
         let _ = headed?.settings = settings
         let _ = headed?.look = look
         let _ = headed?.hasHeading = true
-        let state = LazyReorderHeadingState(isOpenedByDrag: headed?.isOpenedByDrag == true, isTargeted: headed?.isTargeted == true)
+        let state = LazyReorderHeadingState(status: headed)
         // As one view, also when the app gives two: each would tell of a place of its own.
         VStack(spacing: 0) { content(state) }
             .onDrawnPlaceChange(in: ContainerSpace()) { place in
@@ -108,8 +109,12 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
 /// container puts this into the environment too, typed by the ids of the groups alone.
 @Observable final class HeadingRegistry<GroupID: Hashable & Sendable> {
     @ObservationIgnored private(set) var records: [ObjectIdentifier: HeadingRecord<GroupID>] = [:]
-    /// What is told to the heading and the rows of each group that was asked about.
+    /// What is told to the heading, the readers and the rows of each group that was asked about.
     @ObservationIgnored private(set) var statusByGroup: [GroupID: GroupDragStatus] = [:]
+    /// Whether any view of the app reads of the drag.
+    @ObservationIgnored let reading = DragReading()
+    /// The `LazyReorderGroupReader`s that are there.
+    @ObservationIgnored private var readers: [ObjectIdentifier: (record: Weak<GroupReaderRecord>, group: GroupID)] = [:]
     /// Told when a heading came, went or moved.
     @ObservationIgnored var didChange: ((HeadingRecord<GroupID>) -> Void)?
 
@@ -118,20 +123,57 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
 
     func status(of id: GroupID) -> GroupDragStatus {
         if let group = statusByGroup[id] { return group }
-        let group = GroupDragStatus()
+        let group = GroupDragStatus(reading: reading)
         statusByGroup[id] = group
         return group
     }
 
     /// What the app has deleted is let go of.
     func keepGroups(where isThere: (GroupID) -> Bool) {
-        let built = Set(records.values.compactMap(\.groupID))
+        let built = builtGroups()
         statusByGroup = statusByGroup.filter { isThere($0.key) || built.contains($0.key) }
+    }
+
+    /// The groups whose heading or a reader of theirs is built.
+    func builtGroups() -> Set<GroupID> {
+        var groups = Set(records.values.compactMap(\.groupID))
+        for (record, group) in readers.values where record.value?.isGone == false { groups.insert(group) }
+        return groups
+    }
+
+    /// A reader is evaluated. Safe to call while views are updated.
+    func built(_ record: GroupReaderRecord, of group: GroupID) {
+        let id = ObjectIdentifier(record)
+        if let known = readers[id], known.record.value === record, known.group == group { return }
+        readers[id] = (Weak(record), group)
+        readers = readers.filter { $0.value.record.value != nil }
+        if reading.isRead { reading.noteRead() }
+    }
+
+    /// A reader is on screen, also one that comes back: it may have values from before it went.
+    func appeared(_ record: GroupReaderRecord) {
+        record.isGone = false
+        if reading.isRead { reading.noteRead() }
+    }
+
+    /// Gives those readers a new identity that have shown in this drag what an animation may still fade out: not one
+    /// with a list in it, which that would build anew.
+    func renewReadersThatTookBack() {
+        for (record, group) in readers.values where statusByGroup[group]?.hasTakenBack == true {
+            if let record = record.value, !record.holdsRows { record.identity += 1 }
+        }
+    }
+
+    private struct Weak<Object: AnyObject> {
+        weak var value: Object?
+        init(_ value: Object) { self.value = value }
     }
 
     func appeared(_ record: HeadingRecord<GroupID>) {
         records[ObjectIdentifier(record)] = record
         didChange?(record)
+        // It may have values from before it went.
+        if reading.isRead { reading.noteRead() }
     }
 
     /// - Parameter isInWindow: whether the heading is told in the window, and not in the container.

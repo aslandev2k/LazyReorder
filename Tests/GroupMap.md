@@ -124,6 +124,12 @@ About 1 minute. What an app can choose and is told, its look, and the examples o
 
     swift test --filter '^LazyReorderTests\..*(AppChoiceTests/|ReadmeTests/|StyleTests/|DecoratedPictureTests/|DragChangeTests/)'
 
+### reactions
+
+About 1 minute. What the views of an app read of the drag: the readers of a group and the heading.
+
+    swift test --filter '^LazyReorderTests\..*(ReactionTests/)'
+
 ## Files of Sources/LazyReorder
 
 | Files | Groups |
@@ -134,8 +140,9 @@ About 1 minute. What an app can choose and is told, its look, and the examples o
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
 | `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift`, `LazyReorderPlace.swift` | rules, groups, two-lists |
 | `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |
-| `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups |
-| `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups |
+| `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups, reactions |
+| `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups, reactions |
+| `LazyReorderGroupReader.swift` | reactions |
 | `EdgeScrollSpeed.swift` | rules, edge-drops, edge-scroll |
 | `LostPlaceSearch.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
 | `GroupItems.swift` | rules, locks, groups, two-lists |

@@ -372,7 +372,7 @@ extension HiddenWindowListTests {
 
         // MARK: Headings
 
-        @Test(arguments: [Color?.none, .clear, blue]) func aHeadingHasTheBackgroundItSets(color: Color?) {
+        @Test(arguments: [Color?.none, .clear, blue]) func aHeadingHasTheBackgroundItSets(color: Color?) async throws {
             let model = ListModel([ItemGroup(id: 0, items: (0..<3).map { Item(id: $0) }), ItemGroup(id: 1, items: [Item(id: 100)])])
             var closed: ClosedStyledList?
             let list = HiddenWindowList(model) { model, state in
@@ -383,7 +383,8 @@ extension HiddenWindowListTests {
             defer { list.close() }
             list.wait("both headings are there") { list.state.headings.headingFrames.count == 2 }
             list.hold(from: CGPoint(x: 40, y: 96), at: CGPoint(x: 290, y: 174))
-            list.waitUntilStill()
+            // The heading is told a frame after the background is there.
+            try await list.runDelayedWork()
             #expect(list.state.highlight == CGRect(x: 0, y: 156, width: 300, height: 36) && closed?.told.isTargeted == true)
             let pixel = Pixel(100, 174, of: list.renderedImage())
             switch color {

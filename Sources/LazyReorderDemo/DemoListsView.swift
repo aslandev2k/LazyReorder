@@ -20,7 +20,7 @@ struct DemoListsView: View {
         .lazyReorderStyle(
             dropLineColor: model.look.hasOwnLook ? .orange : nil, dropLineThickness: model.look.hasOwnLook ? 5 : nil,
             heldRowOpacityInList: model.look.hasOwnLook ? 0.15 : nil,
-            targetedGroupBackgroundColor: model.look.hasOwnLook ? .blue.opacity(0.3) : nil,
+            targetedGroupBackgroundColor: model.look.hasReactions ? .clear : model.look.hasOwnLook ? .blue.opacity(0.3) : nil,
             targetedGroupBackgroundCornerRadius: model.look.hasOwnLook ? 14 : nil,
             dropPulseColor: model.look.hasOwnLook ? .orange : nil, dropPulseCornerRadius: model.look.hasOwnLook ? 0 : nil
         )
@@ -65,6 +65,10 @@ struct DemoListView: View {
             }
         }
         .scrollIndicators(model.showsScrollers ? .automatic : .never)
+        .overlay {
+            // Over the list, and takes no click from it: else it would not scroll at its edges.
+            if model.look.hasReactions, model.provider == .library { ListBorder(groups: groups).allowsHitTesting(false) }
+        }
     }
 
     private func heading(_ group: DemoGroup) -> some View {
@@ -72,6 +76,21 @@ struct DemoListView: View {
             .font(.headline)
             .padding(.horizontal, 12)
             .frame(height: DemoGroup.headingHeight)
+    }
+}
+
+/// A border around a list while the held item is over one of its groups: red where that group refuses it.
+private struct ListBorder: View {
+    let groups: [DemoGroup]
+
+    var body: some View {
+        ZStack {
+            ForEach(groups) { group in
+                LazyReorderGroupReader(of: group.id) { held in
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(held.isTargeted ? held.acceptsHeldItem ? Color.accentColor : .red : .clear, lineWidth: 3)
+                }
+            }
+        }
     }
 }
 
@@ -104,19 +123,24 @@ private struct FoldingHeading: View {
 
     var body: some View {
         if model.provider == .library {
-            LazyReorderHeading(of: group.id) { title(isOpen: group.isOpen || $0.isOpenedByDrag) }
+            LazyReorderHeading(of: group.id) { heading in
+                // Read only by the case that shows it: what no view reads costs nothing.
+                let color: Color? = model.look.hasReactions && heading.isTargeted ? heading.acceptsHeldItem ? .accentColor : .red : nil
+                title(isOpen: group.isOpen || heading.isOpenedByDrag, color: color)
+            }
         } else {
             title(isOpen: group.isOpen)
         }
     }
 
-    private func title(isOpen: Bool) -> some View {
+    private func title(isOpen: Bool, color: Color? = nil) -> some View {
         Button { model.toggle(group.id) } label: {
             HStack {
                 Image(systemName: isOpen ? "chevron.down" : "chevron.right").frame(width: 12)
                 Text(group.title)
             }
             .font(.headline)
+            .foregroundStyle(color ?? Color.primary)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: DemoGroup.headingHeight, maxHeight: DemoGroup.headingHeight, alignment: .leading)
             .contentShape(.rect)
@@ -132,10 +156,18 @@ private struct DemoGroupRows: View {
     var body: some View {
         if model.provider == .library {
             LazyReorderForEach(
-                group.items, in: group.id, isOpen: model.look.foldsGroups ? group.isOpen : nil, canDrag: { !$0.isLocked },
+                // With reactions only a closed group takes by its heading, so that an empty one keeps its space.
+                group.items, in: group.id, isOpen: model.look.foldsGroups && !(model.look.hasReactions && group.isOpen) ? group.isOpen : nil, canDrag: { !$0.isLocked },
                 acceptsDrop: group.takesItems ? nil : { _ in false }, row: row
             ) {
-                if model.look.hasEmptyText {
+                if model.look.hasReactions {
+                    LazyReorderGroupReader(of: group.id) { held in
+                        Text(held.isTargeted ? held.acceptsHeldItem ? "Let go to put it here" : "Not here" : "Drop an item here")
+                            .foregroundStyle(held.isTargeted ? held.acceptsHeldItem ? Color.accentColor : .red : .secondary)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else if model.look.hasEmptyText {
                     Text("Drop an item here")
                         .foregroundStyle(.secondary)
                         .padding(12)

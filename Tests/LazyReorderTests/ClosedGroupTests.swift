@@ -56,6 +56,8 @@ private struct ClosableGroupsList: View {
                 ForEach(groups) { group in
                     if !closableGroups.headless.contains(group.id) {
                         LazyReorderHeading(of: group.id) { heading in
+                            // Read as an app reads it: only what was read is told.
+                            let _ = heading.isTargeted
                             let _ = closableGroups.headingStates[group.id] = heading
                             let _ = closableGroups.headingEvaluationCounts[group.id, default: 0] += 1
                             Color(red: 0, green: 0, blue: 1).frame(height: 36)
@@ -98,7 +100,7 @@ private struct ClosableGroupsList: View {
     /// Item 1 of group 0, at 76 to 116, is held at this point.
     private func hold(_ point: CGPoint, in list: HiddenWindowList) {
         list.hold(from: CGPoint(x: 40, y: 96), at: point)
-        // The headings are told in the next update.
+        // The line and the background follow in the next update. What a heading reads comes a frame later.
         list.waitUntilStill(2)
     }
 
@@ -128,7 +130,7 @@ private struct ClosableGroupsList: View {
 
     // MARK: A drop on the heading
 
-    @Test func aDropOnAClosedHeadingGoesToTheEnd() throws {
+    @Test func aDropOnAClosedHeadingGoesToTheEnd() async throws {
         let model = Self.model(), closableGroups = Self.makeClosableGroups(), list = makeList(model, closableGroups)
         defer { list.close() }
         closableGroups.opensGroupAfter = nil
@@ -138,6 +140,7 @@ private struct ClosableGroupsList: View {
         for y in [157, 191] as [CGFloat] {
             hold(CGPoint(x: 40, y: y), in: list)
             #expect(list.state.line == nil && list.state.highlight == heading(1, in: list), "at \(y): \(String(describing: list.state.highlight))")
+            try await list.runDelayedWork()
             #expect(closableGroups.headingStates[1]?.isTargeted == true)
         }
         drop(CGPoint(x: 40, y: 174), in: list)
@@ -192,11 +195,14 @@ private struct ClosableGroupsList: View {
         let model = Self.model(), closableGroups = Self.makeClosableGroups(), list = makeList(model, closableGroups)
         defer { list.close() }
         closableGroups.acceptsDrop = false
-        closableGroups.opensGroupAfter = .milliseconds(30)
+        // Long enough for the heading to be told first.
+        closableGroups.opensGroupAfter = .milliseconds(300)
         list.waitUntilStill()
         let point = try middle(of: 1, in: list)
         hold(point, in: list)
-        #expect(list.state.highlight == nil && list.state.line == nil && closableGroups.headingStates[1]?.isTargeted == true, "told, and no background")
+        #expect(list.state.highlight == nil && list.state.line == nil, "no background")
+        // Told before the group opens.
+        try await list.waitForDelayedWork("the heading is told") { closableGroups.headingStates[1]?.isTargeted == true }
         // It opens all the same, which also shows that it can.
         try await waitUntilOpen(1, in: list, closableGroups)
         cancelDrag(in: list)
@@ -222,7 +228,8 @@ private struct ClosableGroupsList: View {
         let list = makeList(model, closableGroups)
         defer { list.close() }
         hold(try middle(of: 1, in: list), in: list)
-        #expect(list.state.highlight == nil && list.state.line == nil && closableGroups.headingStates[1]?.isTargeted == false)
+        try await list.runDelayedWork()
+        #expect(list.state.highlight == nil && list.state.line == nil && closableGroups.headingStates[1]?.isTargeted == true, "told, and no background")
         try await Task.sleep(for: .milliseconds(150))
         try await list.runDelayedWork()
         #expect(closableGroups.headingStates[1]?.isOpenedByDrag == false && row(100_000, in: list) == nil)
@@ -243,7 +250,8 @@ private struct ClosableGroupsList: View {
         defer { list.close() }
         let point = try middle(of: 1, in: list)
         hold(point, in: list)
-        #expect(list.state.highlight == nil && list.state.line == nil && closableGroups.headingStates[1]?.isTargeted == false)
+        try await list.runDelayedWork()
+        #expect(list.state.highlight == nil && list.state.line == nil && closableGroups.headingStates[1]?.isTargeted == true)
         #expect(asked.last?.destination.groupID == 1 && asked.last?.wasDroppedOnHeading == true && asked.last?.destination.nextItemID == nil)
         try await Task.sleep(for: .milliseconds(150))
         try await list.runDelayedWork()
@@ -352,6 +360,7 @@ private struct ClosableGroupsList: View {
         #expect(heading(1, in: list)?.minY == 156 && row(100_000, in: list) == CGRect(x: 0, y: 192, width: 300, height: 40))
         // Open and with rows, its heading has its halves as any other.
         hold(CGPoint(x: 40, y: 185), in: list)
+        try await list.runDelayedWork()
         #expect(list.state.highlight == nil && list.state.line?.midY == 192 && closableGroups.headingStates[1]?.isTargeted == false, "\(String(describing: list.state.line))")
         hold(CGPoint(x: 40, y: 275), in: list)
         #expect(list.state.line?.midY == 272)
@@ -396,6 +405,8 @@ private struct ClosableGroupsList: View {
         let start = CGPoint(x: 40, y: try #require(row(300_000, in: list)).midY)
         list.hold(from: start, at: CGPoint(x: 40, y: 20))
         list.waitUntilStill(2)
+        // The heading is told a frame later, while the list scrolls on.
+        try await list.waitForDelayedWork("the heading of group 1 is told") { closableGroups.headingStates[1]?.isTargeted == true }
         #expect(edges.isRunning && closableGroups.headingStates[1]?.isTargeted == true)
         try await Task.sleep(for: .milliseconds(150))
         try await list.runDelayedWork()
@@ -1029,6 +1040,25 @@ private struct ClosableGroupsList: View {
         let move = try #require(model.moves.first)
         #expect(model.moves.count == 1 && move.source.indexInGroup == 3 && move.source.previousItemID == 200_001 && move.source.nextItemID == 200_003)
         #expect(move.destination.indexInGroup == 1 && move.destination.previousItemID == 999_999 && move.destination.nextItemID == 200_000)
+    }
+
+    /// The rule says no only in the turn after the release: the app is told so before the end.
+    @Test func aMoveRefusedOnlyAfterTheReleaseIsToldAsRefused() async throws {
+        let (model, closableGroups) = Self.below()
+        closableGroups.isToldOfDrags = true
+        // At the release the item is the third of its group.
+        closableGroups.allowsMove = { _, move in move.source.indexInGroup == 2 }
+        model.onMove = { _, _ in }
+        let list = try await holdBelow(model, closableGroups)
+        defer { list.close() }
+        try await list.waitForDelayedWork("the drag is told that it is taken") { model.toldDrags.last?.targetAcceptsHeldItem == true }
+        list.drop(CGPoint(x: 40, y: 238))
+        model.groups[2].items.insert(Item(id: 999_999), at: 0)
+        list.state.updateItems(GroupItems(model.groups[2].items), for: 2)
+        list.turn()
+        list.waitUntilStill()
+        let last = model.toldDrags.suffix(2)
+        #expect(model.moves.isEmpty && last.map(\.event) == [.targetChanged, .droppedWithoutMove] && last.first?.targetAcceptsHeldItem == false, "\(model.toldDrags)")
     }
 
     /// The move of the later turn is another one than at the release, so the app's rule is asked about that one too.

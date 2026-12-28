@@ -2,11 +2,34 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// What the heading and the rows of one group that opted in are told of the drag. Only what changes is written, so
-/// only those two are evaluated.
+/// Whether a view of the app reads anything of the drag: only then is it told.
+final class DragReading {
+    private(set) var isRead = false
+    /// Told when a view reads for the first time what it had not read, or comes back.
+    var didReadMore: (() -> Void)?
+
+    func noteRead() {
+        isRead = true
+        didReadMore?()
+    }
+}
+
+/// What the heading, the readers and the rows of one group are told of the drag. Only what changes is written, so only
+/// those that read it are evaluated.
 @Observable final class GroupDragStatus {
-    var isTargeted = false
+    // Read by the views of the app, and written at most once a frame.
+    private(set) var isGroupTargeted = false
+    private(set) var acceptsHeldItemAsGroup = false
+    private(set) var isHeadingTargeted = false
+    private(set) var acceptsHeldItemByHeading = false
+    /// Written in the turn that opens or closes the group.
     var isOpenedByDrag = false
+    /// Whether a view has read one of the four values, and one of the two that say whether the item is taken.
+    @ObservationIgnored private(set) var isRead = false
+    @ObservationIgnored private(set) var isAcceptanceRead = false
+    /// A value was set and then taken back in this drag: an animation of the app may still fade it out.
+    @ObservationIgnored private(set) var hasTakenBack = false
+    @ObservationIgnored private let reading: DragReading
     /// What is said around its heading.
     @ObservationIgnored var settings = HeadingSettings()
     /// The look where its heading stands. `nil`: the default.
@@ -15,6 +38,39 @@ import SwiftUI
     @ObservationIgnored var hasHeading = false
     /// The `GroupRecord` of its `LazyReorderForEach`, which has no row to tell of it while the group is closed.
     @ObservationIgnored weak var groupRecord: AnyObject?
+
+    init(reading: DragReading) { self.reading = reading }
+
+    /// A view of the app reads a value. Safe to call while views are updated.
+    func noteRead(ofAcceptance: Bool) {
+        guard !isRead || ofAcceptance && !isAcceptanceRead else { return }
+        isRead = true
+        if ofAcceptance { isAcceptanceRead = true }
+        reading.noteRead()
+    }
+
+    /// Whether any of the four values is set, or was in this drag.
+    var isTold: Bool { hasTakenBack || isGroupTargeted || acceptsHeldItemAsGroup || isHeadingTargeted || acceptsHeldItemByHeading }
+
+    /// What the views read from now on. `nil`: as it was.
+    func tell(isGroupTargeted: Bool, acceptsHeldItemAsGroup: Bool?, isHeadingTargeted: Bool, acceptsHeldItemByHeading: Bool?) {
+        set(\.isGroupTargeted, to: isGroupTargeted)
+        if let acceptsHeldItemAsGroup { set(\.acceptsHeldItemAsGroup, to: acceptsHeldItemAsGroup) }
+        set(\.isHeadingTargeted, to: isHeadingTargeted)
+        if let acceptsHeldItemByHeading { set(\.acceptsHeldItemByHeading, to: acceptsHeldItemByHeading) }
+    }
+
+    /// The drag is over: nothing is set.
+    func takeBack() {
+        tell(isGroupTargeted: false, acceptsHeldItemAsGroup: false, isHeadingTargeted: false, acceptsHeldItemByHeading: false)
+        hasTakenBack = false
+    }
+
+    private func set(_ value: ReferenceWritableKeyPath<GroupDragStatus, Bool>, to new: Bool) {
+        guard self[keyPath: value] != new else { return }
+        if !new { hasTakenBack = true }
+        self[keyPath: value] = new
+    }
 }
 
 /// Groups that are closed or empty and take an item by their heading.
@@ -47,27 +103,26 @@ extension DragState {
     /// has not moved yet, would be the nearest for a moment.
     func headingsThatAcceptDrop() -> [(group: GroupID, heading: HeadingFrame)] {
         headings.records.values.compactMap { record in
-            guard let group = record.groupID, let heading = record.heading, groupRecords[group]?.isOpen != nil,
-                  shownCount(of: group) == 0 || groupsOpenedByDrag[group] != nil && emptyGroups[group] == nil && !rowRecords.values.contains(where: { $0.row?.group == group })
-            else { return nil }
+            guard let group = record.groupID, let heading = record.heading, takesByHeading(group) else { return nil }
             return (group, heading)
         }
     }
 
+    /// Whether the heading of a group takes the held item for it, see `headingsThatAcceptDrop`.
+    func takesByHeading(_ group: GroupID) -> Bool {
+        groupRecords[group]?.isOpen != nil
+            && (shownCount(of: group) == 0 || groupsOpenedByDrag[group] != nil && emptyGroups[group] == nil && !rowRecords.values.contains { $0.row?.group == group })
+    }
+
     // MARK: The pointer on a heading
 
-    /// Tells the heading under the pointer, counts how long the item is held there, and closes what it has left.
+    /// Counts how long the item is held on a heading, and closes what it has left.
     /// - Parameters:
     ///   - target: what takes the held item.
     ///   - underPointer: what the pointer means, also where that takes none: a group it is still in stays open.
-    func updateTargetedHeading(_ target: Target?, underPointer: Target?) {
+    func updateOpenedGroups(_ target: Target?, underPointer: Target?) {
         var group: GroupID?, area = CGRect.zero
         if case .heading(let one, let seen) = target { (group, area) = (one, seen) }
-        if group != targetedHeadingGroup {
-            if let targetedHeadingGroup { headings.status(of: targetedHeadingGroup).isTargeted = false }
-            if let group { headings.status(of: group).isTargeted = true }
-            targetedHeadingGroup = group
-        }
         // Only on the heading itself, not where it is merely the nearest.
         trackHoldOnHeading(group.flatMap { area.contains(overlay?.edgeScroller.clampedToRows(pointer) ?? pointer) ? $0 : nil })
         if !groupsOpenedByDrag.isEmpty { closeGroupsThePointerLeft(underPointer) }
@@ -102,6 +157,8 @@ extension DragState {
         cancelHeadingOpenTask()
         groupsOpenedByDrag[group] = OpenedGroup(list: overlay?.edgeScroller.currentList)
         withoutAnimation { headings.status(of: group).isOpenedByDrag = true }
+        // Its heading takes nothing once the rows are there.
+        scheduleDragChange()
     }
 
     /// Closes the groups that close before the drag is over, as their settings say.
@@ -132,6 +189,7 @@ extension DragState {
         guard let one = groupsOpenedByDrag.removeValue(forKey: group) else { return }
         one.closeTask?.cancel()
         withoutAnimation { headings.status(of: group).isOpenedByDrag = false }
+        scheduleDragChange()
     }
 
     /// The drag is let go: from here on no group opens or closes by itself.
@@ -144,8 +202,6 @@ extension DragState {
     func closeAllOpenedGroups() {
         cancelHeadingOpenTask()
         headingHold = HeadingHold()
-        if let targetedHeadingGroup { headings.status(of: targetedHeadingGroup).isTargeted = false }
-        targetedHeadingGroup = nil
         for group in Array(groupsOpenedByDrag.keys) { close(group) }
     }
 

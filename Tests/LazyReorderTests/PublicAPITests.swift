@@ -83,6 +83,7 @@ struct PublicAPITests {
             NSHostingView(rootView: Readme.More.MenuListWithoutGroups(items: .constant(Readme.More.parts[0].items))),
             NSHostingView(rootView: Readme.More.ColumnsWithOwnLook()), NSHostingView(rootView: Readme.More.DecoratedPicture()), NSHostingView(rootView: Readme.More.BadgedPicture()),
             NSHostingView(rootView: Readme.More.FollowedColumns()), NSHostingView(rootView: Readme.More.Board()),
+            NSHostingView(rootView: Readme.More.MarkedColumns()), NSHostingView(rootView: Readme.More.MarkedList()), NSHostingView(rootView: Readme.More.MarkedHeadings()),
         ] as [NSView] {
             view.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
             view.layoutSubtreeIfNeeded()
@@ -100,7 +101,7 @@ struct PublicAPITests {
         let manifest = lines(try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8))
         let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
         let examples = readme.components(separatedBy: "```swift\n").dropFirst().map { lines($0.components(separatedBy: "\n```")[0]) }
-        #expect(examples.count == 24)
+        #expect(examples.count == 27)
         for example in examples {
             // Two lines for the manifest of an app. The names in them are those of this package.
             if example.hasPrefix(".package(") || example.hasPrefix(".product(") {

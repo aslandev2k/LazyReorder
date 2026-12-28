@@ -65,7 +65,8 @@ Release build, 10,000 items, 20 drops, on a display that draws 120 frames a seco
   The limits of this work count while it runs on the Mac's fast cores. A Mac that has nothing else to do
   often runs an app on its slow cores, where the same work takes about three times as long. There they
   may be missed, and the measuring run then says MISSED: it does not tell the cores apart.
-- Only items whose place or content changed are evaluated again.
+- Only items whose place or content changed are evaluated again, and those views of an app that
+  read a value of the drag that changed.
 - With Reduce Motion there is no pulse.
 
 Measured on 2026-12-26 with rows of the same height, on an M5 with macOS 27.3, middle / worst of 20.
@@ -79,7 +80,7 @@ each of three runs; the library's part of it is not known.
 - An item can be dropped into another group of the same list, also an empty one. An empty group has
   no line: its background changes while the item is over it. An empty group: its heading takes the
   item too, and changes its background. The app can set the color and the corners of these
-  backgrounds.
+  backgrounds. That background is the default: an app can turn it off and show it in its own way.
 - An item can be dropped into another list in the same window, also an empty one. While it
   crosses, it is drawn above both lists and is never cut off at an edge.
 - Headings stay where they are. On either side of a heading it is clear which group gets the item.
