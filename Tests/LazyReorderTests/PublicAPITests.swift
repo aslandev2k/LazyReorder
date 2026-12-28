@@ -114,21 +114,25 @@ struct PublicAPITests {
         }
     }
 
-    /// Nothing in the README that was not compiled. How far a line stands in does not count.
-    @Test func everyExampleOfTheReadmeIsCompiled() throws {
+    /// Nothing in either README that was not compiled. How far a line stands in does not count.
+    @Test(arguments: [("README.md", 4), ("Sources/LazyReorder/README.md", 29)])
+    func everyExampleOfTheReadmeIsCompiled(path: String, count: Int) throws {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), root = here.deletingLastPathComponent().deletingLastPathComponent()
         func lines(_ text: String) -> String {
             text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("import ") }.joined(separator: "\n")
         }
         let compiled = lines(try String(contentsOf: here.appending(path: "ReadmeExamples.swift"), encoding: .utf8))
         let manifest = lines(try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8))
-        let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
+        let readme = try String(contentsOf: root.appending(path: path), encoding: .utf8)
         let examples = readme.components(separatedBy: "```swift\n").dropFirst().map { lines($0.components(separatedBy: "\n```")[0]) }
-        #expect(examples.count == 29)
+        #expect(examples.count == count)
         for example in examples {
-            // Two lines for the manifest of an app. The names in them are those of this package.
+            // Lines for the manifest of an app. The names in them are those of this package.
             if example.hasPrefix(".package(") || example.hasPrefix(".product(") {
                 #expect(example.contains("LazyReorder") && manifest.contains(".library(name: \"LazyReorder\""))
+            } else if example.hasPrefix("exclude:"), let settings = example.range(of: "swiftSettings:") {
+                // A target that has the folder copied into it needs the settings of the library's own.
+                #expect(manifest.contains(example[settings.lowerBound...]))
             } else {
                 #expect(compiled.contains(example), "\(example)")
             }

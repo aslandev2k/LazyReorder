@@ -2,7 +2,7 @@
 import LazyReorder
 import SwiftUI
 
-/// Every example of the README, word for word: `PublicAPITests` compares them.
+/// Every example of the two READMEs, word for word: `PublicAPITests` compares them.
 enum Readme {
     struct Item: Identifiable {
         let id: Int

@@ -120,9 +120,9 @@ About 1 minute. What is drawn while an item is held and after the drop: the pict
 
 ### app-choices
 
-About 1 minute. What an app can choose and is told, its look, and the examples of the README.
+About 1 minute. What an app can choose and is told, its look, the examples of the two READMEs and the rules on their text.
 
-    swift test --filter '^LazyReorderTests\..*(AppChoiceTests/|ReadmeTests/|StyleTests/|DecoratedPictureTests/|DragChangeTests/)'
+    swift test --filter '^LazyReorderTests\..*(AppChoiceTests/|ReadmeTests/|TwoReadmeTests/|StyleTests/|DecoratedPictureTests/|DragChangeTests/)'
 
 ### reactions
 
@@ -222,7 +222,7 @@ About 1 minute. The rules and tools that measure.
 
 ## Other files
 
-- `README.md`, `Package.swift`: rules, app-choices.
+- `README.md`, `Sources/LazyReorder/README.md`, `LICENSE`, `Package.swift`, `Archive/Package.swift`: rules, app-choices.
 - `STANDARDS.md`: demo-pages, demo-measuring (tests read it and hold its limits).
 
 No test runs what is in `Main.swift` and `DemoApp.swift`, nor the runs `checkControls` and `checkLocks`, but for the hovers of

@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "LazyReorder", targets: ["LazyReorder"]),
     ],
     targets: [
-        .target(name: "LazyReorder", swiftSettings: [.defaultIsolation(MainActor.self)]),
+        .target(name: "LazyReorder", exclude: ["README.md"], swiftSettings: [.defaultIsolation(MainActor.self)]),
         // A window with long grouped lists, to try the library and to measure it. Not a product.
         .executableTarget(
             name: "LazyReorderDemo",
