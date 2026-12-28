@@ -264,7 +264,7 @@ private struct LibraryReorder: ViewModifier {
     }
 
     private func move(_ move: LazyReorderMove<DemoItem.ID, DemoGroup.ID>) {
-        model.move(move.itemID, toGroup: move.groupID, before: move.nextItemID)
+        model.move(move.itemID, toGroup: move.destination.groupID, before: move.destination.nextItemID, source: move.source, destination: move.destination)
     }
 }
 

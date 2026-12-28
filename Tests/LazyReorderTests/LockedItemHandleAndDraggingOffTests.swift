@@ -226,7 +226,7 @@ extension HiddenWindowListTests {
             #expect(list.state.heldItemID == 1 && list.state.line?.midY == 120)
             #expect(list.state.rowRecords.compactMapValues(\.row?.frame) == before)
             try await list.mouse(.leftMouseUp, xBesideHandles, 110)
-            #expect(model.moves == [LazyReorderMove(itemID: 1, groupID: LazyReorderSingleGroup(), nextItemID: 3)])
+            #expect(model.moves == [MoveEnd(itemID: 1, groupID: LazyReorderSingleGroup(), nextItemID: 3)])
             // The lock goes with the item, which now stands at 40.
             #expect(try await list.dragAndDrop(xBesideHandles, 50, to: 190) == nil)
             #expect(try await list.dragAndDrop(xBesideHandles, 90, to: 10) == 1)
@@ -457,7 +457,7 @@ extension HiddenWindowListTests {
             #expect(try await list.dragAndDrop(lastHandleX, 45, to: 150) == nil)
             #expect(model.moves.isEmpty)
             #expect(try await list.dragAndDrop(lastHandleX, 60, to: 150) == 1)
-            #expect(model.moves == [LazyReorderMove(itemID: 1, groupID: LazyReorderSingleGroup(), nextItemID: 4)])
+            #expect(model.moves == [MoveEnd(itemID: 1, groupID: LazyReorderSingleGroup(), nextItemID: 4)])
             // The rest of the row works as always.
             try await list.click(30, 20)
             #expect(model.clicks == [0])

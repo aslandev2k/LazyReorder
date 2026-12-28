@@ -153,26 +153,26 @@ struct LayerPictureTests {
     }
 
     /// The app animates its move, or its list. Neither makes a dropped item slide.
-    @Test(arguments: [true, false], [false, true]) func anAnimationOfTheAppDoesNotSlideTheDrop(isOurs: Bool, isOtherGroup: Bool) {
+    @Test(arguments: [true, false], [false, true]) func anAnimationOfTheAppDoesNotSlideTheDrop(isOurs: Bool, isOtherGroup: Bool) throws {
         // To another group: item 1 has one of its own then, so that the way is the same.
         let list = HiddenWindowList(isOtherGroup ? ListModel([ItemGroup(id: 0, items: [Item(id: 0)]), ItemGroup(id: 1, items: [1, 2, 3].map { Item(id: $0) }), ItemGroup(id: 2, items: [Item(id: 5)])]) : .twentyGroupsOf500())
         defer { list.close() }
         // Item 5 stands at 268 there, and goes to 112, before item 1. In one group it goes from 236 to 76.
         let five = isOtherGroup ? CGPoint(x: 40, y: 282) : pointInItem5, top = isOtherGroup ? 112 : 76
-        list.model.onMove = { model, move in withAnimation(.linear(duration: 2)) { move.apply(to: &model.groups, items: \.items) } }
+        list.model.onMove = { model, move in _ = withAnimation(.linear(duration: 2)) { move.apply(to: &model.groups, items: \.items) } }
         if isOurs {
             list.hold(from: five, at: CGPoint(x: 40, y: top + 4))
             list.waitUntilStill(2)
             list.drop(CGPoint(x: 40, y: top + 4))
         } else {
             // The control: with no drag the same change does slide, so this test can see it.
-            list.model.onMove(list.model, LazyReorderMove(itemID: 5, groupID: isOtherGroup ? 1 : 0, nextItemID: 1))
+            list.model.onMove(list.model, try #require(MoveEnd(itemID: 5, groupID: isOtherGroup ? 1 : 0, nextItemID: 1).move(in: list.model.groups, items: \.items)))
         }
         // Turns, not a wait for the list to stand: a row that slides would be there at the end.
         list.turn()
         list.turn()
         #expect((list.pixelRows(of: .red) == top...top + 39) == isOurs)
-        #expect(!isOurs || list.model.moves.map(\.groupID) == [isOtherGroup ? 1 : 0])
+        #expect(!isOurs || list.model.moves.map(\.destination.groupID) == [isOtherGroup ? 1 : 0])
         #expect(list.pixelRows(of: .green) == nil, "the line is gone, not on its way out")
         // Later changes are the app's own again.
         list.waitUntilStill()
@@ -213,7 +213,7 @@ struct LayerPictureTests {
         list.waitUntilStill()
         let top = isOtherGroup ? 232 : 236
         #expect(list.pixelRows(of: .red) == top...top + 39)
-        #expect(mark(top) == before && list.model.moves.map(\.groupID) == [isOtherGroup ? 1 : 0])
+        #expect(mark(top) == before && list.model.moves.map(\.destination.groupID) == [isOtherGroup ? 1 : 0])
         #expect(list.scrollView?.contentView.bounds.minY == 120)
     }
 
@@ -245,7 +245,7 @@ struct LayerPictureTests {
         // Row 1 stands at 116 to 155 now, row 0 at 36 to 115: the pointer is over its lower half.
         #expect(list.state.line?.midY == 116 && list.state.heldItemID == 5)
         list.drop(CGPoint(x: 40, y: 110))
-        #expect(list.model.moves.first?.nextItemID == 1)
+        #expect(list.model.moves.first?.destination.nextItemID == 1)
     }
 
     @Test func aRefusedMoveLeavesTheItemWhereItWas() {
@@ -332,7 +332,7 @@ struct LayerPictureTests {
         list.waitUntilStill()
         #expect(list.state.heldItemID == 5)
         list.drop(CGPoint(x: 40, y: 200))
-        #expect(list.model.moves.first.map { $0.itemID == 5 && $0.groupID == 3 } == true)
+        #expect(list.model.moves.first.map { $0.itemID == 5 && $0.destination.groupID == 3 } == true)
     }
 
     /// Scrolled away and back to exactly where it was, a row is known again.
@@ -924,7 +924,7 @@ struct LayerPictureTests {
             list.hold(from: CGPoint(x: 40, y: 56 + 40 * CGFloat(other)), at: CGPoint(x: 40, y: 80))
             list.drop(CGPoint(x: 40, y: 80))
             list.waitUntilStill(2)
-            #expect(list.model.moves == [.init(itemID: other, groupID: 0, nextItemID: 1)] && list.state.rowRecords[5]?.row?.frame.minY == 276)
+            #expect(list.model.moves == [MoveEnd(itemID: other, groupID: 0, nextItemID: 1)] && list.state.rowRecords[5]?.row?.frame.minY == 276)
             #expect(try isAroundItsRow(5, in: list) && layers(list) == 1)
         }
     }
@@ -993,7 +993,7 @@ struct LayerPictureTests {
     @Test func noPulseAroundARowThatIsNotSeen() async throws {
         let model = ListModel.twentyGroupsOf500()
         model.onMove = { model, move in
-            guard move.itemID == 5 else { return move.apply(to: &model.groups, items: \.items) }
+            guard move.itemID == 5 else { _ = move.apply(to: &model.groups, items: \.items); return }
             let item = model.groups[0].items.remove(at: 5)
             model.groups[0].items.append(item)
         }

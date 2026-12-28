@@ -135,7 +135,7 @@ private struct ClosableGroupsList: View {
             #expect(closableGroups.headingStates[1]?.isTargeted == true)
         }
         drop(CGPoint(x: 40, y: 174), in: list)
-        #expect(model.moves == [Move(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
+        #expect(model.moves == [MoveEnd(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
         #expect(items(1, model) == [100_000, 100_001, 100_002, 100_003, 100_004, 1])
         #expect(row(100_000, in: list) == nil && row(1, in: list) == nil, "the group stays closed")
         #expect(closableGroups.headingStates[1]?.isTargeted == false && list.state.highlight == nil)
@@ -147,7 +147,7 @@ private struct ClosableGroupsList: View {
         defer { list.close() }
         list.hold(from: CGPoint(x: 40, y: 56), at: CGPoint(x: 40, y: 150))
         drop(CGPoint(x: 40, y: 150), in: list)
-        #expect(model.moves == [Move(itemID: 0, groupID: 0, nextItemID: nil, wasDroppedOnHeading: false)])
+        #expect(model.moves == [MoveEnd(itemID: 0, groupID: 0, nextItemID: nil, wasDroppedOnHeading: false)])
         #expect(items(0, model) == [1, 2, 0])
     }
 
@@ -179,7 +179,7 @@ private struct ClosableGroupsList: View {
         list.hold(from: CGPoint(x: 40, y: 96), at: CGPoint(x: frame.midX, y: 200))
         #expect(list.state.highlight == frame, "below the heading it is the nearest thing in that list: \(String(describing: list.state.highlight))")
         drop(CGPoint(x: frame.midX, y: frame.midY), in: list)
-        #expect(model.moves == [Move(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
+        #expect(model.moves == [MoveEnd(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
     }
 
     @Test func dropAndOpeningCanBeTurnedOff() async throws {
@@ -206,7 +206,7 @@ private struct ClosableGroupsList: View {
         try await list.runDelayedWork()
         #expect(closableGroups.headingStates[1]?.isOpenedByDrag == false && row(100_000, in: list) == nil)
         drop(point, in: list)
-        #expect(model.moves == [Move(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
+        #expect(model.moves == [MoveEnd(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
     }
 
     @Test func aRefusingGroupNeitherChangesNorOpens() async throws {
@@ -306,7 +306,7 @@ private struct ClosableGroupsList: View {
         hold(CGPoint(x: 40, y: 275), in: list)
         #expect(list.state.line?.midY == 272)
         drop(CGPoint(x: 40, y: 275), in: list)
-        #expect(model.moves == [Move(itemID: 1, groupID: 1, nextItemID: 100_002)])
+        #expect(model.moves == [MoveEnd(itemID: 1, groupID: 1, nextItemID: 100_002)])
         #expect(row(100_000, in: list) == nil && closableGroups.headingStates[1]?.isOpenedByDrag == false, "closed again, as the app says")
     }
 
@@ -370,7 +370,7 @@ private struct ClosableGroupsList: View {
         hold(try middle(of: 2, in: list), in: list)
         #expect(list.state.highlight == heading(2, in: list))
         drop(try middle(of: 2, in: list), in: list)
-        #expect(model.moves == [Move(itemID: 1, groupID: 2, nextItemID: nil, wasDroppedOnHeading: true)])
+        #expect(model.moves == [MoveEnd(itemID: 1, groupID: 2, nextItemID: nil, wasDroppedOnHeading: true)])
         // The app has it open, so the item is seen right below its heading.
         #expect(row(1, in: list)?.minY == heading(2, in: list)?.maxY)
         model.groups = Self.model().groups
@@ -387,7 +387,7 @@ private struct ClosableGroupsList: View {
         hold(CGPoint(x: 40, y: emptyGroupFrame.midY), in: list)
         #expect(list.state.highlight == emptyGroupFrame)
         drop(CGPoint(x: 40, y: emptyGroupFrame.midY), in: list)
-        #expect(model.moves == [Move(itemID: 1, groupID: 2, nextItemID: nil, wasDroppedOnHeading: false)])
+        #expect(model.moves == [MoveEnd(itemID: 1, groupID: 2, nextItemID: nil, wasDroppedOnHeading: false)])
     }
 
     // MARK: Closing again
@@ -597,7 +597,7 @@ private struct ClosableGroupsList: View {
         closableGroups.opensGroupAfter = .milliseconds(30)
         model.onMove = { model, move in
             move.apply(to: &model.groups, items: \.items)
-            closableGroups.open.insert(move.groupID)
+            closableGroups.open.insert(move.destination.groupID)
         }
         let list = makeList(model, closableGroups)
         defer { list.close() }
@@ -650,7 +650,7 @@ private struct ClosableGroupsList: View {
         list.hold(from: CGPoint(x: 40, y: 96), at: point)
         list.waitUntilStill(2)
         drop(point, in: list)
-        #expect(model.moves == [Move(itemID: 16, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
+        #expect(model.moves == [MoveEnd(itemID: 16, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
         let scrolled = try #require(list.scrollView).contentView.bounds.minY, now = try #require(heading(1, in: list)).minY
         #expect(scrolled == 600 && now == 196, "scrolled to \(scrolled), heading at \(now)")
     }
@@ -672,7 +672,7 @@ private struct ClosableGroupsList: View {
         let point = CGPoint(x: 40, y: 300)
         hold(point, in: list)
         drop(point, in: list)
-        #expect(model.moves == [Move(itemID: 16, groupID: 2, nextItemID: 200_001)])
+        #expect(model.moves == [MoveEnd(itemID: 16, groupID: 2, nextItemID: 200_001)])
         let scrolled = try #require(list.scrollView).contentView.bounds.minY
         #expect(scrolled == 600, "scrolled to \(scrolled)")
     }
@@ -691,7 +691,7 @@ private struct ClosableGroupsList: View {
         list.hold(from: CGPoint(x: 40, y: 96), at: CGPoint(x: 41, y: point.y))
         #expect(list.state.groupsOpenedByDrag[1] != nil && row(100_000, in: list) == nil, "opened, and not drawn yet")
         drop(CGPoint(x: 41, y: point.y), in: list)
-        #expect(model.moves == [Move(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
+        #expect(model.moves == [MoveEnd(itemID: 1, groupID: 1, nextItemID: nil, wasDroppedOnHeading: true)])
         #expect(row(100_000, in: list) == nil && closableGroups.headingStates[1]?.isOpenedByDrag == false)
     }
 
@@ -764,7 +764,7 @@ private struct ClosableGroupsList: View {
         closableGroups.opensGroupAfter = nil
         model.onMove = { model, move in
             move.apply(to: &model.groups, items: \.items)
-            closableGroups.open.insert(move.groupID)
+            closableGroups.open.insert(move.destination.groupID)
         }
         let list = makeList(model, closableGroups, showsDropPulse: true)
         defer { list.close() }
@@ -934,7 +934,7 @@ private struct ClosableGroupsList: View {
         // An app that changes its data later is drawn closed before that, never open with the drag over.
         let third = all.filter { $0 != held && $0 != after && !(end == .movedLater && !$0.isOpened && !$0.hasPicture) }
         #expect(third.isEmpty, "held: \(held)\nfinal: \(after)\nalso: \(third)")
-        let move = Move(itemID: 200_002, groupID: 2, nextItemID: isDraggedUp ? anchor : anchor + 1)
+        let move = MoveEnd(itemID: 200_002, groupID: 2, nextItemID: isDraggedUp ? anchor : anchor + 1)
         let item = after.pieceTops[.row(200_002)], row = after.pieceTops[.row(anchor)]
         switch end {
         case .cancel, .dropOutside:
@@ -950,6 +950,34 @@ private struct ClosableGroupsList: View {
         }
     }
 
+    enum ChangeAfterRelease: CaseIterable { case itemAddedAbove, heldItemDeleted, rowOfThePlaceDeleted }
+
+    /// The list is told of a change between the release and the turn that carries the drop out: the move is as the data is
+    /// then, and there is none when the item or the row of the place is gone.
+    @Test(arguments: ChangeAfterRelease.allCases) func aChangeBetweenTheReleaseAndTheMoveIsInTheMove(change: ChangeAfterRelease) async throws {
+        let (model, closableGroups) = Self.below()
+        model.onMove = { _, _ in }
+        let list = try await holdBelow(model, closableGroups)
+        defer { list.close() }
+        list.drop(CGPoint(x: 40, y: 238))
+        #expect(model.moves.isEmpty, "nothing is done yet")
+        switch change {
+        case .itemAddedAbove: model.groups[2].items.insert(Item(id: 999_999), at: 0)
+        case .heldItemDeleted: model.groups[2].items.removeAll { $0.id == 200_002 }
+        case .rowOfThePlaceDeleted: model.groups[2].items.removeAll { $0.id == 200_000 }
+        }
+        list.state.updateItems(GroupItems(model.groups[2].items), for: 2)
+        list.turn()
+        list.waitUntilStill()
+        guard change == .itemAddedAbove else {
+            #expect(model.moves.isEmpty && list.state.heldItemID == nil)
+            return
+        }
+        let move = try #require(model.moves.first)
+        #expect(model.moves.count == 1 && move.source.indexInGroup == 3 && move.source.previousItemID == 200_001 && move.source.nextItemID == 200_003)
+        #expect(move.destination.indexInGroup == 1 && move.destination.previousItemID == 999_999 && move.destination.nextItemID == 200_000)
+    }
+
     enum EventAfterRelease: CaseIterable { case endWithoutRelease, cancel, newPress, listRemoved }
 
     @Test(arguments: EventAfterRelease.allCases) func whatComesRightAfterTheReleaseCarriesItOutOnce(next: EventAfterRelease) async throws {
@@ -961,7 +989,7 @@ private struct ClosableGroupsList: View {
         // A look at the place, as a timer or a list that scrolls would.
         list.state.findPlace()
         #expect(model.moves.isEmpty && drawnSnapshot(list) == held, "nothing is done yet")
-        let move = Move(itemID: 200_002, groupID: 2, nextItemID: 200_000)
+        let move = MoveEnd(itemID: 200_002, groupID: 2, nextItemID: 200_000)
         switch next {
         case .endWithoutRelease: list.state.dragEnded(pressNumber: list.state.pressNumber)
         case .cancel: list.state.cancel()

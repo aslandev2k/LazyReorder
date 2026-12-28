@@ -331,7 +331,7 @@ extension HiddenWindowGroupsTests {
             #expect(list.focused === field && list.field === field, "to \(y)")
             #expect(list.model.shown[5]?.split(separator: ",").last == identity, "to \(y): \(list.model.shown[5] ?? "-")")
         }
-        #expect(list.model.moves.map(\.groupID) == [1, 2, 0])
+        #expect(list.model.moves.map(\.destination.groupID) == [1, 2, 0])
     }
 
     // MARK: Groups that change places
@@ -672,7 +672,7 @@ extension HiddenWindowGroupsTests {
         list.model.evaluated = []
         list.drop(250)
         list.waitUntilStill()
-        #expect(list.model.moves.first?.groupID == 1)
+        #expect(list.model.moves.first?.destination.groupID == 1)
         #expect(list.model.asked <= 40, "\(list.model.asked) after a drop")
         // The moved row, and one that comes into view at the edge.
         #expect(list.model.evaluated.count <= 3, "\(list.model.evaluated)")
@@ -699,7 +699,7 @@ extension HiddenWindowGroupsTests {
         list.waitUntilStill()
         #expect(list.state.rowRecords[5] == nil && list.state.heldItemID == 5)
         list.drop(200)
-        #expect(list.model.moves.map(\.itemID) == [5] && list.model.moves.first?.groupID == 2 && list.model.order[0] == items.filter { $0 != 5 })
+        #expect(list.model.moves.map(\.itemID) == [5] && list.model.moves.first?.destination.groupID == 2 && list.model.order[0] == items.filter { $0 != 5 })
         try checkMovedFar(list)
     }
 
@@ -726,7 +726,7 @@ extension HiddenWindowGroupsTests {
         try list.hold(other, at: place)
         list.drop(place)
         list.waitUntilStill()
-        #expect(list.model.order[2][index] == other && list.model.order[2][index + 1] == 5 && list.model.moves.last?.nextItemID == 5)
+        #expect(list.model.order[2][index] == other && list.model.order[2][index + 1] == 5 && list.model.moves.last?.destination.nextItemID == 5)
         let last = list.model.groups[2].items[index + 2].id, end = try #require(list.y(last)) + 30
         try list.hold(5, at: end)
         list.drop(end)

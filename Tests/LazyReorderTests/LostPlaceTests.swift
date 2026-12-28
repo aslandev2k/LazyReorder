@@ -482,7 +482,7 @@ extension HiddenWindowListTests {
                 #expect(!list.state.rowRecords.values.contains { $0.row?.group == item / setup.itemsPerGroup }, "its group is out of view")
                 list.drop(point)
                 list.turn()
-                #expect(try #require(list.model.moves.first).groupID == item / setup.itemsPerGroup + 1, "a drop into the next group")
+                #expect(try #require(list.model.moves.first).destination.groupID == item / setup.itemsPerGroup + 1, "a drop into the next group")
                 if list.state.searchStepCount > 0 { searched += 1 }
                 let why = try failureReason(list, item, before: before, height: height)
                 #expect(why == nil, "at \(y): \(why ?? "")")

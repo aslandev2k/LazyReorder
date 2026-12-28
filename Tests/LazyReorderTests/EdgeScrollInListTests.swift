@@ -60,14 +60,14 @@ extension HiddenWindowListTests {
             try runEdgeScroll(list, frames: 1_000)
             list.drop(atLowerEdge)
             list.waitUntilStill()
-            #expect(list.model.moves == [LazyReorderMove(itemID: 5, groupID: 0, nextItemID: nil)])
+            #expect(list.model.moves == [MoveEnd(itemID: 5, groupID: 0, nextItemID: nil)])
             #expect(list.pixelRows(of: .red) == 360...399 && abs(scrollOffset(list) - end(list)) < 0.5)
             list.hold(from: CGPoint(x: 40, y: 380), at: atUpperEdge)
             try runEdgeScroll(list, frames: 1_000)
             // Over the heading, so before the first one.
             list.drop(atUpperEdge)
             list.waitUntilStill()
-            #expect(list.model.moves.last == LazyReorderMove(itemID: 5, groupID: 0, nextItemID: 0) && list.model.groups[0].items.map(\.id) == [5, 0, 1, 2, 3, 4] + (6..<40))
+            #expect(list.model.moves.last == MoveEnd(itemID: 5, groupID: 0, nextItemID: 0) && list.model.groups[0].items.map(\.id) == [5, 0, 1, 2, 3, 4] + (6..<40))
             #expect(list.pixelRows(of: .red) == 36...75 && scrollOffset(list) == 0)
         }
 
@@ -126,7 +126,7 @@ extension HiddenWindowListTests {
             #expect(scrollOffset(list) == 0 && list.pixelRows(of: .dimmedRed) != nil)
             list.drop(atUpperEdge)
             list.waitUntilStill()
-            #expect(list.pixelRows(of: .dimmedRed) == nil && list.model.moves == [LazyReorderMove(itemID: 5, groupID: 0, nextItemID: 0)])
+            #expect(list.pixelRows(of: .dimmedRed) == nil && list.model.moves == [MoveEnd(itemID: 5, groupID: 0, nextItemID: 0)])
         }
 
         private final class Reads { var count = 0 }
@@ -307,7 +307,7 @@ extension HiddenWindowListTests {
             list.drop(point)
             list.turn()
             let next = order[(order.firstIndex(of: above.key) ?? 0) + 1]
-            #expect(list.model.moves == [LazyReorderMove(itemID: 5, groupID: 0, nextItemID: next)])
+            #expect(list.model.moves == [MoveEnd(itemID: 5, groupID: 0, nextItemID: next)])
             // As they stood, or all higher by the least that shows the item: its row is 40 high.
             let row = try #require(list.state.rowRecords[5]?.row?.frame), wasSeen = rows[5] != nil
             #expect(row.minY >= 0 && row.maxY <= max(400, above.value.maxY), "the item is seen: \(row)")
@@ -357,9 +357,9 @@ extension HiddenWindowListTests {
             // Each row that has come in once, and once more as it sets its own state.
             let new = list.state.rowRecords.keys.count { rows[$0] == nil }
             if isCounted { #expect(list.model.rowEvaluationCount <= new * 2 + 2, "\(frames) frames: \(list.model.rowEvaluationCount) rows evaluated, \(new) are new") }
-            let move = try #require(list.model.moves.first), name = "\(frames) frames, item \(item) before \(move.nextItemID ?? -1)"
+            let move = try #require(list.model.moves.first), name = "\(frames) frames, item \(item) before \(move.destination.nextItemID ?? -1)"
             let height = heightOf(item)
-            let next = try #require(move.nextItemID), last = order[(order.firstIndex(of: next) ?? 1) - 1]
+            let next = try #require(move.destination.nextItemID), last = order[(order.firstIndex(of: next) ?? 1) - 1]
             // Where the line was, also when that is outside of the view.
             let above = rows[last]?.maxY, below = rows[next]?.minY
             // Where the item is when the list stands as before: it ends at the line at the lower edge, and starts there at the upper one.
@@ -426,11 +426,11 @@ extension HiddenWindowListTests {
                     }
                     list.model.onMove = { model, _ in
                         guard let aim else { return }
-                        LazyReorderMove(itemID: item, groupID: aim.groupIndex, nextItemID: aim.before).apply(to: &model.groups, items: \.items)
+                        MoveEnd(itemID: item, groupID: aim.groupIndex, nextItemID: aim.before).apply(to: &model.groups, items: \.items)
                     }
                     if isDropped { list.drop(point) } else {
                         list.state.cancel()
-                        list.model.onMove(list.model, LazyReorderMove(itemID: item, groupID: 0, nextItemID: nil))
+                        list.model.onMove(list.model, try #require(MoveEnd(itemID: item, groupID: 0, nextItemID: nil).move(in: list.model.groups, items: \.items)))
                     }
                     list.turn()
                     #expect(list.model.moves.count == (isDropped ? 1 : 0))
@@ -457,7 +457,7 @@ extension HiddenWindowListTests {
                         let last = try #require(list.state.rowRecords.compactMapValues(\.row?.frame).first { abs($0.value.maxY - line) < 0.6 }).key
                         let item = try #require(list.state.heldItemID)
                         list.state.cancel()
-                        LazyReorderMove(itemID: item, groupID: 0, nextItemID: order[(order.firstIndex(of: last) ?? 0) + 1]).apply(to: &list.model.groups, items: \.items)
+                        MoveEnd(itemID: item, groupID: 0, nextItemID: order[(order.firstIndex(of: last) ?? 0) + 1]).apply(to: &list.model.groups, items: \.items)
                     }
                     list.turn()
                     return (list.state.rowRecords.compactMapValues(\.row?.frame), scrollOffset(list), list.model.rowEvaluationCount)
@@ -741,7 +741,7 @@ extension HiddenWindowListTests {
             #expect(state.rowRecords[0]?.row?.frame.minY == 20 && !stage.edgeScroller.isRunning, "to the start")
             // The last point may be told with the release only.
             state.drop(at: CGPoint(x: x, y: 3)) { moves.append($0) }
-            #expect(moves == [LazyReorderMove(itemID: 4, groupID: 0, nextItemID: 0)])
+            #expect(moves == [MoveEnd(itemID: 4, groupID: 0, nextItemID: 0)])
         }
 
         /// What lies over the list is not the list, also when the list has margins, and whether it catches clicks or not.

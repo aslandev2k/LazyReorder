@@ -88,7 +88,7 @@ private struct MovesText: View {
             } else {
                 Text("Moves the app was told of: \(model.moveHistory.count)").fontWeight(.semibold).monospacedDigit()
                 ForEach(Array(model.moveHistory.enumerated().suffix(3).reversed()), id: \.offset) { number, call in
-                    Text("\(number + 1). \(model.words(for: call))").lineLimit(1)
+                    Text("\(number + 1). \(model.words(for: call))").lineLimit(1).help(model.words(for: call))
                 }
             }
         }

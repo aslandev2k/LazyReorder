@@ -120,7 +120,7 @@ extension HiddenWindowListTests {
             #expect(try !edges(list).isRunning && abs(scrollOffset(list) + 400 - (list.scrollView?.documentView?.frame.height ?? 0)) < 0.6)
             list.drop(atLowerEdge)
             list.waitUntilStill()
-            #expect(list.model.moves == [LazyReorderMove(itemID: 5, groupID: 59, nextItemID: nil)] && list.pixelRows(of: .red) == 360...399, "\(list.pixelRows(of: .red) as Any)")
+            #expect(list.model.moves == [MoveEnd(itemID: 5, groupID: 59, nextItemID: nil)] && list.pixelRows(of: .red) == 360...399, "\(list.pixelRows(of: .red) as Any)")
         }
 
         /// Beside the part that its rows call visible, as in the margin beside a row.
@@ -144,7 +144,7 @@ extension HiddenWindowListTests {
             }
             var moves: [LazyReorderMove<Int, Int>] = []
             state.drop(at: CGPoint(x: 100, y: 5)) { moves.append($0) }
-            #expect(moves == [LazyReorderMove(itemID: 5, groupID: 0, nextItemID: nil)])
+            #expect(moves == [MoveEnd(itemID: 5, groupID: 0, nextItemID: nil)])
         }
 
         // MARK: Drops at an edge
@@ -177,7 +177,7 @@ extension HiddenWindowListTests {
                 list.drop(point)
                 list.turn()
                 let name = "\(frames) frames, \(target.piece)", move = try #require(list.model.moves.first, "\(name)")
-                #expect(move.groupID == target.piece.group && list.model.moves.count == 1, "\(name)")
+                #expect(move.destination.groupID == target.piece.group && list.model.moves.count == 1, "\(name)")
                 // Where it starts when the list stands as before, at the lower edge where it ends.
                 let edge = target.area == nil ? (point.y >= (target.piece.top + target.piece.bottom) / 2 ? target.piece.bottom : target.piece.top) : target.piece.top
                 let old = isAtLowerEdge ? edge - 40 : edge
@@ -256,7 +256,7 @@ extension HiddenWindowListTests {
                 // As a whole, or at its place beside a row that is cut off.
                 let edge = target.piece.item == nil || last.y < (target.piece.top + target.piece.bottom) / 2 ? target.piece.top : target.piece.bottom
                 #expect(now.minY >= -0.6 && now.maxY <= 400.6 || abs((isAtLowerEdge ? now.maxY : now.minY) - edge) < 0.6, "\(frames): \(now), \(target.piece)")
-                #expect(list.model.moves.first?.groupID == target.piece.group)
+                #expect(list.model.moves.first?.destination.groupID == target.piece.group)
             }
         }
 
@@ -287,7 +287,7 @@ extension HiddenWindowListTests {
             list.hold(from: CGPoint(x: 40, y: other.frame.midY), at: CGPoint(x: 40, y: 50))
             #expect(list.state.highlight == list.state.emptyGroups[0]?.emptyGroup?.frame)
             list.drop(CGPoint(x: 40, y: 50))
-            #expect(list.model.moves == [LazyReorderMove(itemID: other.id, groupID: 0, nextItemID: nil)])
+            #expect(list.model.moves == [MoveEnd(itemID: other.id, groupID: 0, nextItemID: nil)])
         }
 
         /// Another group is emptied under the pointer: its background comes, in the same turn as its new view.
@@ -305,7 +305,7 @@ extension HiddenWindowListTests {
             #expect(target.area != nil && list.state.line == nil && list.state.heldItemID == 5)
             #expect(abs((list.state.highlight?.minY ?? -1) - (target.area?.lowerBound ?? -2)) < 0.1)
             list.drop(point)
-            #expect(list.model.moves == [LazyReorderMove(itemID: 5, groupID: target.piece.group, nextItemID: nil)])
+            #expect(list.model.moves == [MoveEnd(itemID: 5, groupID: target.piece.group, nextItemID: nil)])
         }
     }
 }

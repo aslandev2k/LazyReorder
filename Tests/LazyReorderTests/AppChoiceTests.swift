@@ -125,7 +125,7 @@ extension HiddenWindowListTests {
             list.hold(from: start, at: CGPoint(x: 150, y: 205))
             list.drop(CGPoint(x: 150, y: 205))
             let move = try #require(model.moves.first)
-            #expect(move.itemID == 1 && move.groupID > 2)
+            #expect(move.itemID == 1 && move.destination.groupID > 2)
             #expect(try await pulses(list).count == (refuses ? 0 : 1))
         }
 
@@ -150,7 +150,7 @@ extension HiddenWindowListTests {
             }
             for _ in 0..<2 { state.drag(from: CGPoint(x: 9, y: 20), to: CGPoint(x: 9, y: 130), takesPicture: false) }
             state.drop(at: CGPoint(x: 9, y: 130)) { move in
-                #expect(move.itemID == 1 && move.groupID == 1 && move.nextItemID == 4)
+                #expect(move.itemID == 1 && move.destination.groupID == 1 && move.destination.nextItemID == 4)
                 groups[1].items = GroupItems([3, 1, 4].map { Item(id: $0) })
                 state.updateItems(groups[1], for: 1)
             }
@@ -209,7 +209,7 @@ extension HiddenWindowListTests {
             defer { list.close() }
             list.hold(from: CGPoint(x: 150, y: 52), at: CGPoint(x: 150, y: 10))
             list.drop(CGPoint(x: 150, y: 10))
-            #expect(model.moves.map(\.groupID) == [0])
+            #expect(model.moves.map(\.destination.groupID) == [0])
             #expect(try await isTold(list.state) == (second == 0))
         }
 

@@ -83,7 +83,7 @@ import Testing
         #expect(steps < 4_000 && scrollOffsets(lists) == [0, 60 * 40 - 400])
         lists.drop(right(397))
         lists.turn()
-        #expect(lists.model.moves == [LazyReorderMove(itemID: 5, groupID: 1, nextItemID: nil)] && scrollOffsets(lists)[0] == 0)
+        #expect(lists.model.moves == [MoveEnd(itemID: 5, groupID: 1, nextItemID: nil)] && scrollOffsets(lists)[0] == 0)
         #expect(lists.state.rowRecords[5]?.row?.frame == CGRect(x: 260, y: 360, width: 140, height: 40))
         #expect(HiddenWindowLists.area(of: .red, in: lists.renderedImage()) == CGRect(x: 260, y: 360, width: 140, height: 40))
     }
@@ -116,7 +116,7 @@ import Testing
             #expect(abs(line.midY - min(max(edge, 1), 399)) < 0.1 && line.minX == 260, "\(name): \(line), \(edge)")
             lists.drop(point)
             lists.turn()
-            #expect(lists.model.moves == [LazyReorderMove(itemID: 5, groupID: 1, nextItemID: next)], "\(name)")
+            #expect(lists.model.moves == [MoveEnd(itemID: 5, groupID: 1, nextItemID: next)], "\(name)")
             let row = try #require(lists.state.rowRecords[5]?.row, "\(name): not seen")
             #expect(row.group == 1 && row.frame.height == 40 && row.frame.minY >= -0.6 && row.frame.maxY <= 400.6, "\(name): \(row.frame), line \(line)")
             #expect((HiddenWindowLists.area(of: .red, in: lists.renderedImage())?.height ?? 0) >= 39, "\(name): it is drawn")
@@ -414,7 +414,7 @@ import Testing
         }
         #expect(state.heldItemID == 5)
         lists.drop(right(397))
-        #expect(model.moves.map(\.groupID) == [next.id])
+        #expect(model.moves.map(\.destination.groupID) == [next.id])
     }
 
     /// Between the lists there is none to know: rows that move there are no reason to look for one again and again.

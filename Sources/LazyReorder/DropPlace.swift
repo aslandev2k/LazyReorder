@@ -65,14 +65,7 @@ nonisolated struct DropPlace<ItemID: Hashable & Sendable, GroupID: Hashable & Se
         return CGRect(x: left, y: y - lineHeight / 2, width: max(0, right - left), height: lineHeight)
     }
 
-    /// What the app is told of a drop here.
-    /// - Parameters:
-    ///   - previous: the item before the row of this place, `nil` for the first of the group.
-    ///   - next: the item after it, `nil` for the last.
-    /// - Returns: `nil` when nothing would change.
-    func makeMove(of held: ItemID, previous: ItemID?, next: ItemID?) -> LazyReorderMove<ItemID, GroupID>? {
-        // Beside itself, before the one that follows it, or after the one it follows: its own place.
-        if rowID == held || (isAfter ? next : previous) == held { return nil }
-        return LazyReorderMove(itemID: held, groupID: group, nextItemID: isAfter ? next : rowID)
-    }
+    /// Where an item is put among the items of this group as they are, the held one still in its place.
+    /// - Parameter rowIndex: where the row of this place is in the group.
+    func insertionOffset(besideRowAt rowIndex: Int) -> Int { isAfter ? rowIndex + 1 : rowIndex }
 }

@@ -39,7 +39,7 @@ enum Readme {
         var body: some View {
             ScrollView { LazyVStack { LazyReorderForEach(store.order.map { Item(id: $0, title: "Item \($0)") }) { Text($0.title) } } }
                 .lazyReorderContainer(for: Item.self) { move in
-                    store.move(move.itemID, before: move.nextItemID)
+                    store.move(move.itemID, before: move.destination.nextItemID)
                 }
         }
     }
@@ -116,12 +116,88 @@ extension Readme {
                 .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
                     move.apply(to: &groups, items: \.items)
                     // Dropped on the heading: open that group, to show where the item went.
-                    if move.wasDroppedOnHeading, let index = groups.firstIndex(where: { $0.id == move.groupID }) {
+                    if move.wasDroppedOnHeading, let index = groups.firstIndex(where: { $0.id == move.destination.groupID }) {
                         groups[index].isOpen = true
                     }
                 }
                 .lazyReorderHeadingBehavior(opensGroupAfter: .seconds(1), closesGroup: .whenDragEnds, acceptsDrop: true)
             }
+        }
+
+        struct SavedList: View {
+            @State private var groups = parts
+            let store = NumberStore()
+
+            var body: some View {
+                ScrollView {
+                    LazyVStack {
+                        ForEach(groups) { group in
+                            LazyReorderForEach(group.items, in: group.id) { item in Row(item: item) }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+                    // The data first, so that the first frame is right. Then the saving.
+                    guard let move = move.apply(to: &groups, items: \.items) else { return }
+                    Task {
+                        do {
+                            try await store.save(move.itemID, from: move.source, to: move.destination)
+                        } catch {
+                            move.reversedMove.apply(to: &groups, items: \.items)
+                        }
+                    }
+                }
+            }
+        }
+
+        final class NumberedRow {
+            let id: Int
+            var groupID: Int, position: Int
+
+            init(id: Int, groupID: Int, position: Int) {
+                self.id = id
+                self.groupID = groupID
+                self.position = position
+            }
+        }
+
+        struct SaveFailed: Error {}
+
+        /// A store with a number in each row.
+        final class NumberStore {
+            var rows: [NumberedRow] = []
+            var isFailing = false
+
+            func save(_ itemID: Int, from source: LazyReorderPlace<Int, Int>, to destination: LazyReorderPlace<Int, Int>) async throws {
+                if isFailing { throw SaveFailed() }
+                guard let moved = rows.first(where: { $0.id == itemID }) else { return }
+                for row in rows where row.groupID == source.groupID && row.position > source.indexInGroup { row.position -= 1 }
+                for row in rows where row.id != itemID && row.groupID == destination.groupID && row.position >= destination.indexInGroup { row.position += 1 }
+                moved.groupID = destination.groupID
+                moved.position = destination.indexInGroup
+            }
+
+            /// As the store gives a group when it is read again: by the numbers, not by the order of the rows.
+            func itemIDs(in groupID: Int) -> [Int] { rows.filter { $0.groupID == groupID }.sorted { $0.position < $1.position }.map(\.id) }
+        }
+
+        /// A store with a rank in each row.
+        struct RankStore {
+            var ranksByItemID: [Int: (groupID: Int, rank: Double)] = [:]
+
+            func rank(of itemID: Int?) -> Double? { itemID.flatMap { ranksByItemID[$0]?.rank } }
+
+            mutating func save(_ itemID: Int, to destination: LazyReorderPlace<Int, Int>) {
+                let rank: Double = switch (rank(of: destination.previousItemID), rank(of: destination.nextItemID)) {
+                case (let previous?, let next?): (previous + next) / 2
+                case (let previous?, nil): previous + 1
+                case (nil, let next?): next - 1
+                case (nil, nil): 0
+                }
+                ranksByItemID[itemID] = (destination.groupID, rank)
+            }
+
+            func itemIDs(in groupID: Int) -> [Int] { ranksByItemID.filter { $0.value.groupID == groupID }.sorted { $0.value.rank < $1.value.rank }.map(\.key) }
         }
 
         struct PinnedHeadings: View {

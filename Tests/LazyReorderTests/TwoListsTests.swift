@@ -105,7 +105,7 @@ struct TwoListsStateTests {
         for x in stride(from: 10.0, through: 150, by: 5) { lists.movePointer(toX: x, 50) }
         #expect(lists.state.line == CGRect(x: 120, y: 39, width: 100, height: 2) && lists.moves.isEmpty)
         lists.drop(150, 50)
-        #expect(lists.moves == [LazyReorderMove(itemID: 1, groupID: "b", nextItemID: 12)] && lists.isDragCleared)
+        #expect(lists.moves == [MoveEnd(itemID: 1, groupID: "b", nextItemID: 12)] && lists.isDragCleared)
     }
 
     @Test func aReleaseBetweenTheListsIsNoMove() {
@@ -154,7 +154,7 @@ struct TwoListsStateTests {
         #expect(lists.moves.isEmpty && lists.isDragCleared)
         lists.hold()
         lists.drop(270, 10)
-        #expect(lists.moves == [LazyReorderMove(itemID: 1, groupID: "c", nextItemID: 21)])
+        #expect(lists.moves == [MoveEnd(itemID: 1, groupID: "c", nextItemID: 21)])
     }
 
     @Test func withinItsOwnGroupAnItemIsNeverRefused() {
@@ -163,7 +163,7 @@ struct TwoListsStateTests {
         lists.movePointer(toX: 10, 75)
         #expect(lists.state.line != nil)
         lists.drop(10, 75)
-        #expect(lists.moves == [LazyReorderMove(itemID: 1, groupID: "a", nextItemID: nil)] && lists.asked.isEmpty)
+        #expect(lists.moves == [MoveEnd(itemID: 1, groupID: "a", nextItemID: nil)] && lists.asked.isEmpty)
     }
 
     /// Its id is given and its empty group is there, but nothing says what the app thinks of it.
@@ -448,7 +448,7 @@ final class HiddenWindowLists {
         #expect(lists.state.line == CGRect(x: 0, y: 79, width: 240, height: 2))
         lists.drop(point(300, 75))
         lists.waitUntilStill()
-        #expect(lists.model.moves == [LazyReorderMove(itemID: 5, groupID: 1, nextItemID: 127)])
+        #expect(lists.model.moves == [MoveEnd(itemID: 5, groupID: 1, nextItemID: 127)])
         #expect(lists.scrollViews.map(\.contentView.bounds.minY) == [0, 1_010] && lists.state.rowRecords[5]?.row?.frame == CGRect(x: 260, y: 70, width: 140, height: 40))
     }
 
@@ -489,7 +489,7 @@ final class HiddenWindowLists {
         #expect(HiddenWindowLists.area(of: .green, in: picture) == nil)
         lists.drop(point(330, 300))
         lists.turn()
-        #expect(lists.model.moves.map(\.groupID) == [1] && lists.model.groups[1].items.count == 1 && lists.state.highlight == nil)
+        #expect(lists.model.moves.map(\.destination.groupID) == [1] && lists.model.groups[1].items.count == 1 && lists.state.highlight == nil)
         #expect(HiddenWindowLists.area(of: .tinted, in: lists.renderedImage()) == nil)
     }
 
@@ -670,7 +670,7 @@ final class HiddenWindowLists {
         shown.drop(point(300, 10))
         // Before the update nobody knows that it is gone, as with a plain array: the app is told, and changes nothing.
         let isTold = !isHeldGone || !isUpdated
-        #expect(model.moves == (isTold ? [LazyReorderMove(itemID: 5, groupID: 1, nextItemID: 11)] : []))
+        #expect(model.moves == (isTold ? [MoveEnd(itemID: 5, groupID: 1, nextItemID: 11)] : []))
         #expect(shown.order == (isHeldGone ? [left, [11]] : [[2, 6], [5, 11]]))
         shown.waitUntilStill()
         #expect(state.heldItemID == nil && state.line == nil && state.heldPicture == nil)
@@ -787,7 +787,7 @@ final class HiddenWindowLists {
             #expect(lists.state.line.map { abs($0.midY - line) <= 1 } == true, "at \(y): \(String(describing: lists.state.line))")
         }
         lists.drop(point(300, 75))
-        #expect(lists.model.moves == [LazyReorderMove(itemID: 5, groupID: 2, nextItemID: 23)])
+        #expect(lists.model.moves == [MoveEnd(itemID: 5, groupID: 2, nextItemID: 23)])
     }
 }
 

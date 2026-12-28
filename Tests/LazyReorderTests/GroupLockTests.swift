@@ -348,7 +348,7 @@ extension HiddenWindowListTests {
             }
             #expect(list.board.order == order && list.board.moves.isEmpty)
             try await list.mouse(.leftMouseUp, target)
-            #expect(list.isDragCleared && list.board.moves == [LazyReorderMove(itemID: 5, groupID: 2, nextItemID: nil)])
+            #expect(list.isDragCleared && list.board.moves == [MoveEnd(itemID: 5, groupID: 2, nextItemID: nil)])
             #expect(list.board.order == [[1, 2], [11, 12, 13], [5], [31]])
             #expect(try list.click(click, at: target))
         }

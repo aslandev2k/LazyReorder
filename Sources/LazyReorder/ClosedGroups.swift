@@ -343,12 +343,12 @@ extension DragState {
 
     /// A pulse around the heading of the group the item is in, where that does not show it. A frame later, as the one
     /// around a row.
-    func pulseHeading(of group: GroupID, holding item: ItemID, from old: OldPlace?, since release: CFTimeInterval, in scrolledList: EdgeScroller.ScrolledList?) {
+    func pulseHeading(of group: GroupID, holding item: ItemID, from source: LazyReorderPlace<ItemID, GroupID>, since release: CFTimeInterval, in scrolledList: EdgeScroller.ScrolledList?) {
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(8))
             // Not for a move the app has refused.
             guard let self, !isShowingRows(group), let items = items(of: group), items.index(of: item, near: items.count - 1, 0) != nil else { return }
-            if let old, old.group == group, ids(around: old.index, in: group) == old.surroundingIDs { return }
+            if source.groupID == group, isItem(item, stillAt: source) { return }
             let viewport = scrolledList.flatMap { self.overlay?.edgeScroller.viewport(of: $0) }
             guard let record = headings.records.values.first(where: {
                 $0.groupID == group && $0.heading != nil && (viewport == nil || LandingScroll.isSameList($0.heading?.viewport, viewport))

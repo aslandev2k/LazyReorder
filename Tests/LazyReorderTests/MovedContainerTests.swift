@@ -306,7 +306,7 @@ extension HiddenWindowListTests {
             }
             try list.send(.leftMouseUp, point)
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [line], "\(turns) turns after, the line before \(line)")
+            #expect(list.model.moves.map(\.destination.nextItemID) == [line], "\(turns) turns after, the line before \(line)")
             if turns == 50 { #expect(line == 1) }
         }
 
@@ -321,7 +321,7 @@ extension HiddenWindowListTests {
             try list.send(.leftMouseUp, point)
             let after = list.itemBelowLine
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [line], "the line before \(line), after the release \(after as Any)")
+            #expect(list.model.moves.map(\.destination.nextItemID) == [line], "the line before \(line), after the release \(after as Any)")
         }
 
         /// At each step of the animation the line and the picture are where the mouse is.
@@ -361,7 +361,7 @@ extension HiddenWindowListTests {
             #expect(isAt(list.heldPictureOrigin, CGPoint(x: point.x - 40, y: point.y - 14)), "\(list.heldPictureOrigin as Any), \(list.state.pointer), \(list.container)")
             try list.send(.leftMouseUp, point)
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [3])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [3])
         }
 
         /// A movement in the very turn of the change counts from the new place once, not twice.
@@ -392,7 +392,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == 1 && list.isLineAtTheMouse, "the line at \(list.state.line as Any), the mouse at \(list.mouseInContainer)")
             try list.send(.leftMouseUp, point)
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [1])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [1])
         }
 
         /// The app scrolls a list that the container is in.
@@ -410,7 +410,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == 7 && list.isLineAtTheMouse, "the line at \(list.state.line as Any), the mouse at \(list.mouseInContainer)")
             try list.send(.leftMouseUp, point)
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [7])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [7])
         }
 
         /// The container goes away from under the pointer: no line, and the release there cancels.
@@ -446,7 +446,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == 2 && list.isLineAtTheMouse, "the line at \(list.state.line as Any), the mouse at \(list.mouseInContainer)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [2])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [2])
         }
 
         /// The window gets higher at its top, so its upper left corner moves on the screen. At the lower edge the lists then
@@ -469,7 +469,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == wanted && list.isLineAtTheMouse, "the line before \(list.itemBelowLine as Any), not \(wanted)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [wanted])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [wanted])
         }
 
         /// Released in the very turn in which the window got higher: the line and the drop agree there, too.
@@ -482,7 +482,7 @@ extension HiddenWindowListTests {
             let line = try #require(list.itemBelowLine)
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [line], "the line before \(line)")
+            #expect(list.model.moves.map(\.destination.nextItemID) == [line], "the line before \(line)")
         }
 
         /// The mouse moves in the very turn in which the window got higher, and then stands still: no way counts twice.
@@ -523,7 +523,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == 4, "the line before \(list.itemBelowLine as Any)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [4])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [4])
         }
 
         /// The app moves the hosting view inside its window, as for something of AppKit above it.
@@ -540,7 +540,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == 1, "the line before \(list.itemBelowLine as Any)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [1])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [1])
         }
 
         /// The app gets the window higher from inside its own update: in an `onChange`, or in the action of an
@@ -565,7 +565,7 @@ extension HiddenWindowListTests {
             let line = try #require(list.itemBelowLine)
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [line], "the line before \(line)")
+            #expect(list.model.moves.map(\.destination.nextItemID) == [line], "the line before \(line)")
         }
 
         /// The window gets higher in an animation of AppKit: at each of its steps the pointer is under the mouse.
@@ -595,7 +595,7 @@ extension HiddenWindowListTests {
             let line = try #require(list.itemBelowLine)
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [line], "the line before \(line)")
+            #expect(list.model.moves.map(\.destination.nextItemID) == [line], "the line before \(line)")
         }
 
         /// The app moves a view of AppKit that is around the hosting view.
@@ -612,7 +612,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == 1, "the line before \(list.itemBelowLine as Any)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [1])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [1])
         }
 
         /// The mouse moves while the container is on its way, and then stands still: no way counts twice.
@@ -633,7 +633,7 @@ extension HiddenWindowListTests {
             #expect(list.itemBelowLine == 2 && list.drawnLine == 176, "the line before \(list.itemBelowLine as Any), drawn at \(list.drawnLine as Any)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.nextItemID) == [2])
+            #expect(list.model.moves.map(\.destination.nextItemID) == [2])
         }
 
         /// The move brings the pointer near the lower edge, and takes it away from there again.
@@ -691,7 +691,7 @@ extension HiddenWindowListTests {
             #expect(list.state.highlight == CGRect(x: 180, y: 0, width: 120, height: 40) && list.state.line == nil, "\(list.state.highlight as Any), \(list.state.line as Any)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.groupID) == [1])
+            #expect(list.model.moves.map(\.destination.groupID) == [1])
         }
 
         /// The container goes to the right, and the other list comes under the mouse.
@@ -706,7 +706,7 @@ extension HiddenWindowListTests {
             #expect(isAt(list.grabPoint, CGPoint(x: 40, y: 20)), "\(list.grabPoint as Any)")
             try list.releaseMouse()
             try await list.wait("the drop is told") { !list.model.moves.isEmpty }
-            #expect(list.model.moves.map(\.groupID) == [0] && list.model.moves.map(\.nextItemID) == [2])
+            #expect(list.model.moves.map(\.destination.groupID) == [0] && list.model.moves.map(\.destination.nextItemID) == [2])
         }
 
         /// The container goes sideways, also where text runs from right to left.

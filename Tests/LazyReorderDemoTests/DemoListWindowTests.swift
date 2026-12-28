@@ -71,6 +71,10 @@ extension MainThreadTests {
             try await RunApp.wait("the first frame is read", limit: 2) { list.firstFrameAfterDrop != nil }
             #expect(list.firstFrameAfterDrop?.line == nil && list.firstFrameAfterDrop?.marked.count == 1 && list.firstFrameAfterDrop?.marked.first?.height == 40, "\(list.firstFrameAfterDrop as Any)")
             #expect(model.movesSinceReset[0].before == DemoListWindow.rowsAbove(410, scrollOffset: 1_010, count: 60))
+            // Both ends of the move, as the library told them, in the window's own words too. Item 5 comes from above.
+            let call = model.movesSinceReset[0], before = try #require(call.before)
+            #expect(call.source?.indexInGroup == 5 && call.destination?.indexInGroup == before - 1 && call.destination?.nextItemID == before, "\(call)")
+            #expect(model.words(for: call) == "Item 5 from Group 1 index 5 (between Item 4 and Item 6) to Group 1 index \(before - 1) (between Item \(before - 1) and Item \(before))")
             let over = try await snapshot { $0.line == nil }
             #expect(over.line == nil && over.dimmed.isEmpty)
             // To stand still is to do so for a time: nothing tells that nothing moves. That it could, the snapshots above show.

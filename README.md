@@ -90,22 +90,103 @@ struct ItemList: View {
 ```
 
 `move` is called once for each drop that changes the order. Change your data right there, not later: until then the
-item is shown in its old place, and the drop has no pulse. To refuse a move, leave your data as it is.
+item is shown in its old place, and the drop has no pulse. To refuse a move, leave your data as it is. The library saves
+nothing, so [save the new order](#saving-the-new-order) there too.
 
 In any list, another change that moves the rows, such as showing a bar, belongs right there too: what you put on the
 main queue in `move` runs after the library has looked at the list. A scroll may be queued.
 
-When your data is not an array, move the item in your own store. `nextItemID` is the item that now follows it, or `nil`
-when it is the last one of its group:
+When your data is not an array, move the item in your own store. `move.destination.nextItemID` is the item that now
+follows it, or `nil` when it is the last one of its group:
 
 ```swift
 .lazyReorderContainer(for: Item.self) { move in
-    store.move(move.itemID, before: move.nextItemID)
+    store.move(move.itemID, before: move.destination.nextItemID)
 }
 ```
 
 If LazyReorder saved you time, [a star](https://github.com/aslandev2k/LazyReorder) helps other developers find it.
 Using it in an app? [Open an issue](https://github.com/aslandev2k/LazyReorder/issues/new) and I will list it here.
+
+## Saving the new order
+
+The library saves nothing: what `LazyReorderForEach` shows is your data, and so is what stays when the app starts again.
+Save the new order in `move`. **Change your data first, save it after that**, in this order: the data at once, so that the
+first frame is right, and the save without waiting for it.
+
+A move says where the item was and where it is now:
+
+| | |
+| --- | --- |
+| `itemID` | the item that was dragged |
+| `source` | where it was right before the release |
+| `destination` | where it is now |
+| `wasDroppedOnHeading` | no place was chosen, see [Closed and empty groups](#closed-and-empty-groups) |
+
+`source` and `destination` are each a `LazyReorderPlace`:
+
+| | |
+| --- | --- |
+| `groupID` | the group, as given to `LazyReorderForEach` |
+| `indexInGroup` | from 0, counted with the moved item itself taken out |
+| `previousItemID` | the item before it, `nil` for the first |
+| `nextItemID` | the item after it, `nil` for the last |
+
+`apply` moves the item and hands back the move as it was made in your data, or `nil` when nothing changed. **Save that
+one.** The list may not know yet what your app changed right before the release, so `move.source` can be behind, and what
+`apply` hands back is not:
+
+```swift
+.lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+    // The data first, so that the first frame is right. Then the saving.
+    guard let move = move.apply(to: &groups, items: \.items) else { return }
+    Task {
+        do {
+            try await store.save(move.itemID, from: move.source, to: move.destination)
+        } catch {
+            move.reversedMove.apply(to: &groups, items: \.items)
+        }
+    }
+}
+```
+
+Inside `withAnimation`, when you don't use what `apply` hands back, write `_ = withAnimation { move.apply(to: &items) }`:
+without `_ =` the compiler warns that the result is not used.
+
+When the save fails, `move.reversedMove` puts the item back, and it serves an undo too. Its `apply` changes nothing and
+hands back `nil` when the item, its old group or the item that followed it is gone: then read your store again. Save one
+move after the other: when two are saved at once and the first fails, it is undone in the order as it is by then.
+
+**The index or the ids?** `indexInGroup` counts the items you give to `LazyReorderForEach`. So it is the place in your
+database only when that is all of the group, in your order. At the destination it is where the item stands in the new
+order, also when it moved down: no 1 is to be taken away, and it is not an offset for `move(fromOffsets:toOffset:)`. In a
+list that is filtered, use `previousItemID` and `nextItemID`: they name the items, wherever those are in your data.
+
+A number in each row, 0, 1, 2: close the gap, make room, then place the item.
+
+```swift
+guard let moved = rows.first(where: { $0.id == itemID }) else { return }
+for row in rows where row.groupID == source.groupID && row.position > source.indexInGroup { row.position -= 1 }
+for row in rows where row.id != itemID && row.groupID == destination.groupID && row.position >= destination.indexInGroup { row.position += 1 }
+moved.groupID = destination.groupID
+moved.position = destination.indexInGroup
+```
+
+A rank between two others writes the moved item alone. After many moves into one gap a `Double` has no room left
+between the two: number the group anew then.
+
+```swift
+let rank: Double = switch (rank(of: destination.previousItemID), rank(of: destination.nextItemID)) {
+case (let previous?, let next?): (previous + next) / 2
+case (let previous?, nil): previous + 1
+case (nil, let next?): next - 1
+case (nil, nil): 0
+}
+ranksByItemID[itemID] = (destination.groupID, rank)
+```
+
+A store in which each item names the next one writes the items beside the old place and beside the new one:
+`previousItemID` and `nextItemID` of both.
 
 ## Groups
 
@@ -139,7 +220,7 @@ ScrollView {
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
   one below. A heading that lies over rows is another matter, see below, and so is that of a group that is closed or
   empty and [takes the item](#closed-and-empty-groups).
-- `move.groupID` is the group the item was dropped into.
+- `move.destination.groupID` is the group the item was dropped into, `move.source.groupID` the one it came from.
 
 ## Headings
 
@@ -220,7 +301,7 @@ ScrollView {
 .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
     move.apply(to: &groups, items: \.items)
     // Dropped on the heading: open that group, to show where the item went.
-    if move.wasDroppedOnHeading, let index = groups.firstIndex(where: { $0.id == move.groupID }) {
+    if move.wasDroppedOnHeading, let index = groups.firstIndex(where: { $0.id == move.destination.groupID }) {
         groups[index].isOpen = true
     }
 }
@@ -349,6 +430,7 @@ field's text is selected then, so the next key replaces it.
 
 Not in the first version: horizontal lists, grids, iOS, dragging several items at once, moving
 items with the keyboard or with VoiceOver.
+It also saves nothing and keeps nothing for the next start of your app, see [Saving the new order](#saving-the-new-order).
 
 What a list has to keep to:
 

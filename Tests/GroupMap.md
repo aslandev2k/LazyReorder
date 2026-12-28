@@ -13,7 +13,7 @@ A new source file needs a row, and a new suite a group: a test fails without.
 
 About 1 minute. Rules that need no list on screen, and this map.
 
-    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollSpeedRuleTests/|GroupItemsTests/|DropTargetTests/|GroupStateTests/|LandingScrollTests/|LocksPublicAPITests/|LostPlaceSearchTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsPublicAPITests/|PublicAPITests/|WaitTests/|GroupMapTests/)'
+    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollSpeedRuleTests/|GroupItemsTests/|DropTargetTests/|GroupStateTests/|LandingScrollTests/|LocksPublicAPITests/|LostPlaceSearchTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|MovePlaceTests/|SavingOrderTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsPublicAPITests/|PublicAPITests/|WaitTests/|GroupMapTests/)'
 
 ### press
 
@@ -132,7 +132,7 @@ About 1 minute. What an app can choose and is told, and the examples of the READ
 | `CancelWatch.swift` | cancel |
 | `DrawnPlace.swift` | rules, moving-rows |
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
-| `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift` | rules, groups, two-lists |
+| `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift`, `LazyReorderPlace.swift` | rules, groups, two-lists |
 | `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |
 | `HeadingCover.swift`, `LazyReorderHeading.swift` | groups, closed-groups |
 | `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups |

@@ -69,7 +69,7 @@ struct DragStateTests {
         list.hold(from: 50, at: 125)
         #expect(list.state.line?.midY == 120 && list.moves.isEmpty)
         list.drop(155)
-        #expect(list.moves == [LazyReorderMove(itemID: 2, groupID: "a", nextItemID: 5)])
+        #expect(list.moves == [MoveEnd(itemID: 2, groupID: "a", nextItemID: 5)])
         #expect(list.isDragCleared)
     }
 
@@ -167,7 +167,7 @@ struct DragStateTests {
         list.moveRow(5, toY: 200)
         #expect(list.state.line?.midY == 160)
         list.drop(125)
-        #expect(list.moves.first?.nextItemID == 4)
+        #expect(list.moves.first?.destination.nextItemID == 4)
     }
 
     /// A row that scrolls in under a pointer that stands still says where it is before it has appeared.
@@ -187,7 +187,7 @@ struct DragStateTests {
         list.hold(from: 50, at: 170)
         list.order = [1, 2, 3, 4, 9, 5]
         list.drop(155)
-        #expect(list.moves.first?.nextItemID == 9)
+        #expect(list.moves.first?.destination.nextItemID == 9)
     }
 
     @Test func theAppsOwnPictureGetsTheItem() {

@@ -62,7 +62,7 @@ extension HiddenWindowListTests {
             #expect(list.pixelRows(of: .green, x: 150) == nil && list.colors(inPixelColumn: 100).count { $0 == .dimmedRed } <= 2, "\(name)")
             // Beside itself, or before the one that follows it, is its own place.
             if under.id == held.id || next == held.id || next == held.id + 1 { #expect(list.model.moves.isEmpty, "\(name)"); return }
-            #expect(list.model.moves.map(\.itemID) == [held.id] && list.model.moves.first?.nextItemID == next, "\(name)")
+            #expect(list.model.moves.map(\.itemID) == [held.id] && list.model.moves.first?.destination.nextItemID == next, "\(name)")
             let own = try #require(built(list)[held.id], "\(name)")
             if let rest {
                 let end = try #require(expectedFrames(in: list)[held.id]), most = held.id > 0 ? rest + 1 : 0.01
@@ -796,10 +796,10 @@ extension HiddenWindowListTests {
             try await sleepUntil("Item 5 is placed in a list in the window", stillTurns: 5, snapshot: isThere, condition: isThere, turn: view.layoutSubtreeIfNeeded)
             // Item 5 before item 1, then the selected one to the end.
             try await mouse([220, 200, 120, 50])
-            #expect(model.moves == [LazyReorderMove(itemID: 5, groupID: 0, nextItemID: 1)] && picked.ids == [2])
+            #expect(model.moves == [MoveEnd(itemID: 5, groupID: 0, nextItemID: 1)] && picked.ids == [2])
             #expect(model.groups[0].items.map(\.id) == [0, 5, 1, 2, 3, 4, 6, 7, 8])
             try await mouse([140, 160, 300, 355])
-            #expect(model.moves.last == LazyReorderMove(itemID: 2, groupID: 0, nextItemID: nil) && picked.ids == [2])
+            #expect(model.moves.last == MoveEnd(itemID: 2, groupID: 0, nextItemID: nil) && picked.ids == [2])
             try await mouse([100])
             #expect(picked.ids == [1] && model.moves.count == 2, "a click still selects")
         }

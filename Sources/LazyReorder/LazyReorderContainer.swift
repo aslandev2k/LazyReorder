@@ -22,7 +22,9 @@ extension View {
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
     ///     is: then there is no pulse. When you delete an item while it is held, the drop may come before the view is
-    ///     updated. Then the id is not in your data any more, and `apply` changes nothing.
+    ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
+    ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
+    ///     and do not wait for the save.
     public func lazyReorderContainer<Item: Identifiable>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void
@@ -43,7 +45,9 @@ extension View {
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
     ///     is: then there is no pulse. When you delete an item while it is held, the drop may come before the view is
-    ///     updated. Then the id is not in your data any more, and `apply` changes nothing.
+    ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
+    ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
+    ///     and do not wait for the save.
     ///   - preview: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
     ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
     ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
@@ -103,7 +107,9 @@ extension View {
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
     ///     is: then there is no pulse. When you delete an item while it is held, the drop may come before the view is
-    ///     updated. Then the id is not in your data any more, and `apply` changes nothing.
+    ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
+    ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
+    ///     and do not wait for the save.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
         for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void
@@ -124,7 +130,9 @@ extension View {
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
     ///     is: then there is no pulse. When you delete an item while it is held, the drop may come before the view is
-    ///     updated. Then the id is not in your data any more, and `apply` changes nothing.
+    ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
+    ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
+    ///     and do not wait for the save.
     ///   - preview: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
     ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
     ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,

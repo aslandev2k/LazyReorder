@@ -492,7 +492,7 @@ extension HiddenWindowListTests {
             defer { list.close() }
             list.hold(from: CGPoint(x: 40, y: from), at: CGPoint(x: 40, y: to))
             list.drop(CGPoint(x: 40, y: to))
-            #expect(list.model.moves == [LazyReorderMove(itemID: item, groupID: 0, nextItemID: before)], "\(list.model.moves)")
+            #expect(list.model.moves == [MoveEnd(itemID: item, groupID: 0, nextItemID: before)], "\(list.model.moves)")
         }
 
         /// The empty group under the pointer wins over the held item's own row above it, also in the margin.
@@ -507,7 +507,7 @@ extension HiddenWindowListTests {
             list.hold(from: start, at: point)
             #expect(list.state.heldItemID == 19 && list.state.rowRecords[19]?.row?.frame.maxY == 330)
             list.drop(point)
-            #expect(list.model.moves == [LazyReorderMove(itemID: 19, groupID: 1, nextItemID: nil)], "\(list.model.moves)")
+            #expect(list.model.moves == [MoveEnd(itemID: 19, groupID: 1, nextItemID: nil)], "\(list.model.moves)")
         }
 
         private func item(_ list: HiddenWindowList, at top: CGFloat) throws -> Int {

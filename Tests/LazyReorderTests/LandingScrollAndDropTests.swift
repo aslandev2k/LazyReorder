@@ -255,7 +255,7 @@ extension HiddenWindowListTests {
                 }
                 #expect(abs((list.state.emptyGroups[1]?.emptyGroup?.frame.minY ?? 999) - top) <= 0.5, "\(list.state.emptyGroups[1]?.emptyGroup?.frame as Any)")
             }
-            #expect(list.model.moves.last?.groupID == 1)
+            #expect(list.model.moves.last?.destination.groupID == 1)
             let row = try #require(drop.after[drop.item], "not built")
             #expect(seen(row) >= 8, "\(row)")
         }
@@ -494,7 +494,7 @@ extension HiddenWindowListTests {
                 let row = try #require(rows(list)[id]), middle = try #require(rows(list).values.first { $0.minY <= 200 && $0.maxY + spacing > 200 })
                 #expect(abs(row.minY - top) <= 0.5, "\(row), not at \(top)")
                 let drop = try wrongShifts(list, from: CGPoint(x: 40, y: middle.midY), to: CGPoint(x: 40, y: isAtLowerEdge ? row.maxY - 3 : row.minY + 3), spacing: spacing)
-                #expect(list.model.moves.last?.groupID == (isAtLowerEdge ? 0 : 1))
+                #expect(list.model.moves.last?.destination.groupID == (isAtLowerEdge ? 0 : 1))
                 if !drop.shifts.isEmpty || drop.row == nil { wrong.append("\(seen) seen: item \(drop.row as Any), others by \(drop.shifts)") }
                 // Back to the first order, so that each heading is where it was.
                 list.model.groups = ListModel.twentyGroupsOf500().groups

@@ -30,7 +30,7 @@ private struct AllOptionsExample: View {
             } preview: { item in Text("Item \(item.id)") }
             ScrollView { LazyVStack { LazyReorderForEach(groups[0].items) { Text("Item \($0.id)") } } }
                 .lazyReorderContainer(for: Item.self, showsDropPulse: false) { move in
-                    if move.nextItemID == nil { move.apply(to: &groups[0].items) }
+                    if move.destination.nextItemID == nil { move.apply(to: &groups[0].items) }
                 } preview: { item in Text("Item \(item.id)") }
         }
     }
@@ -78,7 +78,7 @@ struct PublicAPITests {
             NSHostingView(rootView: Readme.More.Groups()), NSHostingView(rootView: Readme.More.Columns()), NSHostingView(rootView: Readme.More.Locks()),
             NSHostingView(rootView: Readme.More.OwnPicture()), NSHostingView(rootView: Readme.More.FocusAcross()),
             NSHostingView(rootView: Readme.More.PinnedHeadings()), NSHostingView(rootView: Readme.More.PinnedHeading()),
-            NSHostingView(rootView: Readme.More.ClosedGroups()), NSHostingView(rootView: HeadingTimesExample()),
+            NSHostingView(rootView: Readme.More.ClosedGroups()), NSHostingView(rootView: Readme.More.SavedList()), NSHostingView(rootView: HeadingTimesExample()),
         ] as [NSView] {
             view.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
             view.layoutSubtreeIfNeeded()
@@ -96,7 +96,7 @@ struct PublicAPITests {
         let manifest = lines(try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8))
         let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
         let examples = readme.components(separatedBy: "```swift\n").dropFirst().map { lines($0.components(separatedBy: "\n```")[0]) }
-        #expect(examples.count == 13)
+        #expect(examples.count == 16)
         for example in examples {
             // Two lines for the manifest of an app. The names in them are those of this package.
             if example.hasPrefix(".package(") || example.hasPrefix(".product(") {

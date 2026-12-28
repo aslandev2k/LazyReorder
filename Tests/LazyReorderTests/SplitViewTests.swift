@@ -224,7 +224,7 @@ extension HiddenWindowListTests {
                 split.state.dragEnded(pressNumber: split.state.pressNumber)
                 split.wait("the rows stand in their new order") { split.state.rowRecords[drop.item]?.row != nil }
                 #expect(line.map { abs($0.midY - edge) < 0.6 && abs($0.minX - other.minX) < 0.6 } == true, "\(drop): \(String(describing: line)), not at \(edge)")
-                #expect(split.model.moves == [LazyReorderMove(itemID: drop.item, groupID: groupIndex, nextItemID: before)], "\(drop)")
+                #expect(split.model.moves == [MoveEnd(itemID: drop.item, groupID: groupIndex, nextItemID: before)], "\(drop)")
                 let now = split.row(drop.item)
                 #expect(min(abs(now.minY - edge), abs(now.maxY - edge)) < 0.6 && split.itemsWithWrongFrames.isEmpty, "\(drop): at \(now), wrong \(split.itemsWithWrongFrames)")
             }

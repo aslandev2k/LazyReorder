@@ -260,7 +260,7 @@ extension HiddenWindowListsTests {
         if isWithoutLibrary { move() } else {
             list.hold(from: CGPoint(x: 100, y: 20), at: end)
             list.state.drop(at: end) { made in
-                #expect(made == LazyReorderMove(itemID: 5, groupID: 1, nextItemID: 2))
+                #expect(made == MoveEnd(itemID: 5, groupID: 1, nextItemID: 2))
                 move()
             }
         }
@@ -287,7 +287,7 @@ extension HiddenWindowListsTests {
         let end = CGPoint(x: 330, y: 10)
         list.hold(from: CGPoint(x: 100, y: 20), at: end)
         list.state.drop(at: end) { made in
-            #expect(made == LazyReorderMove(itemID: 5, groupID: 1, nextItemID: 2))
+            #expect(made == MoveEnd(itemID: 5, groupID: 1, nextItemID: 2))
             notes.secondGroup.insert(notes.firstGroup.removeFirst(), at: 0)
         }
         list.waitUntilStill()

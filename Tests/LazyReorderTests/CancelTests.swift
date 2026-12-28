@@ -128,7 +128,7 @@ extension HiddenWindowListTests {
             try await list.hold()
             #expect(list.state.heldItemID == 5)
             try await list.mouse(.leftMouseUp, 81)
-            #expect(list.isDragCleared && list.model.moves == [LazyReorderMove(itemID: 5, groupID: 0, nextItemID: 1)])
+            #expect(list.isDragCleared && list.model.moves == [MoveEnd(itemID: 5, groupID: 0, nextItemID: 1)])
             try list.press(MouseDrivenCancelList.escapeKeyCode)
             #expect(list.keys() == [MouseDrivenCancelList.escapeKeyCode], "after the drop the app gets it")
         }
@@ -445,7 +445,7 @@ extension HiddenWindowListTests {
             try await list.hold(from: 290)
             #expect(list.state.heldItemID == 6)
             try await list.mouse(.leftMouseUp, 81)
-            #expect(list.isDragCleared && list.model.moves == [LazyReorderMove(itemID: 6, groupID: 0, nextItemID: 1)])
+            #expect(list.isDragCleared && list.model.moves == [MoveEnd(itemID: 6, groupID: 0, nextItemID: 1)])
         }
 
         /// The pointer stands still at the lower edge, the list does not.

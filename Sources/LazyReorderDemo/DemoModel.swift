@@ -1,3 +1,4 @@
+import LazyReorder
 import Observation
 import SwiftUI
 
@@ -30,6 +31,9 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     let time: Double
     /// Processor time of the app's own work in the call, in seconds.
     let workSeconds: Double
+    /// Where the item was and where it is, as the library told them. None: SwiftUI's own way tells neither.
+    var source: LazyReorderPlace<Int, Int>? = nil
+    var destination: LazyReorderPlace<Int, Int>? = nil
 
     /// The keys of the file a run writes stay as they are, whatever the names here.
     private enum CodingKeys: String, CodingKey {
@@ -137,12 +141,15 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
         write(lists)
     }
 
-    func move(_ id: Int, toGroup group: Int, before next: Int?) {
+    func move(_ id: Int, toGroup group: Int, before next: Int?, source: LazyReorderPlace<Int, Int>? = nil, destination: LazyReorderPlace<Int, Int>? = nil) {
         let time = CACurrentMediaTime(), start = RecordingClock.threadCPUSeconds()
         var lists = lists
         let didChangeOrder = lists.move(id, toGroup: group, before: next)
         if didChangeOrder { write(lists) }
-        let call = MoveCall(item: id, group: group, before: next, didChangeOrder: didChangeOrder, time: time, workSeconds: RecordingClock.threadCPUSeconds() - start)
+        let call = MoveCall(
+            item: id, group: group, before: next, didChangeOrder: didChangeOrder, time: time, workSeconds: RecordingClock.threadCPUSeconds() - start,
+            source: source, destination: destination
+        )
         movesSinceReset.append(call)
         moveHistory.append(call)
         didMove()

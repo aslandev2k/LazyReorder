@@ -395,7 +395,7 @@ private struct SplitContent: View {
                 .toolbar { Button("One") {} }
         }
         .lazyReorderContainer(for: DemoItem.self, in: (model.firstList + model.secondList).map(\.id), showsDropPulse: false) { move in
-            model.move(move.itemID, toGroup: move.groupID, before: move.nextItemID)
+            model.move(move.itemID, toGroup: move.destination.groupID, before: move.destination.nextItemID, source: move.source, destination: move.destination)
         }
         .tint(Color(red: 0, green: 1, blue: 0))
     }

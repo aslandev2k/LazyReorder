@@ -69,7 +69,7 @@ extension HiddenWindowListTests {
                 let order = listWithoutDrag.model.groups.flatMap { $0.items.map(\.id) }, index = try #require(order.firstIndex(of: line.rowID))
                 listWithoutDrag.state.cancel()
                 let before = line.isAfter ? order[index + 1] : line.rowID
-                LazyReorderMove(itemID: item, groupID: before / 500, nextItemID: before).apply(to: &listWithoutDrag.model.groups, items: \.items)
+                MoveEnd(itemID: item, groupID: before / 500, nextItemID: before).apply(to: &listWithoutDrag.model.groups, items: \.items)
                 listWithoutDrag.turn()
                 let now = listWithoutDrag.state.rowRecords[first.id]?.row?.frame.minY
                 if now.map({ abs($0 - first.frame.minY) >= 0.6 }) ?? true { marked.append(number) }

@@ -186,7 +186,7 @@ private struct PinnedSingle: View {
             list.hold(from: CGPoint(x: 40, y: row.midY), at: CGPoint(x: 40, y: y))
             // At the start the heading covers no row, and the place below it is the first one.
             #expect(list.state.line?.midY == 37, "\(offset): \(String(describing: list.state.line))")
-            #expect(drop(CGPoint(x: 40, y: y), in: list) == [Move(itemID: item, groupID: 0, nextItemID: before)], "\(offset)")
+            #expect(drop(CGPoint(x: 40, y: y), in: list) == [MoveEnd(itemID: item, groupID: 0, nextItemID: before)], "\(offset)")
         }
     }
 
@@ -198,7 +198,7 @@ private struct PinnedSingle: View {
         #expect(frame(5, in: list)?.minY == 66)
         list.hold(from: CGPoint(x: 40, y: 246), at: CGPoint(x: 40, y: 10))
         #expect(list.state.line?.midY == 67, "\(String(describing: list.state.line))")
-        #expect(drop(CGPoint(x: 40, y: 10), in: list) == [Move(itemID: 9, groupID: 0, nextItemID: 5)])
+        #expect(drop(CGPoint(x: 40, y: 10), in: list) == [MoveEnd(itemID: 9, groupID: 0, nextItemID: 5)])
     }
 
     @Test func theLineIsNeverUnderAHeading() {
@@ -246,16 +246,16 @@ private struct PinnedSingle: View {
         let model = Self.model(), headings = Headings(), red = 5
         let list = HiddenWindowList(model) { PinnedList(model: $0, state: $1, headings: headings, isSideBySide: from == .anotherList) }
         defer { list.close() }
-        let x: CGFloat, expected: Move, start: CGPoint
+        let x: CGFloat, expected: MoveEnd<Int, Int>, start: CGPoint
         switch from {
         case .below:
             // Item 0 lies under the heading, the red one far below.
             list.scroll(to: 40)
             list.waitUntilStill()
-            (x, expected, start) = (40, Move(itemID: red, groupID: 0, nextItemID: 1), CGPoint(x: 40, y: frame(red, in: list)!.midY))
+            (x, expected, start) = (40, MoveEnd(itemID: red, groupID: 0, nextItemID: 1), CGPoint(x: 40, y: frame(red, in: list)!.midY))
             list.hold(from: start, at: CGPoint(x: x, y: 12))
         case .above:
-            (x, expected, start) = (40, Move(itemID: red, groupID: 0, nextItemID: 15), CGPoint(x: 40, y: frame(red, in: list)!.midY))
+            (x, expected, start) = (40, MoveEnd(itemID: red, groupID: 0, nextItemID: 15), CGPoint(x: 40, y: frame(red, in: list)!.midY))
             list.hold(from: start, at: CGPoint(x: x, y: 300))
             list.scroll(to: 600)
             list.waitUntilStill()
@@ -265,7 +265,7 @@ private struct PinnedSingle: View {
             // Item 100 is partly under the heading: the red one lands there, and the list has to scroll for it.
             scroll(try rightScrollView(of: list), to: 10, in: list)
             #expect(frame(100, in: list)?.minY == 26)
-            (x, expected, start) = (200, Move(itemID: red, groupID: 1, nextItemID: 100), CGPoint(x: 40, y: frame(red, in: list)!.midY))
+            (x, expected, start) = (200, MoveEnd(itemID: red, groupID: 1, nextItemID: 100), CGPoint(x: 40, y: frame(red, in: list)!.midY))
             list.hold(from: start, at: CGPoint(x: x, y: 12))
         }
         #expect(list.state.line?.midY == 37, "\(String(describing: list.state.line))")
@@ -398,7 +398,7 @@ private struct PinnedSingle: View {
         list.waitUntilStill()
         list.hold(from: start, at: CGPoint(x: 40, y: 12))
         #expect(list.state.line?.midY == 38, "\(String(describing: list.state.line))")
-        #expect(drop(CGPoint(x: 40, y: 12), in: list) == [Move(itemID: 104, groupID: 1, nextItemID: 100)])
+        #expect(drop(CGPoint(x: 40, y: 12), in: list) == [MoveEnd(itemID: 104, groupID: 1, nextItemID: 100)])
     }
 
     /// The end of the group above and the start of the one below, as with a heading that is not known.
@@ -487,7 +487,7 @@ private struct PinnedSingle: View {
         hold(from: CGPoint(x: visibleArea.midX, y: try #require(state.rowRecords[8]?.row?.frame).midY), at: onHeading)
         #expect(state.heldItemID == 8 && state.line.map { abs($0.midY - (visibleArea.minY + 37)) < 0.6 } == true, "\(String(describing: state.line)), seen \(visibleArea)")
         state.drop(at: onHeading) { model.moves.append($0) }
-        #expect(model.moves == [Move(itemID: 8, groupID: 0, nextItemID: 5)])
+        #expect(model.moves == [MoveEnd(itemID: 8, groupID: 0, nextItemID: 5)])
     }
 
     // MARK: The rule, with plain values

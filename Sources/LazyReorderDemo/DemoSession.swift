@@ -1,3 +1,4 @@
+import LazyReorder
 import Observation
 
 /// The case that is open, with its lists as they are now.
@@ -32,8 +33,19 @@ extension DemoModel {
 
     /// One call of the move in words.
     func words(for call: MoveCall) -> String {
-        let group = (firstList + secondList).first { $0.id == call.group }?.name ?? "group \(call.group)"
+        let change = call.didChangeOrder ? "" : " (nothing changed)"
+        if let source = call.source, let destination = call.destination {
+            return "Item \(call.item) from \(words(for: source)) to \(words(for: destination))\(change)"
+        }
         let place = call.before.map { "before Item \($0)" } ?? "at the end"
-        return "Item \(call.item) into \(group), \(place)\(call.didChangeOrder ? "" : " (nothing changed)")"
+        return "Item \(call.item) into \(name(ofGroup: call.group)), \(place)\(change)"
     }
+
+    private func words(for place: LazyReorderPlace<Int, Int>) -> String {
+        let previous = place.previousItemID.map { "Item \($0)" } ?? "start"
+        let next = place.nextItemID.map { "Item \($0)" } ?? "end"
+        return "\(name(ofGroup: place.groupID)) index \(place.indexInGroup) (between \(previous) and \(next))"
+    }
+
+    private func name(ofGroup id: Int) -> String { (firstList + secondList).first { $0.id == id }?.name ?? "group \(id)" }
 }

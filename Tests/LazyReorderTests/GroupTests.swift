@@ -216,13 +216,13 @@ struct GroupStateTests {
         list.hold(from: 50, at: 160)
         #expect(list.state.highlight != nil && list.state.line == nil)
         list.drop(160)
-        #expect(list.moves == [LazyReorderMove(itemID: 1, groupID: "b", nextItemID: nil)] && list.isDragCleared)
+        #expect(list.moves == [MoveEnd(itemID: 1, groupID: "b", nextItemID: nil)] && list.isDragCleared)
     }
 
     @Test(arguments: [(225.0, 3), (255, nil)] as [(CGFloat, Int?)]) func aGroupTakesAnItemAtItsStartAndEnd(y: CGFloat, before: Int?) {
         list.hold(from: 50, at: y)
         list.drop(y)
-        #expect(list.moves == [LazyReorderMove(itemID: 1, groupID: "c", nextItemID: before)])
+        #expect(list.moves == [MoveEnd(itemID: 1, groupID: "c", nextItemID: before)])
     }
 
     /// Down to nothing but itself, a group is no empty one.
@@ -263,7 +263,7 @@ struct GroupStateTests {
         list.drop(225)
         list.hold(from: 230, at: 50)
         list.drop(50)
-        #expect(list.moves == [LazyReorderMove(itemID: 1, groupID: "c", nextItemID: 3), LazyReorderMove(itemID: 3, groupID: "a", nextItemID: 1)])
+        #expect(list.moves == [MoveEnd(itemID: 1, groupID: "c", nextItemID: 3), MoveEnd(itemID: 3, groupID: "a", nextItemID: 1)])
     }
 
     /// The release comes right after it, before anything else had its turn.
@@ -382,7 +382,7 @@ struct GroupStateTests {
         #expect((list.scrollView?.contentView.bounds.minY ?? 0) > 50_000 && list.state.heldItemID == 5)
         #expect(list.state.emptyGroups.values.allSatisfy { ($0.emptyGroup?.frame.maxY ?? -999) > -100 && ($0.emptyGroup?.frame.minY ?? 999) < 500 })
         list.drop(CGPoint(x: 40, y: 200))
-        #expect(list.model.moves.count == 1 && list.model.moves[0].groupID > 700)
+        #expect(list.model.moves.count == 1 && list.model.moves[0].destination.groupID > 700)
     }
 
     struct DropCase: Sendable { let groups: [[Int]], from: CGFloat, to: CGFloat, after: [[Int]], top: Int }
@@ -579,7 +579,7 @@ struct GroupStateTests {
         waitUntilStill(window, state)
         #expect(Set(state.emptyGroups.keys) == [2, 7] && state.emptyGroups[7]?.emptyGroup?.frame.minY == 152)
         dragAndDrop(from: 50, to: 160, in: model, state: state)
-        #expect(model.moves == [LazyReorderMove(itemID: 5, groupID: 7, nextItemID: nil)])
+        #expect(model.moves == [MoveEnd(itemID: 5, groupID: 7, nextItemID: nil)])
     }
 
     @Test func twoEmptyGroupsThatAreSwappedAreToldApart() {
@@ -590,7 +590,7 @@ struct GroupStateTests {
         #expect(state.emptyGroups.mapValues { $0.emptyGroup?.frame.minY } == [2: 152, 1: 220] && state.emptyGroups.allSatisfy { $0.key == $0.value.emptyGroup?.group })
         dragAndDrop(from: 50, to: 160, in: model, state: state)
         dragAndDrop(from: 50, to: 230, in: model, state: state)
-        #expect(model.moves.map(\.groupID) == [2, 1])
+        #expect(model.moves.map(\.destination.groupID) == [2, 1])
     }
 
     @Test func rowsWhoseGroupChangesItsIDAreInTheNewOne() {
@@ -600,7 +600,7 @@ struct GroupStateTests {
         waitUntilStill(window, state)
         #expect(state.rowRecords.values.allSatisfy { $0.row?.group == 9 } && state.rowRecords.count == 2)
         dragAndDrop(from: 50, to: 110, in: model, state: state)
-        #expect(model.moves == [LazyReorderMove(itemID: 5, groupID: 9, nextItemID: nil)])
+        #expect(model.moves == [MoveEnd(itemID: 5, groupID: 9, nextItemID: nil)])
     }
 
     @Observable final class ScrollTarget { var item: Int? }
@@ -679,7 +679,7 @@ struct GroupStateTests {
         for _ in 0..<2 { state.drag(from: CGPoint(x: 200, y: 20), to: CGPoint(x: 200, y: 100), takesPicture: true) }
         #expect(state.heldItemID == 5 && state.highlight == CGRect(x: 0, y: 90, width: 120, height: 50) && state.line == nil)
         state.drop(at: CGPoint(x: 200, y: 100)) { model.moves.append($0) }
-        #expect(model.moves == [LazyReorderMove(itemID: 5, groupID: 2, nextItemID: nil)] && state.highlight == nil)
+        #expect(model.moves == [MoveEnd(itemID: 5, groupID: 2, nextItemID: nil)] && state.highlight == nil)
     }
 
     @Test func wideTextGivesAWideArea() {
@@ -697,7 +697,7 @@ struct GroupStateTests {
         defer { window.contentView = nil }
         #expect(state.emptyGroups.mapValues { $0.emptyGroup?.frame } == [1: CGRect(x: 0, y: 40, width: 300, height: 32), 2: CGRect(x: 0, y: 72, width: 300, height: 32)])
         dragAndDrop(from: 20, to: 80, in: model, state: state)
-        #expect(model.moves.map(\.groupID) == [2])
+        #expect(model.moves.map(\.destination.groupID) == [2])
         hint.isShown = true
         waitUntilStill(window, state)
         #expect(state.emptyGroups.mapValues { $0.emptyGroup?.frame } == [1: CGRect(x: 0, y: 40, width: 120, height: 50), 2: CGRect(x: 0, y: 90, width: 120, height: 50)])

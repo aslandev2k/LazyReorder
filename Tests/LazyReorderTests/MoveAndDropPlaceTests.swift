@@ -13,7 +13,7 @@ private func plainGroups() -> [PlainGroup] {
 struct MoveTests {
     private func flat(_ item: Int, _ before: Int?) -> [Int] {
         var items = [1, 2, 3, 4].map(PlainItem.init)
-        LazyReorderMove(itemID: item, groupID: LazyReorderSingleGroup(), nextItemID: before).apply(to: &items)
+        MoveEnd(itemID: item, groupID: LazyReorderSingleGroup(), nextItemID: before).apply(to: &items)
         return items.map(\.id)
     }
 
@@ -30,7 +30,7 @@ struct MoveTests {
 
     private func grouped(_ item: Int, _ group: String, _ before: Int?) -> [[Int]] {
         var all = plainGroups()
-        LazyReorderMove(itemID: item, groupID: group, nextItemID: before).apply(to: &all, items: \.items)
+        MoveEnd(itemID: item, groupID: group, nextItemID: before).apply(to: &all, items: \.items)
         return all.map { $0.items.map(\.id) }
     }
 
@@ -135,16 +135,23 @@ struct DropPlaceTests {
 
     // MARK: What the app is told
 
+    /// The move of `held` to a place beside `row`, both in the order of the group `a`, or the row in another group.
     private func move(_ held: Int, _ row: Int, after: Bool, group: String = "a", order: [Int] = [1, 2, 3, 4]) -> LazyReorderMove<Int, String>? {
         guard let index = order.firstIndex(of: row) else { return nil }
-        return Place(rowID: row, group: group, isAfter: after, line: .zero)
-            .makeMove(of: held, previous: index > 0 ? order[index - 1] : nil, next: index + 1 < order.count ? order[index + 1] : nil)
+        let ownIndex = order.firstIndex(of: held), insertionOffset = Place(rowID: row, group: group, isAfter: after, line: .zero).insertionOffset(besideRowAt: index)
+        func place(_ groupID: String, _ offset: Int, _ ownIndex: Int?) -> LazyReorderPlace<Int, String> {
+            LazyReorderPlace(groupID: groupID, insertionOffset: offset, ownIndex: ownIndex, itemCount: order.count, itemIDAt: { order[$0] })
+        }
+        // An item that is not in the order comes from another group, where it was alone.
+        let source = LazyReorderPlace<Int, String>(groupID: ownIndex == nil ? "other" : "a", insertionOffset: ownIndex ?? 0, ownIndex: ownIndex ?? 0, itemCount: 1, itemIDAt: { _ in held })
+        let inOwnGroup = group == "a" ? ownIndex : nil
+        return LazyReorderMove(itemID: held, source: ownIndex.map { place("a", $0, $0) } ?? source, destination: place(group, insertionOffset, inOwnGroup))
     }
 
     @Test func saysWhichItemItGoesBefore() {
-        #expect(move(1, 3, after: false)?.nextItemID == 3 && move(1, 3, after: true)?.nextItemID == 4)
-        #expect(move(1, 4, after: true) == .some(LazyReorderMove(itemID: 1, groupID: "a", nextItemID: nil)))
-        #expect(move(4, 1, after: false)?.nextItemID == 1 && move(4, 1, after: true)?.nextItemID == 2)
+        #expect(move(1, 3, after: false)?.destination.nextItemID == 3 && move(1, 3, after: true)?.destination.nextItemID == 4)
+        #expect(move(1, 4, after: true) == MoveEnd(itemID: 1, groupID: "a", nextItemID: nil))
+        #expect(move(4, 1, after: false)?.destination.nextItemID == 1 && move(4, 1, after: true)?.destination.nextItemID == 2)
     }
 
     @Test func itsOwnPlaceIsNoMoveFromEitherSide() {
@@ -155,7 +162,7 @@ struct DropPlaceTests {
     }
 
     @Test func anotherGroupIsAlwaysAMove() {
-        #expect(move(9, 1, after: false, group: "b")?.nextItemID == 1 && move(9, 4, after: true, group: "b") != nil)
+        #expect(move(9, 1, after: false, group: "b")?.destination.nextItemID == 1 && move(9, 4, after: true, group: "b") != nil)
         #expect(move(9, 7, after: true) == nil)
     }
 }

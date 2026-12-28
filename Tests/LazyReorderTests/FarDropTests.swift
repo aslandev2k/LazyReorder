@@ -67,7 +67,7 @@ extension HiddenWindowListTests {
             hold(list, at: start, to: end)
             let looked = list.state.rowsLookedAt, built = list.state.rowRecords.count
             let ids = reads { list.drop(end); list.waitUntilStill() }
-            #expect(list.model.moves.last == LazyReorderMove(itemID: held, groupID: targetRow.group, nextItemID: targetRow.id))
+            #expect(list.model.moves.last == MoveEnd(itemID: held, groupID: targetRow.group, nextItemID: targetRow.id))
             let items = list.model.groups[targetRow.group].items.map(\.id), now = try #require(items.firstIndex(of: held))
             #expect(items[now + 1] == targetRow.id)
             return (ids, (list.state.rowsLookedAt - looked) / max(built, 1))
@@ -137,7 +137,7 @@ extension HiddenWindowListTests {
             #expect(taken <= 350, "\(taken)")
             let (ids, rows) = try dropLower(list, from: start, x: 190)
             #expect(ids <= 350 && rows <= 4, "\(ids), \(rows)")
-            #expect(list.model.moves.last?.groupID == 1)
+            #expect(list.model.moves.last?.destination.groupID == 1)
         }
     }
 }

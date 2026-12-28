@@ -454,7 +454,7 @@ struct HeldPicture {
         let look = lookupNumber
         let isThere = withObservationTracking { isHeldThere() } onChange: { [weak self] in
             // Told before the change: a turn later it is made.
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 // Only the last look counts, so that they never add up.
                 guard let self, look == self.lookupNumber else { return }
                 self.letGoIfDeleted()
@@ -893,20 +893,23 @@ struct HeldPicture {
         #if DEBUG
         if case .emptyGroup(let group, _) = target { warnIfShared(emptyGroup: group) }
         #endif
-        let isThere = isHeldThere(), made = target.flatMap { makeMove(of: heldItemID, at: $0) }
-        var landing: DropSnapshot?, old: OldPlace?
+        let made = target.flatMap { makeMove(of: heldItemID, at: $0) }
+        var landing: DropSnapshot?
         // Also when nothing is moved: what closes must not take the list from where it is.
-        let listsAtRelease = captureListsAtRelease(dropOn: made != nil && isThere ? target : nil)
-        if let target, made != nil, isThere {
-            old = oldPlace()
-            // Before the update of the drop: it reads the rows as they stand. Not before `isHeldThere` and `makeMove`: they
-            // look for the item and for the row at its place, see `isFromAbove`.
+        let listsAtRelease = captureListsAtRelease(dropOn: made != nil ? target : nil)
+        if let target, made != nil {
+            // Before the update of the drop: it reads the rows as they stand. Not before `makeMove`: it looks for the item
+            // and for the row at its place, see `isFromAbove`.
             landing = self.makeDropSnapshot(of: heldItemID, at: target)
         }
         let isLater = listsAtRelease?.openedGroups.isEmpty == false
+        let madeAtRelease = made
         let carryOut = { [self] in
-            if listsAtRelease != nil || made != nil && isThere { disableAnimationsUntilDrawn() }
-            if made != nil, isThere {
+            // A later turn: what the app has changed since the release is in the move too. So the item and the row of the
+            // place are looked for again, while the drag still says where the item was. Its own place stays no move.
+            let made = isLater && madeAtRelease != nil ? target.flatMap { makeMove(of: heldItemID, at: $0) } : madeAtRelease
+            if listsAtRelease != nil || made != nil { disableAnimationsUntilDrawn() }
+            if made != nil {
                 // It leaves the place that one shows.
                 endPulse(of: heldItemID)
                 endHeadingPulse()
@@ -929,11 +932,11 @@ struct HeldPicture {
             still.disablesAnimations = true
             withTransaction(still) {
                 resetDrag()
-                guard let made, isThere else { return }
-                lastDrop = (heldItemID, made.groupID, groupRecords[made.groupID]?.lastFoundIndex ?? 0)
+                guard let made else { return }
+                lastDrop = (heldItemID, made.destination.groupID, groupRecords[made.destination.groupID]?.lastFoundIndex ?? 0)
                 move(made)
             }
-            guard let made, isThere else {
+            guard let made else {
                 if let listsAtRelease { _ = restoreLists(listsAtRelease) }
                 return
             }
@@ -941,7 +944,7 @@ struct HeldPicture {
             after.action = { [weak self] in
                 // A drop on a heading where nothing closes leaves the list where it is, as any drop does.
                 if let listsAtRelease, self?.restoreLists(listsAtRelease) == true || listsAtRelease.isDropOnHeading {
-                    self?.showDrop(of: heldItemID, in: made.groupID, listsAtRelease)
+                    self?.showDrop(of: heldItemID, in: made.destination.groupID, listsAtRelease)
                 } else if let landing {
                     self?.scrollToDroppedItem(landing)
                 }
@@ -949,10 +952,10 @@ struct HeldPicture {
                 // Not before the list was scrolled: that moves the row.
                 guard hasPulse, let self else { return }
                 let scrolledList = landing?.list ?? listsAtRelease?.dropList
-                if isShowingRows(made.groupID) {
-                    schedulePulse(around: heldItemID, from: old, since: release, in: scrolledList)
+                if isShowingRows(made.destination.groupID) {
+                    schedulePulse(around: heldItemID, from: made.source, since: release, in: scrolledList)
                 } else {
-                    pulseHeading(of: made.groupID, holding: heldItemID, from: old, since: release, in: scrolledList)
+                    pulseHeading(of: made.destination.groupID, holding: heldItemID, from: made.source, since: release, in: scrolledList)
                 }
             }
             if listsAtRelease != nil { pendingFinish = after }
@@ -977,7 +980,8 @@ struct HeldPicture {
     private func isMoveInData(_ item: ItemID, _ landing: DropSnapshot?, _ made: Move?) -> Bool {
         if let landing { return currentIndex(of: landing) != nil }
         guard let made else { return true }
-        return items(of: made.groupID)?.index(of: item, near: items(of: made.groupID)?.count ?? 0, 0) != nil
+        let group = items(of: made.destination.groupID)
+        return group?.index(of: item, near: group?.count ?? 0, 0) != nil
     }
 
     /// Keeps what ends the drag for right after this, outside the update that is running: until then nothing changes.
@@ -996,38 +1000,29 @@ struct HeldPicture {
         DispatchQueue.main.async { finish.run() }
     }
 
-    /// Where the held item was in its group right before the release, with those beside it.
-    struct OldPlace {
-        let group: GroupID
-        let index: Int
-        /// The item before it, the item, and the one after it.
-        let surroundingIDs: [ItemID?]
-    }
-
-    /// Only right after `isHeldThere`, which leaves where the item is.
-    private func oldPlace() -> OldPlace? {
-        guard let heldGroupID, let heldIndex else { return nil }
-        return ids(around: heldIndex, in: heldGroupID).map { OldPlace(group: heldGroupID, index: heldIndex, surroundingIDs: $0) }
-    }
-
     func ids(around index: Int, in group: GroupID) -> [ItemID?]? {
         guard let items = items(of: group), index < items.count else { return nil }
         return (index - 1...index + 1).map { $0 >= 0 && $0 < items.count ? items.id($0) : nil }
     }
 
-    /// Whether the app has left the item where it was. Nothing is looked for: the same three items are there, or not. So
-    /// when the app refuses a move and adds or deletes an item above it or beside it in the same update, it counts as moved.
-    private func isUnmoved(_ item: ItemID, at old: OldPlace) -> Bool {
+    /// Whether the item and the ones beside it are at this place. Nothing is looked for: the same three are there, or not.
+    func isItem(_ item: ItemID, stillAt place: LazyReorderPlace<ItemID, GroupID>) -> Bool {
+        ids(around: place.indexInGroup, in: place.groupID) == [place.previousItemID, item, place.nextItemID]
+    }
+
+    /// Whether the app has left the item where it was. So when the app refuses a move and adds or deletes an item above it
+    /// or beside it in the same update, it counts as moved.
+    private func isUnmoved(_ item: ItemID, at source: LazyReorderPlace<ItemID, GroupID>) -> Bool {
         // A group out of view may still list an item that has left it, so its row has to be in that group too.
-        rowRecords[item]?.groupID == old.group && ids(around: old.index, in: old.group) == old.surroundingIDs
+        rowRecords[item]?.groupID == source.groupID && isItem(item, stillAt: source)
     }
 
     /// A frame later: the new order is not to wait for it. It is over in time all the same.
-    /// - Parameter old: where the item was. Still there it has no pulse: the app has refused the move.
-    private func schedulePulse(around item: ItemID, from old: OldPlace?, since release: CFTimeInterval, in scrolledList: EdgeScroller.ScrolledList?) {
+    /// - Parameter source: where the item was. Still there it has no pulse: the app has refused the move.
+    private func schedulePulse(around item: ItemID, from source: LazyReorderPlace<ItemID, GroupID>, since release: CFTimeInterval, in scrolledList: EdgeScroller.ScrolledList?) {
         Task {
             try? await Task.sleep(for: .milliseconds(8))
-            if let old, isUnmoved(item, at: old) { return }
+            if isUnmoved(item, at: source) { return }
             startPulse(around: item, since: release, in: scrolledList)
         }
     }
@@ -1073,14 +1068,35 @@ struct HeldPicture {
         pulses.removeValue(forKey: item)?.band.end()
     }
 
+    /// The move that a release over this place would make, with the data as it is now. It tells nobody and changes
+    /// nothing of the drag.
+    /// - Returns: `nil` when nothing would change, or when the item or the row of the place is not where it was.
     private func makeMove(of held: ItemID, at target: Target) -> Move? {
+        // It also leaves where the item is now: the source, and where the row of the place is looked for.
+        guard isHeldThere() else { return nil }
         switch target {
-        case .beside(let place): makeMove(of: held, at: place)
-        case .emptyGroup(let group, _): Move(itemID: held, groupID: group, nextItemID: nil)
-        // In its own group it is at the place already, as far as a heading says.
+        case .beside(let place):
+            return insertionOffset(at: place).flatMap { makeMove(of: held, toOffset: $0, in: place.group) }
+        case .emptyGroup(let group, _):
+            // The space of a group that has just got an item may still be there.
+            return makeMove(of: held, toOffset: items(of: group)?.count ?? 0, in: group)
         case .heading(let group, _):
-            group == heldGroupID || !headings.status(of: group).settings.acceptsDrop ? nil : Move(itemID: held, groupID: group, nextItemID: nil, wasDroppedOnHeading: true)
+            // In its own group it is at the place already, as far as a heading says.
+            guard group != heldGroupID, headings.status(of: group).settings.acceptsDrop else { return nil }
+            return makeMove(of: held, toOffset: items(of: group)?.count ?? 0, in: group, isOnHeading: true)
         }
+    }
+
+    private func makeMove(of held: ItemID, toOffset insertionOffset: Int, in group: GroupID, isOnHeading: Bool = false) -> Move? {
+        guard let heldGroupID, let heldIndex, let oldItems = items(of: heldGroupID), let newItems = items(of: group) else { return nil }
+        return Move(
+            itemID: held,
+            source: LazyReorderPlace(groupID: heldGroupID, insertionOffset: heldIndex, ownIndex: heldIndex, itemCount: oldItems.count, itemIDAt: oldItems.id),
+            destination: LazyReorderPlace(
+                groupID: group, insertionOffset: insertionOffset, ownIndex: group == heldGroupID ? heldIndex : nil, itemCount: newItems.count, itemIDAt: newItems.id
+            ),
+            wasDroppedOnHeading: isOnHeading
+        )
     }
 
     /// Runs once, later in this turn but before anything of it is drawn. In a gesture's own update the rows
@@ -1184,7 +1200,7 @@ struct HeldPicture {
     }
 
     /// By the order, not by where the item's row was last seen: one that is taken down as the app scrolls far in one
-    /// step says nothing of it. Only right after `isHeldThere` and `makeMove`, which leave where both were found.
+    /// step says nothing of it. Only right after `makeMove`, which leaves where both were found.
     private func isFromAbove(_ target: Target) -> Bool {
         LandingScroll.isFromAbove(
             item: (heldGroupID.flatMap(groupOrder.ids.firstIndex) ?? 0, heldIndex ?? 0),
@@ -1418,8 +1434,8 @@ struct HeldPicture {
         return CGRect(x: beside.minX, y: y, width: beside.width, height: height)
     }
 
-    /// - Returns: `nil` when nothing would change, or when the row of the place is not in its group any more.
-    private func makeMove(of held: ItemID, at place: Place) -> Move? {
+    /// - Returns: `nil` when the row of the place is not in its group any more.
+    private func insertionOffset(at place: Place) -> Int? {
         // A row on screen is near the held item, unless the list was scrolled far.
         guard let record = groupRecords[place.group], let group = record.items,
               let index = group.index(of: place.rowID, near: heldIndex ?? 0, or: rowRecords[place.rowID]?.row.map { likelyIndexes(of: $0, isInFirstList: false) } ?? [])
@@ -1432,7 +1448,7 @@ struct HeldPicture {
         // The rows that follow their items next are beside these two.
         if let heldGroupID, let heldIndex { groupRecords[heldGroupID]?.lastFoundIndex = heldIndex }
         record.lastFoundIndex = index
-        return place.makeMove(of: held, previous: index > 0 ? group.id(index - 1) : nil, next: index + 1 < group.count ? group.id(index + 1) : nil)
+        return place.insertionOffset(besideRowAt: index)
     }
 
     /// An app that animates its move starts an update of its own, which nothing here is part of. So the

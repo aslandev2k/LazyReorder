@@ -216,7 +216,7 @@ extension HiddenWindowListTests {
             #expect(list.isDragCleared && list.scrollOffsets == scrollOffsets && columns.moves.isEmpty && columns.order == order)
             // The next one lands.
             try await list.dragAndDrop(from: try list.pointInRow(5), to: CGPoint(x: 300, y: 100))
-            #expect(columns.moves.map(\.groupID) == [1] && list.isDragCleared)
+            #expect(columns.moves.map(\.destination.groupID) == [1] && list.isDragCleared)
         }
 
         /// The app locks the item while it is over the other list, which scrolls. Its own row may be gone by then: nobody asks for its lock.
@@ -266,7 +266,7 @@ extension HiddenWindowListTests {
                 try await list.waitUntilStill()
             }
             try await list.dragAndDrop(from: try list.pointInRow(5), to: point)
-            #expect(columns.moves == [LazyReorderMove(itemID: 5, groupID: 1, nextItemID: 12)] && list.isDragCleared, "no longer locked")
+            #expect(columns.moves == [MoveEnd(itemID: 5, groupID: 1, nextItemID: 12)] && list.isDragCleared, "no longer locked")
         }
 
         /// SwiftUI keeps its row there, which must ask the group the item is in now.
@@ -277,7 +277,7 @@ extension HiddenWindowListTests {
             defer { list.close() }
             try await list.dragAndDrop(from: try list.pointInRow(5), to: try list.pointInRow(32))
             let there = columns.order
-            #expect(columns.moves.map(\.groupID) == [3] && there[0] == [1, 2] && there[3].contains(5))
+            #expect(columns.moves.map(\.destination.groupID) == [3] && there[0] == [1, 2] && there[3].contains(5))
             columns.lock(5, true)
             try await list.waitUntilStill()
             try await list.dragAndDrop(from: try list.pointInRow(5), to: try list.pointInRow(1))
@@ -336,7 +336,7 @@ extension HiddenWindowListTests {
             try await list.waitUntilStill()
             #expect(list.state.heldItemID == 5 && line != nil && list.state.line == line && columns.moves.isEmpty)
             try await list.mouse(.leftMouseUp, point)
-            #expect(columns.moves == [LazyReorderMove(itemID: 5, groupID: 1, nextItemID: 12)] && list.isDragCleared)
+            #expect(columns.moves == [MoveEnd(itemID: 5, groupID: 1, nextItemID: 12)] && list.isDragCleared)
             #expect(try list.rightClick(at: point))
         }
 
