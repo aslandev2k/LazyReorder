@@ -73,4 +73,79 @@ struct DropFramesTests {
         #expect(unseen([0, 1, 2, 3, 4, 5, 6]) == 3)
         #expect(unseen([]) == 9)
     }
+
+    // MARK: Frames the display repeated
+
+    /// Pictures as the recorder gets them: the frame that each was drawn for, and the one it was shown in.
+    private func repeated(_ pictures: [(drawnFor: Int, shownAt: Int)]) -> [Int] {
+        let period = 1.0 / 120
+        let captures = pictures.map { ScreenCapture(time: 50.003 + Double($0.shownAt) * period, stripLevelIndex: ($0.drawnFor + 2) % FrameRateStrip.grayLevels.count) }
+        return DropFrames.repeatedFrameTimes(in: captures, period: period).map { Int((($0 - 50.003) / period).rounded()) }
+    }
+
+    private func onTime(_ frames: ClosedRange<Int>) -> [(drawnFor: Int, shownAt: Int)] { frames.map { ($0, $0) } }
+
+    @Test func aPictureThatCameTooLateLeavesTheOneBeforeOnScreen() {
+        #expect(repeated(onTime(0...20)) == [])
+        // The one of frame 6 is shown in 7, together with that of 7.
+        #expect(repeated(onTime(0...5) + [(6, 7)] + onTime(7...20)) == [6])
+        #expect(repeated(onTime(0...5) + [(6, 7)] + onTime(7...12) + [(13, 14)] + onTime(14...20)) == [6, 13])
+    }
+
+    /// Each of these looks the same by its times alone.
+    @Test func aPictureTheRecorderLostIsNotCalledRepeated() {
+        #expect(repeated(onTime(0...5) + onTime(7...20)) == [])
+        #expect(repeated(onTime(0...5) + onTime(9...20)) == [])
+        // Four grays: after a gap of five frames the number of the next one is there again.
+        #expect(repeated(onTime(0...5) + onTime(10...20)) == [])
+        // Two were drawn, and the first of them was lost.
+        #expect(repeated(onTime(0...5) + [(7, 8)] + onTime(9...20)) == [])
+        // The number of frame 7 is left out: never drawn, or lost.
+        #expect(repeated(onTime(0...5) + [(6, 7)] + onTime(8...20)) == [])
+        // The same with both pictures after the gap in one frame.
+        #expect(repeated(onTime(0...5) + [(6, 7), (8, 7)] + onTime(9...20)) == [])
+        // A gap of four frames, with numbers left out.
+        #expect(repeated(onTime(0...5) + [(6, 9)] + onTime(10...20)) == [])
+        // The gray of frame 7 comes again only with that of frame 11.
+        #expect(repeated(onTime(0...5) + [(6, 7)] + onTime(11...20)) == [])
+    }
+
+    /// Two gaps of a run of 2026-12-28, in milliseconds after the release, with the number the strip had. In the first one
+    /// a number is left out after the late picture.
+    @Test func aRecordedGapIsARepeatedFrameOnlyWithAllItsPictures() {
+        func repeated(_ pictures: [(Double, Int)]) -> [Double] {
+            DropFrames.repeatedFrameTimes(in: pictures.map { ScreenCapture(time: $0.0 / 1000, stripLevelIndex: $0.1) }, period: 1.0 / 120).map { ($0 * 10_000).rounded() / 10 }
+        }
+        #expect(repeated([(397.3, 1), (405.7, 2), (414.0, 3), (422.3, 0), (439.0, 1), (447.3, 3), (455.7, 0), (464.0, 1), (472.3, 2)]) == [])
+        let whole = [(797.3, 1), (805.7, 2), (814.0, 3), (822.3, 0), (839.0, 1), (839.0, 2), (847.3, 3), (855.7, 0), (864.0, 1)]
+        #expect(repeated(whole).count == 1 && abs((repeated(whole).first ?? 0) - 830.7) < 0.15)
+        // Without the late picture, or without the one after it.
+        for missing in [4, 5] { #expect(repeated(whole.enumerated().filter { $0.offset != missing }.map(\.element)) == []) }
+    }
+
+    @Test func aStripThatIsNotInStepWithTheDisplayExcusesNothing() {
+        // It counts one behind from now on.
+        #expect(repeated(onTime(0...5) + (7...20).map { ($0 - 1, $0) }) == [])
+        // The last picture before the gap is one behind.
+        #expect(repeated([(0, 0), (1, 1), (2, 2), (3, 3), (3, 4), (4, 6), (5, 6)] + onTime(7...20)) == [])
+        // One before that was.
+        #expect(repeated([(0, 0), (1, 1), (2, 3), (4, 4), (5, 5), (6, 7), (7, 7)] + onTime(8...20)) == [])
+        // Nothing before or after the gap to compare with.
+        #expect(repeated([(5, 5), (6, 7), (7, 7)] + onTime(8...20)) == [] && repeated(onTime(0...5) + [(6, 7)]) == [])
+        let withoutStrip = (onTime(0...5) + [(6, 7)] + onTime(7...20)).map { ScreenCapture(time: Double($0.shownAt)) }
+        #expect(DropFrames.repeatedFrameTimes(in: withoutStrip, period: 1) == [])
+    }
+
+    @Test func theGraysOfTheStripAreToldApart() {
+        let levels = FrameRateStrip.grayLevels
+        for (index, gray) in levels.enumerated() {
+            #expect([gray - 0.03, gray, gray + 0.03].allSatisfy { FrameRateStrip.grayLevelIndex(of: $0) == index })
+        }
+        #expect([0, 0.3, 0.5, 1].allSatisfy { FrameRateStrip.grayLevelIndex(of: $0) == nil })
+        #expect(FrameRateStrip.sampledPixel.fromRight < FrameRateStrip.excludedEdgeWidth)
+    }
+
+    @Test func tellsWhenTheUnseenFramesWere() {
+        #expect(DropFrames.unseenTimes(captureTimes: [0, 1, 2, 5, 6, 8], from: 0, to: 8, period: 1) == [3, 4, 7])
+    }
 }

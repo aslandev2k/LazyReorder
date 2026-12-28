@@ -9,11 +9,12 @@ struct DropRecordTests {
 
     /// - Parameters:
     ///   - hasUnseenFrames: whether some frames were not seen.
+    ///   - repeatsThem: whether it is known that the display went on showing the picture before in those frames.
     ///   - pulseEnd: when a pulse is gone. None: no pulse is seen, though there should be one.
     ///   - heldFor: how long the screen goes on showing the item as held, in its old place and at the pointer.
     private func record(wantedIndex: Int? = 2, landedIndex: Int = 2, moveCount: Int = 1, work: Double = 0.003, stillAfter: Double = 0.1,
                         isMarkedItem: Bool = true, top: Int = 80, order: [Int] = [1, 2, 5], hasUnseenFrames: Bool = false, flaw: String? = nil,
-                        pulse: Bool = false, pulseEnd: Double? = 0.62, heldFor: Double? = nil, flashesOld: Bool = false, isCancel: Bool = false) -> DropRecord {
+                        repeatsThem: Bool = false, pulse: Bool = false, pulseEnd: Double? = 0.62, heldFor: Double? = nil, flashesOld: Bool = false, isCancel: Bool = false) -> DropRecord {
         let period = 1.0 / 120, times = (-3...80).map { 10 + Double($0) * period }
         let held = heldFor.map { end in times.filter { $0 < 10 + end }.map { frame($0, [200...239, 97...136], 1) } }
         let call = MoveCall(item: 5, group: 0, before: 7, didChangeOrder: true, time: 10.01, workSeconds: 0.0005)
@@ -21,7 +22,8 @@ struct DropRecordTests {
             pressed: 9, release: 10, framePeriod: period,
             frames: (held ?? [frame(9.5, [97...136], 1)]) + (flashesOld ? [frame(10.01, [200...239], 3)] : []) + [frame(10 + (heldFor ?? stillAfter), [top...(top + 39)], 2)]
                 + (pulse ? pulseEnd.map { [frame(10 + $0, [top...(top + 39)], 4)] } ?? [] : []),
-            captureTimes: hasUnseenFrames ? times.filter { $0 < 10.2 || $0 > 10.3 } : times, recordingEnd: times.last! + 0.001,
+            captureTimes: hasUnseenFrames ? times.filter { $0 < 10.2 || $0 > 10.3 } : times,
+            repeatedFrameTimes: repeatsThem ? times.filter { $0 >= 10.2 && $0 <= 10.3 } : [], recordingEnd: times.last! + 0.001,
             rangesBeforePress:isMarkedItem ? [PixelRange(top: 200, bottom: 239)] : [], place: PixelRange(top: 80, bottom: 119),
             turns: [Turn(start: 8, end: 8.5, workSeconds: 1), Turn(start: 9.2, end: 9.206, workSeconds: 0.002), Turn(start: 10.01, end: 10.021, workSeconds: work), Turn(start: 10.7, end: 10.8, workSeconds: 1)],
             ticks: times.map { Tick(frameStart: $0, servedAt: $0 + 0.0001) }, moves: Array(repeating: call, count: moveCount), builtRows: 17, keptRows: 90,
@@ -127,6 +129,17 @@ struct DropRecordTests {
         #expect(verdict(metric, drops(20, pulse: false)) == .met && verdict(metric, drops(19, pulse: false)) == .notProven)
     }
 
+    /// What the display showed in a frame it repeated is known. In one the recorder lost it is not.
+    @Test func aRepeatedFrameIsSeenAndALostOneIsNot() {
+        let lost = record(hasUnseenFrames: true), repeated = record(hasUnseenFrames: true, repeatsThem: true), whole = record()
+        #expect(!lost.sawEveryFrame && lost.values[.unseenFrames] == 13 && lost.values[.repeatedFrames] == 0)
+        #expect(repeated.sawEveryFrame && repeated.values[.unseenFrames] == 0 && repeated.values[.repeatedFrames] == 13)
+        #expect(lost.line.contains("| not seen: frames at 200, 208.3, ") && !lost.line.contains("repeated"), "\(lost.line)")
+        #expect(repeated.line.contains("| repeated by the display: frames at 200, 208.3, ") && !repeated.line.contains("not seen"), "\(repeated.line)")
+        #expect(lost.line.contains(" ms and 8 more"), "\(lost.line)")
+        #expect(!whole.line.contains("not seen") && !whole.line.contains("repeated"))
+    }
+
     @Test func fileNamesEveryNumber() throws {
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record())) as? [String: Any]
         let values = try #require(object?["values"] as? [String: Double])
@@ -143,13 +156,16 @@ struct DropRecordTests {
             Set(try #require((drop[name] as? [[String: Any]])?.first).keys)
         }
         let drop = try object(record())
-        #expect(Set(drop.keys) == ["number", "hasPulse", "isCancel", "wanted", "landed", "outcome", "order", "calls", "frames", "turns", "ticks", "looks", "stops", "values"])
+        #expect(Set(drop.keys) == ["number", "hasPulse", "isCancel", "wanted", "landed", "outcome", "order", "calls", "frames", "turns", "ticks", "looks", "stops", "values", "unseenFrameTimes", "repeatedFrameTimes"])
         #expect(try Set(object(record(flaw: "moved by hand")).keys) == Set(drop.keys).union(["flaw"]))
         #expect(try keys("calls", of: drop) == ["item", "group", "before", "changed", "at", "work"])
         #expect(try keys("frames", of: drop) == ["ms", "place", "top", "isThird"])
         #expect(try keys("turns", of: drop) == ["ms", "length", "work"])
         #expect(try keys("stops", of: drop) == ["ms", "length", "work"])
         #expect(try Set(object(release).keys) == ["way", "items", "heights", "mouse", "isRelease", "framesPerSecond", "isMotionReduced", "hasBeat", "hasWholeScreen"])
+        var decorated = release
+        decorated.hasDecoratedPicture = true
+        #expect(try Set(object(decorated).keys) == Set(object(release).keys).union(["hasDecoratedPicture"]))
         let change = LateChange(from: 1, to: 2, source: .elsewhere, coveringAppNames: [])
         #expect(try Set(object(change).keys) == ["from", "to", "source", "above"])
         let file = MeasureRun.File(summary: DropSummary([], conditions: release, workWithoutLibraryMs: []), movesWithoutLibraryMs: [], libraryRestoreWorkMs: 1, lateChanges: [], drops: [])

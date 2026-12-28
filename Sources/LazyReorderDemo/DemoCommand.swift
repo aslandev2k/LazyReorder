@@ -52,6 +52,8 @@ nonisolated enum DemoCommand: Equatable, Sendable {
         var recordsWholeScreen = false
         /// `--measure closing`: drops and cancels that close a group of 500 above the item, which the held item had opened.
         var closesOpenedGroup = false
+        /// `--picture decorated`: the library's picture has a shadow, a scale and an opacity of the app's around it.
+        var hasDecoratedPicture = false
     }
 
     case window
@@ -84,6 +86,7 @@ nonisolated enum DemoCommand: Equatable, Sendable {
             --whole-screen              for library only: records the whole screen beside the demo's own windows,
                                         and says where a late change of the picture came from
                                         after a drop without the pulse
+            --picture decorated         for library only: with a shadow, a scale and an opacity around the picture
         LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
         LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
                                         line that starts with "first-press"; start it 20 times for 20 of them
@@ -120,11 +123,13 @@ nonisolated enum DemoCommand: Equatable, Sendable {
                 case "--heights": measure.heights = try value(name, &rest, DemoHeights.init)
                 case "--file": measure.outputPath = try value(name, &rest) { $0 }
                 case "--whole-screen": measure.recordsWholeScreen = true
+                case "--picture": measure.hasDecoratedPicture = try value(name, &rest) { $0 == "decorated" ? true : nil }
                 default: throw UsageError(message: "unknown: \(name)")
                 }
             }
             // The system draws its drag in another app's window: with it the two pictures always differ.
             guard !measure.recordsWholeScreen || measure.provider == .library else { throw UsageError(message: "--whole-screen is for library only") }
+            guard !measure.hasDecoratedPicture || measure.provider == .library && !measure.closesOpenedGroup else { throw UsageError(message: "--picture is for --measure library only") }
             return .measure(measure)
         case "--check":
             let name = try value(first, &rest, CheckName.init)

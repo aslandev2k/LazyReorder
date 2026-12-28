@@ -417,6 +417,37 @@ extension Readme {
             }
         }
 
+        struct DecoratedPicture: View {
+            @State private var items = parts[0].items
+
+            var body: some View {
+                ScrollView { LazyVStack { LazyReorderForEach(items) { Row(item: $0) } } }
+                    .lazyReorderContainer(for: Item.self) { move in
+                        move.apply(to: &items)
+                    } preview: { _, rowPicture in
+                        rowPicture.shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
+                    }
+            }
+        }
+
+        struct BadgedPicture: View {
+            @State private var groups = parts
+
+            var body: some View {
+                ScrollView { LazyVStack { ForEach(groups) { group in LazyReorderForEach(group.items, in: group.id) { Row(item: $0) } } } }
+                    .lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+                        move.apply(to: &groups, items: \.items)
+                    } preview: { item, rowPicture in
+                        rowPicture
+                            .background(.background, in: .rect(cornerRadius: 6))
+                            .shadow(radius: 8)
+                            .overlay(alignment: .topTrailing) {
+                                if item.isDraft { Text("Draft").padding(4).background(.tint, in: .capsule) }
+                            }
+                    }
+            }
+        }
+
         struct OwnPicture: View {
             @State private var items = parts[0].items
 

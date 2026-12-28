@@ -48,7 +48,10 @@ final class MeasureRun {
     /// Opens the window and waits until its picture stands still.
     /// - Parameter given: the lists and their look, in place of the usual first and second one.
     func openWindowAndStartRecording(_ given: DemoModel? = nil, opensGroupAfter: Duration = .seconds(1)) async throws -> MeasureSetup {
-        let model = given ?? DemoModel(lists: .sample(heights: options.heights), provider: options.provider, markedItem: item)
+        let model = given ?? DemoModel(
+            lists: .sample(heights: options.heights), provider: options.provider, markedItem: item,
+            look: DemoLook(hasDecoratedPicture: options.hasDecoratedPicture)
+        )
         model.showsScrollers = false
         let isPointerMoved = options.mouse == .pointer
         let (window, view) = try RunApp.openWindow(
@@ -130,7 +133,7 @@ final class MeasureRun {
             provider: options.provider.rawValue, items: model.lists.itemCount, heights: options.heights.rawValue, mouse: options.mouse.rawValue,
             isReleaseBuild: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond,
             isMotionReduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, hasFrameRateStrip: hasFrameRateStrip,
-            hasWholeScreen: options.recordsWholeScreen
+            hasWholeScreen: options.recordsWholeScreen, hasDecoratedPicture: options.hasDecoratedPicture ? true : nil
         ), workWithoutLibraryMs: workWithoutLibraryMs)
         print("\n\(summary.text)")
         if isLibrary { print("The picture was at the pointer: \(heldPictures.count { $0 }) of \(heldPictures.count)") }

@@ -5,6 +5,14 @@ nonisolated struct ScreenFrame: Equatable, Sendable {
     let content: FrameContent
 }
 
+/// One time the screen was looked at.
+nonisolated struct ScreenCapture: Equatable, Sendable {
+    /// When the picture was shown, in seconds of the media clock.
+    let time: Double
+    /// Which gray of `FrameRateStrip.grayLevels` the strip had in it. None: no strip was seen.
+    var stripLevelIndex: Int?
+}
+
 /// Where the dropped item is in one frame.
 nonisolated enum ItemPlace: String, Codable, Sendable {
     /// In its new place.
@@ -93,10 +101,43 @@ nonisolated struct DropFrames: Equatable, Sendable {
     /// How many frames of the display nobody looked at. What they showed is not known.
     /// - Parameter captureTimes: every time the screen was looked at, oldest first.
     static func unseen(captureTimes: [Double], from: Double, to: Double, period: Double) -> Int {
+        unseenTimes(captureTimes: captureTimes, from: from, to: to, period: period).count
+    }
+
+    /// When the display showed the frames that nobody looked at.
+    static func unseenTimes(captureTimes: [Double], from: Double, to: Double, period: Double) -> [Double] {
         var times = captureTimes.filter { $0 >= from && $0 <= to }
         times.insert(captureTimes.last { $0 < from } ?? from, at: 0)
         times.append(captureTimes.first { $0 > to } ?? to)
-        return zip(times, times.dropFirst()).reduce(0) { $0 + max(0, Int((($1.1 - $1.0) / period).rounded()) - 1) }
+        return zip(times, times.dropFirst()).flatMap { one, next in (1..<max(1, frameCount(from: one, to: next, period: period))).map { one + Double($0) * period } }
+    }
+
+    private static func frameCount(from: Double, to: Double, period: Double) -> Int { Int(((to - from) / period).rounded()) }
+
+    /// The frames that showed the picture before once more, as far as the strip shows that no picture is missing there.
+    ///
+    /// The recorder is not called for such a frame, nor for a picture it lost: by the times the two look alike. The strip
+    /// numbers the frames. A gap of one frame counts as repeated only when the picture after it has the number after the one
+    /// before it, the next picture has the number after that and is shown in the same frame, on time again, and the strip
+    /// was in step with the display before the gap. Every other gap stays unseen. A number that is left out tells nothing:
+    /// that picture may never have been drawn, or it was lost.
+    /// - Parameter captures: every time the screen was looked at, oldest first.
+    static func repeatedFrameTimes(in captures: [ScreenCapture], period: Double) -> [Double] {
+        let levelCount = FrameRateStrip.grayLevels.count
+        func frames(from one: ScreenCapture, to next: ScreenCapture) -> Int { frameCount(from: one.time, to: next.time, period: period) }
+        func isInStep(_ one: ScreenCapture, _ next: ScreenCapture) -> Bool {
+            guard let level = one.stripLevelIndex, let nextLevel = next.stripLevelIndex else { return false }
+            return (level + frames(from: one, to: next)) % levelCount == nextLevel
+        }
+        return captures.indices.dropFirst(3).dropLast().compactMap { index -> Double? in
+            let last = captures[index - 1], late = captures[index], after = captures[index + 1]
+            // `after` is two frames after `last` and in step with it: it has the number after that of the late one.
+            guard frames(from: last, to: late) == 2, frames(from: last, to: after) == 2,
+                  let level = last.stripLevelIndex, late.stripLevelIndex == (level + 1) % levelCount, isInStep(last, after),
+                  isInStep(captures[index - 3], captures[index - 2]), isInStep(captures[index - 2], last)
+            else { return nil }
+            return last.time + period
+        }
     }
 
     private static func place(of marked: [PixelRange], target: [PixelRange], rangesBeforePress: [PixelRange], isTargetKnown: Bool) -> ItemPlace {

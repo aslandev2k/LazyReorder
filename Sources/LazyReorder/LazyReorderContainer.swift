@@ -51,7 +51,8 @@ extension View {
     ///   - preview: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
     ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
     ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
-    ///     does not reach it: set it here, or around this view.
+    ///     does not reach it: set it here, or around this view. For the row itself with a look of your own around it, such as
+    ///     a shadow, take two values: `{ item, rowPicture in }`.
     public func lazyReorderContainer<Item: Identifiable, Preview: View>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
@@ -59,6 +60,44 @@ extension View {
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
             groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: preview
+        ))
+    }
+
+    /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, a list without groups, with a look of your own
+    /// around the picture of the row.
+    ///
+    /// ```swift
+    /// .lazyReorderContainer(for: Item.self) { move in
+    ///     move.apply(to: &items)
+    /// } preview: { _, rowPicture in
+    ///     rowPicture.shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
+    /// }
+    /// ```
+    ///
+    /// When the compiler says of such a closure that it "expects 1 argument, but 2 were used", the mistake is inside the
+    /// closure, not in its two values.
+    /// - Parameters:
+    ///   - itemType: the type of the items.
+    ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
+    ///     item that is held is let go, with no move.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
+    ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
+    ///   - move: called once for each drop that changes the order. Change your data right here, not later. It is as in
+    ///     the form without `preview:`.
+    ///   - preview: what follows the pointer, made of the item and of a picture of its row, a ``LazyReorderHeldRowPicture``.
+    ///     The point where the row was taken stays at the pointer, whatever you put around that picture. A preview without
+    ///     the picture is held as one of the item alone is. A row without a background of its own gives a picture that is
+    ///     clear between its parts, so that a shadow falls from the letters: give it `.background(...)` first. A scale of
+    ///     much more than 1 makes the picture soft, as it has the pixels of the row. Show a shadow or a scale from the
+    ///     first frame: a size or a place that you animate is not followed on its way.
+    public func lazyReorderContainer<Item: Identifiable, Preview: View>(
+        for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
+        @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview
+    ) -> some View where Item.ID: Sendable {
+        modifier(ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
+            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil,
+            previewWithRowPicture: preview
         ))
     }
 
@@ -136,13 +175,38 @@ extension View {
     ///   - preview: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
     ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
     ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
-    ///     does not reach it: set it here, or around this view.
+    ///     does not reach it: set it here, or around this view. For the row itself with a look of your own around it, such as
+    ///     a shadow, take two values: `{ item, rowPicture in }`.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>(
         for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         @ViewBuilder preview: @escaping (Item) -> Preview
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, GroupID, Preview>(groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: preview))
+    }
+
+    /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, a list with groups, with a look of your own
+    /// around the picture of the row.
+    /// - Parameters:
+    ///   - itemType: the type of the items.
+    ///   - groupIDs: the ids of all groups in the order they are shown, empty ones too, as given to
+    ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
+    ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
+    ///     item that is held is let go, with no move.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
+    ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
+    ///   - move: called once for each drop that changes the order. Change your data right here, not later. It is as in
+    ///     the form without `preview:`.
+    ///   - preview: what follows the pointer, made of the item and of a picture of its row, a ``LazyReorderHeldRowPicture``,
+    ///     such as `{ _, rowPicture in rowPicture.shadow(radius: 8) }`. It is as in a list without groups.
+    public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>(
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview
+    ) -> some View where Item.ID: Sendable {
+        modifier(ReorderContainer<Item, GroupID, Preview>(
+            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil, previewWithRowPicture: preview
+        ))
     }
 }
 
@@ -152,7 +216,10 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     let isEnabled: Bool
     let showsDropPulse: Bool
     let move: (LazyReorderMove<Item.ID, GroupID>) -> Void
-    let preview: ((Item) -> Preview)?
+    /// What the app draws to follow the pointer, of either form.
+    let preview: ((Item, LazyReorderHeldRowPicture) -> Preview)?
+    /// Whether a picture of the row is taken at the press: to show it as it is, or to give it to the app's preview.
+    private let takesPicture: Bool
     @State private var state: DragState<Item.ID, GroupID>
     /// Lets go of the item however the drag ends, also when no release is ever told. No view reads it, so
     /// the end of a drag evaluates none.
@@ -166,13 +233,15 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     /// - Parameter state: a test looks into it. An app never sees it.
     init(
         groupIDs: [GroupID], isEnabled: Bool = true, showsDropPulse: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
-        preview: ((Item) -> Preview)?, state: DragState<Item.ID, GroupID> = .init()
+        preview: ((Item) -> Preview)?, previewWithRowPicture: ((Item, LazyReorderHeldRowPicture) -> Preview)? = nil,
+        state: DragState<Item.ID, GroupID> = .init()
     ) {
         self.groupIDs = groupIDs
         self.isEnabled = isEnabled
         self.showsDropPulse = showsDropPulse
         self.move = move
-        self.preview = preview
+        self.preview = preview.map { previewOfItem in { item, _ in previewOfItem(item) } } ?? previewWithRowPicture
+        takesPicture = preview == nil
         _state = State(initialValue: state)
     }
 
@@ -228,7 +297,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
                 // it is refused only if the pointer was already more than 12 points away, and nearer the item is held
                 // as in any drag. A row's own gesture that gives the press up later than that is refused as well.
                 guard state.isDragActive || !isMouseUpEvent && !pressWentTooFar && !otherButtonWasReleased else { return }
-                state.drag(from: $0.startLocation, to: $0.location, takesPicture: preview == nil)
+                state.drag(from: $0.startLocation, to: $0.location, takesPicture: takesPicture, appDrawsPreview: preview != nil)
             }
             .onEnded { state.drop(at: $0.location, move: move) }
     }
@@ -237,7 +306,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
 /// What is drawn above the list. Nothing in it takes a click.
 private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>: View where Item.ID: Sendable {
     let state: DragState<Item.ID, GroupID>
-    let preview: ((Item) -> Preview)?
+    let preview: ((Item, LazyReorderHeldRowPicture) -> Preview)?
     @Environment(\.layoutDirection) private var direction
 
     var body: some View {
@@ -256,29 +325,55 @@ private struct ReorderLayer<Item: Identifiable, GroupID: Hashable & Sendable, Pr
     }
 }
 
-/// The picture an app draws itself.
+/// The preview an app draws itself. It reads nothing that a pointer move changes, so no move evaluates it.
 private struct HeldItemPreview<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>: View where Item.ID: Sendable {
     let state: DragState<Item.ID, GroupID>
     /// The app's own.
     let direction: LayoutDirection
-    let preview: (Item) -> Preview
+    let preview: (Item, LazyReorderHeldRowPicture) -> Preview
 
     var body: some View {
         if let held = state.heldPicture, let item = held.item as? Item {
-            let grabPoint = held.grabPoint, size = held.size
+            let rowPicture = LazyReorderHeldRowPicture(held) { state.rowPicture($0, drawsGrabPointAt: $1) } disappeared: { state.rowPictureDisappeared($0) }
+            // The area of the row.
             Color.clear
-                .frame(width: size.width, height: size.height)
+                .frame(width: held.size.width, height: held.size.height)
                 .overlay(alignment: .topLeading) {
-                    // Of any size: held at the same part of it as the row was.
-                    preview(item).environment(\.layoutDirection, direction).visualEffect { content, own in
-                        content.offset(
-                            x: grabPoint.x - own.size.width * grabPoint.x / max(size.width, 1),
-                            y: grabPoint.y - own.size.height * grabPoint.y / max(size.height, 1)
-                        )
-                    }
+                    preview(item, rowPicture).environment(\.layoutDirection, direction).modifier(HoldAtSamePart(state: state, held: held))
                 }
-                .offset(x: state.pointer.x - grabPoint.x, y: state.pointer.y - grabPoint.y)
+                .coordinateSpace(.named(HeldPreviewSpace()))
+                .modifier(FollowPointer(state: state, held: held))
+                // A new one for each press, so that its row picture tells anew where it is drawn.
+                .id(held.pressNumber)
         }
+    }
+}
+
+/// A preview without a row picture in it may have any size: it is held at the same part of it as the row was.
+private struct HoldAtSamePart<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: ViewModifier {
+    let state: DragState<ItemID, GroupID>
+    let held: HeldPicture
+
+    func body(content: Content) -> some View {
+        let isHeldBySize = state.grabPointInPreview == nil
+        let grabPoint = held.grabPoint, size = held.size
+        content.visualEffect { content, own in
+            content.offset(
+                x: isHeldBySize ? grabPoint.x - own.size.width * grabPoint.x / max(size.width, 1) : 0,
+                y: isHeldBySize ? grabPoint.y - own.size.height * grabPoint.y / max(size.height, 1) : 0
+            )
+        }
+    }
+}
+
+/// Moves a preview with the pointer. Only this reads the pointer: what it moves is not evaluated for it.
+private struct FollowPointer<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: ViewModifier {
+    let state: DragState<ItemID, GroupID>
+    let held: HeldPicture
+
+    func body(content: Content) -> some View {
+        let origin = state.previewOrigin(of: held)
+        content.offset(x: origin.x, y: origin.y)
     }
 }
 

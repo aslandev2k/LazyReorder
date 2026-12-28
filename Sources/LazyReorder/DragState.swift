@@ -63,6 +63,13 @@ struct HeldPicture {
     let size: CGSize
     /// The point it was taken at, from its top left corner.
     let grabPoint: CGPoint
+    /// Which press took it.
+    let pressNumber: Int
+    /// What the row looked like, for a preview of the app's own. `nil`: none was taken.
+    let rowImage: CGImage?
+    /// The size of that picture, its edges on whole pixels, and its pixels in a point.
+    let rowImageSize: CGSize
+    let rowImageScale: CGFloat
 }
 
 /// One drag at a time in one container. It outlives every row, so a row that is taken down while it
@@ -75,9 +82,14 @@ struct HeldPicture {
     typealias Items = GroupItems<ItemID>
 
     // Seen by the layer above the lists only. A pointer move writes `line` and `highlight` when they change, and
-    // `pointer`, which only a picture of the app's own reads.
+    // `pointer`, which only what moves a preview of the app's own reads.
     private(set) var heldPicture: HeldPicture?
     private(set) var pointer = CGPoint.zero
+    /// Where a preview of the app's own draws the point the row was taken at, from the top left corner of the area of the
+    /// row: what the first row picture in it says. `nil`: it has none, so it is held by its size.
+    private(set) var grabPointInPreview: CGPoint?
+    /// That point as each row picture of the preview told it, in the order in which they told it first.
+    @ObservationIgnored private var grabPointsOfRowPictures: [(pictureID: Namespace.ID, grabPoint: CGPoint)] = []
     private(set) var line: CGRect?
     /// The background of the empty group under the pointer. There is never a line too.
     private(set) var highlight: CGRect?
@@ -618,13 +630,15 @@ struct HeldPicture {
 
     /// - Parameters:
     ///   - start: where the button went down.
-    ///   - takesPicture: whether the app draws no picture of its own.
-    func drag(from start: CGPoint, to point: CGPoint, takesPicture: Bool) {
+    ///   - takesPicture: whether a picture of the row is taken.
+    ///   - appDrawsPreview: whether the app draws what follows the pointer. It is told the item then, and a picture that
+    ///     was taken is given to it and not shown by itself. Left out: when no picture is taken.
+    func drag(from start: CGPoint, to point: CGPoint, takesPicture: Bool, appDrawsPreview: Bool? = nil) {
         // What is left of a drag that was cancelled changes nothing, also while that is still to be carried out.
         guard !isPressIgnored else { return }
         finishNowIfPending()
         let isFirst = heldItemID == nil
-        if isFirst { startDrag(at: start, takesPicture: takesPicture) }
+        if isFirst { startDrag(at: start, takesPicture: takesPicture, appDrawsPreview: appDrawsPreview ?? !takesPicture) }
         guard heldItemID != nil else { return }
         windowCorner = currentWindowCorner ?? windowCorner
         movePointer(to: point)
@@ -641,6 +655,35 @@ struct HeldPicture {
         if let heldPicture, heldPicture.item == nil {
             overlay?.movePicture(to: CGPoint(x: point.x - heldPicture.grabPoint.x, y: point.y - heldPicture.grabPoint.y))
         }
+    }
+
+    /// The top left corner of the area of the row in a preview of the app's own, so that the point the row was taken at is
+    /// under the pointer. On whole pixels, where a picture is sharp.
+    func previewOrigin(of held: HeldPicture) -> CGPoint {
+        let grabPoint = grabPointInPreview ?? held.grabPoint
+        let origin = CGPoint(x: pointer.x - grabPoint.x, y: pointer.y - grabPoint.y)
+        return overlay?.alignedToPixels(CGRect(origin: origin, size: held.size)).origin ?? origin
+    }
+
+    /// A row picture in the preview is drawn with the point the row was taken at here.
+    func rowPicture(_ pictureID: Namespace.ID, drawsGrabPointAt grabPoint: CGPoint) {
+        guard heldPicture != nil else { return }
+        if let index = grabPointsOfRowPictures.firstIndex(where: { $0.pictureID == pictureID }) {
+            grabPointsOfRowPictures[index].grabPoint = grabPoint
+        } else {
+            grabPointsOfRowPictures.append((pictureID, grabPoint))
+        }
+        updateGrabPointInPreview()
+    }
+
+    func rowPictureDisappeared(_ pictureID: Namespace.ID) {
+        grabPointsOfRowPictures.removeAll { $0.pictureID == pictureID }
+        updateGrabPointInPreview()
+    }
+
+    private func updateGrabPointInPreview() {
+        let grabPoint = grabPointsOfRowPictures.first?.grabPoint
+        if grabPointInPreview != grabPoint { grabPointInPreview = grabPoint }
     }
 
     /// Downwards, as the places in the window are.
@@ -772,7 +815,7 @@ struct HeldPicture {
         }
     }
 
-    private func startDrag(at start: CGPoint, takesPicture: Bool) {
+    private func startDrag(at start: CGPoint, takesPicture: Bool, appDrawsPreview: Bool) {
         // A press that comes before the last release is all done.
         pendingFinish?.run()
         pressNumber += 1
@@ -790,19 +833,26 @@ struct HeldPicture {
         let all = visiblePartWithMargins(of: row, pressedAt: start)
         // Without what a heading lies over, which would be in the picture.
         let seen = row.viewport.map { HeadingCover.areaBetweenHeadings(all, around: start.y, of: $0, without: headings.headingFrames) } ?? all
+        var rowImage: CGImage?, rowImageSize = seen.size, rowImageScale: CGFloat = 1
         if takesPicture, let overlay {
             let area = overlay.alignedToPixels(seen)
-            if let image = overlay.renderPicture(of: area) { overlay.showPicture(image, at: area) }
+            let image = overlay.renderPicture(of: area)
+            if appDrawsPreview {
+                (rowImage, rowImageSize, rowImageScale) = (image, area.size, overlay.window?.backingScaleFactor ?? 1)
+            } else if let image {
+                overlay.showPicture(image, at: area)
+            }
         }
         let group = items(of: row.group)
-        if !takesPicture {
+        if appDrawsPreview {
             overlay?.edgeScroller.findFirstList(at: start, viewports: listViewports)
             let guesses = likelyIndexes(of: row, isInFirstList: true)
             heldIndex = group?.index(of: id, near: guesses.first ?? 0, or: guesses)
         }
         heldPicture = HeldPicture(
             item: heldIndex.flatMap { group?.item($0) },
-            size: seen.size, grabPoint: CGPoint(x: start.x - seen.minX, y: start.y - seen.minY)
+            size: seen.size, grabPoint: CGPoint(x: start.x - seen.minX, y: start.y - seen.minY),
+            pressNumber: pressNumber, rowImage: rowImage, rowImageSize: rowImageSize, rowImageScale: rowImageScale
         )
         heldItemID = id
         pressLocation = start
@@ -1518,6 +1568,8 @@ struct HeldPicture {
         acceptsHeldItemByGroup = [:]
         isDropFeedbackShown = false
         heldPicture = nil
+        grabPointsOfRowPictures = []
+        updateGrabPointInPreview()
         overlay?.hidePicture()
         overlay?.stopWatching()
         overlay?.edgeScroller.stop()

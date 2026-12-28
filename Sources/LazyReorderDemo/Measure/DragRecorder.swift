@@ -152,10 +152,17 @@ final class DragRecorder {
         let ended = CACurrentMediaTime()
         while CACurrentMediaTime() < ended + 0.25, min(screenWatch.captureTimes.last ?? 0, wholeScreenWatch.captureTimes.last ?? 0) < ended { try await Task.sleep(for: .milliseconds(5)) }
         if let problem = wholeScreenWatch.problem { throw RunFailure("the whole screen is no longer recorded: \(problem)") }
+        func recording(_ watch: ScreenWatch) -> LateChanges.Recording {
+            .init(frames: watch.frames, captureTimes: (watch.captureTimes + repeatedFrameTimes(seenBy: watch)).sorted())
+        }
         return LateChanges(
-            own: .init(frames: screenWatch.frames, captureTimes: screenWatch.captureTimes), whole: .init(frames: wholeScreenWatch.frames, captureTimes: wholeScreenWatch.captureTimes),
+            own: recording(screenWatch), whole: recording(wholeScreenWatch),
             release: releaseTime, ended: ended, period: 1 / Double(max(1, framesPerSecond)), coveringApps: coveringWindowWatch.notes
         )
+    }
+
+    private func repeatedFrameTimes(seenBy watch: ScreenWatch) -> [Double] {
+        DropFrames.repeatedFrameTimes(in: watch.captures, period: 1 / Double(max(1, framesPerSecond)))
     }
 
     /// The press this recording began with. Call it after `waitUntilDropIsOver`.
@@ -177,7 +184,7 @@ final class DragRecorder {
         let rows = place.map { lists[keyPath: $0.list][$0.group].items } ?? []
         return DropRecord(number: number, wantedIndex: aim?.index, landedIndex: place?.index ?? -1, raw: .init(
             pressed: pressTime, release: releaseTime, framePeriod: 1 / Double(max(1, framesPerSecond)),
-            frames: screenWatch.frames, captureTimes: screenWatch.captureTimes, recordingEnd: CACurrentMediaTime(),
+            frames: screenWatch.frames, captureTimes: screenWatch.captureTimes, repeatedFrameTimes: repeatedFrameTimes(seenBy: screenWatch), recordingEnd: CACurrentMediaTime(),
             rangesBeforePress: item == model.markedItem ? rangesBeforePress : [], place: self.place(isRun: aim != nil),
             turns: mainThreadWatch.turns, ticks: mainThreadWatch.ticks, moves: model.movesSinceReset,
             builtRows: model.built.inList.highest, keptRows: model.built.inMemory.highest, evaluations: model.built.evaluations, hasPulse: hasPulse,

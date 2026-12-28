@@ -1,7 +1,7 @@
 /// The numbers of one drop, and two that only a whole run has: `workWithoutLibrary` and `libraryWork`.
 /// Those with a limit are lines of STANDARDS.md.
 nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, Sendable {
-    case heldWork, dropWork, workWithoutLibrary = "plainWork", libraryWork, lateFrames, longestStop, allStill, pulseOver, itemStill, heldFrames, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames
+    case heldWork, dropWork, workWithoutLibrary = "plainWork", libraryWork, lateFrames, longestStop, allStill, pulseOver, itemStill, heldFrames, oldPlaceFrames, missingFrames, twiceFrames, unseenFrames, repeatedFrames
     case moveAt, moveWork, evaluatedRows, builtRows, keptRows
 
     var title: String {
@@ -10,7 +10,7 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
         case .dropWork: "Most work in one turn, 0.5 s after (ms)"
         case .workWithoutLibrary: "SwiftUI's own part, the same moves without the library (ms)"
         case .libraryWork: "The library's part, the rest of it (ms)"
-        case .lateFrames: "Late frames, 0.5 s after"
+        case .lateFrames: "Late frames of the main thread, 0.5 s after"
         case .longestStop: "Longest stop of the main thread, 0.5 s after (ms)"
         case .allStill: "Until everything but a pulse stands still (ms)"
         case .pulseOver: "Until the pulse is over (ms)"
@@ -20,6 +20,7 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
         case .missingFrames: "Frames without the item"
         case .twiceFrames: "Frames with the item twice"
         case .unseenFrames: "Frames the recorder has not seen"
+        case .repeatedFrames: "Frames the display repeated, not counted in 4.3"
         case .moveAt: "Until the move ran (ms)"
         case .moveWork: "The app's own work in the move (ms)"
         case .evaluatedRows: "Rows evaluated after the release"
@@ -38,7 +39,7 @@ nonisolated enum Metric: String, CaseIterable, Codable, CodingKeyRepresentable, 
         case .allStill: (120, 120)
         case .pulseOver: (700, 700)
         case .oldPlaceFrames, .missingFrames, .twiceFrames: (0, 0)
-        case .dropWork, .workWithoutLibrary, .longestStop, .itemStill, .heldFrames, .unseenFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
+        case .dropWork, .workWithoutLibrary, .longestStop, .itemStill, .heldFrames, .unseenFrames, .repeatedFrames, .moveAt, .moveWork, .evaluatedRows, .builtRows, .keptRows: nil
         }
     }
 
@@ -120,6 +121,8 @@ nonisolated struct DropRecord: Codable, Sendable {
         var frames: [ScreenFrame]
         /// Every time the screen was looked at.
         var captureTimes: [Double]
+        /// When the display went on showing the picture before, see `DropFrames.repeatedFrameTimes`. What it showed is known.
+        var repeatedFrameTimes: [Double] = []
         /// When the recording ended.
         var recordingEnd: Double
         /// Where the marked item was before it was pressed. Empty when another item is dragged.
@@ -175,6 +178,10 @@ nonisolated struct DropRecord: Codable, Sendable {
     let ticks: [Double]
     /// Milliseconds from the release to each time the screen was looked at.
     let captureTimes: [Double]
+    /// Milliseconds from the release to each frame nobody looked at.
+    let unseenFrameTimes: [Double]
+    /// Milliseconds from the release to each frame in which the display went on showing the picture before.
+    let repeatedFrameTimes: [Double]
     /// The stretches in which the main thread was late for a frame.
     let stalls: [TurnNote]
     let values: [Metric: Double]
@@ -185,6 +192,7 @@ nonisolated struct DropRecord: Codable, Sendable {
         case wantedIndex = "wanted"
         case landedIndex = "landed"
         case moves = "calls"
+        case unseenFrameTimes, repeatedFrameTimes
         case captureTimes = "looks"
         case stalls = "stops"
     }
@@ -220,6 +228,9 @@ nonisolated struct DropRecord: Codable, Sendable {
         }
         ticks = raw.ticks.map(\.frameStart).filter { $0 >= release && $0 <= end }.map { ($0 - release) * 1000 }
         captureTimes = raw.captureTimes.filter { $0 >= release - 0.1 && $0 <= end }.map { ($0 - release) * 1000 }
+        let unseen = DropFrames.unseenTimes(captureTimes: (raw.captureTimes + raw.repeatedFrameTimes).sorted(), from: release, to: end, period: raw.framePeriod)
+        unseenFrameTimes = unseen.map { ($0 - release) * 1000 }
+        repeatedFrameTimes = raw.repeatedFrameTimes.filter { $0 >= release && $0 <= end }.map { ($0 - release) * 1000 }
         stalls = late.map { TurnNote(startMs: ($0.lowerBound - release) * 1000, lengthMs: ($0.upperBound - $0.lowerBound) * 1000, workMs: Turn.mostWorkSeconds(in: raw.turns, from: $0.lowerBound, to: $0.upperBound) * 1000) }
 
         var values: [Metric: Double] = [
@@ -227,7 +238,8 @@ nonisolated struct DropRecord: Codable, Sendable {
             .dropWork: Turn.mostWorkSeconds(in: raw.turns, from: release, to: end) * 1000,
             .lateFrames: Double(late.count),
             .longestStop: (late.map { $0.upperBound - $0.lowerBound }.max() ?? 0) * 1000,
-            .unseenFrames: Double(DropFrames.unseen(captureTimes: raw.captureTimes, from: release, to: end, period: raw.framePeriod)),
+            .unseenFrames: Double(unseenFrameTimes.count),
+            .repeatedFrames: Double(repeatedFrameTimes.count),
             .evaluatedRows: Double(raw.evaluations.count { $0 >= release }),
             .builtRows: Double(raw.builtRows),
             .keptRows: Double(raw.keptRows),
@@ -274,7 +286,9 @@ nonisolated struct DropRecord: Codable, Sendable {
         }
         let aim = wantedIndex.map { " to \($0)" } ?? ""
         let left = flaw.map { " | \($0 == Self.noPulse ? "proves nothing" : "left out"): \($0)" } ?? ""
-        return "\(isCancel ? "cancel" : "drop") \(number)\(aim): \(outcome.text) | move: \(moveTexts.isEmpty ? "none" : moveTexts.joined(separator: "; ")) | \(numbers.joined(separator: ", "))\(left)"
+        func frames(_ what: String, _ times: [Double]) -> String { times.isEmpty ? "" : " | \(what) at \(times.prefix(5).map(Self.short).joined(separator: ", ")) ms\(times.count > 5 ? " and \(times.count - 5) more" : "")" }
+        let gaps = frames("not seen: frames", unseenFrameTimes) + frames("repeated by the display: frames", repeatedFrameTimes)
+        return "\(isCancel ? "cancel" : "drop") \(number)\(aim): \(outcome.text) | move: \(moveTexts.isEmpty ? "none" : moveTexts.joined(separator: "; ")) | \(numbers.joined(separator: ", "))\(gaps)\(left)"
     }
 
     static func short(_ value: Double) -> String {
@@ -298,6 +312,9 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     var hasFrameRateStrip = false
     /// Whether a second recorder looked at the whole screen meanwhile, see `LateChanges`.
     var hasWholeScreen = false
+    /// `true` when the picture at the pointer has a shadow, a scale and an opacity around it. `nil` when not, and
+    /// then the file a run writes has no key for it.
+    var hasDecoratedPicture: Bool?
 
     static let neededDrops = 20
     static let byHand = "by hand"
@@ -320,12 +337,12 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     }
 
     var text: String {
-        "\(provider), \(items) items, heights \(heights), mouse \(mouse), \(isReleaseBuild ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasFrameRateStrip ? ", kept there by a strip at the edge" : "")\(hasWholeScreen ? ", the whole screen recorded too" : "")"
+        "\(provider), \(items) items, heights \(heights), mouse \(mouse), \(isReleaseBuild ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasFrameRateStrip ? ", kept there by a strip at the edge" : "")\(hasWholeScreen ? ", the whole screen recorded too" : "")\(hasDecoratedPicture == true ? ", a decorated picture" : "")"
     }
 
     /// The keys of the file a run writes stay as they are, whatever the names here.
     private enum CodingKeys: String, CodingKey {
-        case items, heights, mouse, framesPerSecond, isMotionReduced, hasWholeScreen
+        case items, heights, mouse, framesPerSecond, isMotionReduced, hasWholeScreen, hasDecoratedPicture
         case provider = "way"
         case isReleaseBuild = "isRelease"
         case hasFrameRateStrip = "hasBeat"

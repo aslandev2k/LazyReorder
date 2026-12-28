@@ -310,6 +310,11 @@ private struct LibraryReorder: ViewModifier {
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
+            } else if model.look.hasDecoratedPicture {
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move) { _, rowPicture in
+                    // The rows are partly clear: with a background the shadow falls from the row and not from its letters.
+                    rowPicture.background(.background).shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
+                }
             } else if model.changesWhileHeld {
                 content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move)
                     .modifier(HoldWatch(model: model))

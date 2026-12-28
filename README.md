@@ -486,8 +486,46 @@ struct MenuListWithoutGroups: View {
 
 ## The picture and the pulse
 
-A picture of the row follows the pointer. Give `preview:` to draw your own, and `showsDropPulse: false` for a drop without
-the pulse, one band that goes once around the item:
+A picture of the row follows the pointer, held at the point where you took it. To put a look of your own around it, give
+`preview:` two values: `rowPicture` is the row as it was at the press, so your app builds it only once.
+
+```swift
+.lazyReorderContainer(for: Item.self) { move in
+    move.apply(to: &items)
+} preview: { _, rowPicture in
+    rowPicture.shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
+}
+```
+
+With a badge, and with a background for a row that has none of its own:
+
+```swift
+.lazyReorderContainer(for: Item.self, in: groups.map(\.id)) { move in
+    move.apply(to: &groups, items: \.items)
+} preview: { item, rowPicture in
+    rowPicture
+        .background(.background, in: .rect(cornerRadius: 6))
+        .shadow(radius: 8)
+        .overlay(alignment: .topTrailing) {
+            if item.isDraft { Text("Draft").padding(4).background(.tint, in: .capsule) }
+        }
+}
+```
+
+- The point where you took the row stays at the pointer, whatever padding, scale or turn you put around `rowPicture`. Where
+  the item lands depends on the pointer alone.
+- A shadow is not cut off at the edge of the list. Only the window cuts it, or a view of yours that clips the container.
+- A row without a background of its own gives a picture that is clear between its letters, so a shadow falls from the
+  letters. Give it `.background(...)` first. The library fills nothing in by itself.
+- It is a picture: what changes in the row after the press is not in it. What you put around it follows your app.
+- It has the pixels of the row, so a scale much above 1 makes it soft. For a large one, draw a view of your own.
+- Show a shadow or a scale from the first frame. A size or a place that you animate is not followed on its way, so the
+  picture can be off its point meanwhile. A shadow and an opacity may be animated.
+- When the compiler says of such a closure that it "expects 1 argument, but 2 were used", the mistake is inside the closure,
+  not in its two values.
+
+To draw something else in its place, give `preview:` the item alone. `showsDropPulse: false` gives a drop without the
+pulse, one band that goes once around the item:
 
 ```swift
 .lazyReorderContainer(for: Item.self, showsDropPulse: false) { move in
@@ -499,7 +537,8 @@ the pulse, one band that goes once around the item:
 
 - Your preview may have any size. It is offered the size of what is seen of the row, so `.frame(maxWidth: .infinity)` makes
   it as wide.
-- What you set on the rows, such as a font, does not reach your preview. Set it in `preview:`, or around the container.
+- What you set on the rows, such as a font, does not reach a view you draw. Set it in `preview:`, or around the container.
+  `rowPicture` has it already.
 - The line, and the background of an empty group or a heading while an item is over it, have the color of `.tint` on the
   container. The pulse has the accent color that macOS gives your app, not your `.tint`. To give each its own color, see
   [The look of a drag](#the-look-of-a-drag).
@@ -553,7 +592,8 @@ HStack {
 | Corners of the pulse | 6 points, at most half of the row | `dropPulseCornerRadius:`, those of your rows |
 | Whether there is a pulse | yes, never with Reduce Motion | `showsDropPulse: false` on the container |
 | Width and time of the pulse | grows to 12 points, gone 0.7 s after the drop at the latest | Fixed: it moves nothing and is soon out of the way |
-| Picture at the pointer | the row as it was taken | `preview:` |
+| Picture at the pointer | the row as it was taken | `preview:`, around `rowPicture` or in its place |
+| The point of the picture that is at the pointer | where the row was taken | Fixed: what you took stays in your hand, also through your padding, scale and turn |
 | The other rows while an item is held | stand still | Fixed: no item moves, but as a group opens or closes |
 | A group that opens under a held item | after 1 s on its heading, closed again after the drag | `lazyReorderHeadingBehavior(opensGroupAfter:closesGroup:)` |
 | Scrolling at the edges | faster nearer the edge, and the longer an item is held there | Its speed is fixed: it starts slowly, so that an item taken near an edge does not leap, and gets faster to cross a long list. `scrollDisabled` after the container turns it off |

@@ -12,6 +12,7 @@ struct DemoCommandTests {
         #expect(try DemoCommand.parse(["--measure", "closing", "--drops", "3"]) == .measure(.init(provider: .library, drops: 3, mouse: .queue, closesOpenedGroup: true)))
         #expect(try DemoCommand.parse(["--measure", "library", "--mouse", "pointer"]) == .measure(.init(provider: .library, mouse: .pointer)))
         #expect(try DemoCommand.parse(["--measure", "library", "--whole-screen"]) == .measure(.init(provider: .library, mouse: .queue, recordsWholeScreen: true)))
+        #expect(try DemoCommand.parse(["--measure", "library", "--picture", "decorated"]) == .measure(.init(provider: .library, mouse: .queue, hasDecoratedPicture: true)))
         #expect(try DemoCommand.parse(["--scroll"]) == .scroll(drops: 20) && DemoCommand.parse(["--scroll", "--drops", "3"]) == .scroll(drops: 3))
         #expect(try DemoCommand.parse(["--first-press"]) == .firstPress(.same))
         #expect(try DemoCommand.parse(["--first-press", "--heights", "mixed"]) == .firstPress(.mixed))
@@ -20,7 +21,9 @@ struct DemoCommandTests {
     }
 
     @Test(arguments: [["--drag"], ["--measure"], ["--measure", "none"], ["--measure", "system", "--drops", "0"], ["--measure", "system", "--mouse"], ["--probe", "x"],
-                      ["--measure", "system", "--whole-screen"], ["--first-press", "--drops", "2"], ["--first-press", "--heights"], ["--scroll", "--drops", "0"], ["--scroll", "--heights", "same"]] as [[String]])
+                      ["--measure", "system", "--whole-screen"], ["--first-press", "--drops", "2"], ["--first-press", "--heights"], ["--scroll", "--drops", "0"], ["--scroll", "--heights", "same"],
+                      ["--measure", "system", "--picture", "decorated"], ["--measure", "closing", "--picture", "decorated"], ["--measure", "library", "--picture"],
+                      ["--measure", "library", "--picture", "plain"]] as [[String]])
     func refusesUnknownArguments(arguments: [String]) {
         #expect(throws: DemoCommand.UsageError.self) { try DemoCommand.parse(arguments) }
     }

@@ -20,7 +20,7 @@ nonisolated final class ScreenWatch: NSObject, SCStreamOutput, SCStreamDelegate,
     private struct RecordedFrames {
         var frames: [ScreenFrame] = []
         /// Every time the screen was looked at, also when nothing had changed.
-        var captureTimes: [Double] = []
+        var captures: [ScreenCapture] = []
         /// What is on screen now, kept when the frames are cleared.
         var last: ScreenFrame?
         /// When the picture last became another one.
@@ -98,12 +98,13 @@ nonisolated final class ScreenWatch: NSObject, SCStreamOutput, SCStreamDelegate,
             // The one before is what was on screen at that time.
             let keep = recorded.frames.lastIndex { $0.time < time } ?? 0
             recorded.frames.removeFirst(keep)
-            recorded.captureTimes.removeAll { $0 < time - 0.1 }
+            recorded.captures.removeAll { $0.time < time - 0.1 }
         }
     }
 
     var isStripRunning: Bool { recording.withLock { $0.isStripRunning } }
-    var captureTimes: [Double] { recording.withLock { $0.captureTimes } }
+    var captures: [ScreenCapture] { recording.withLock { $0.captures } }
+    var captureTimes: [Double] { captures.map(\.time) }
     var frames: [ScreenFrame] { recording.withLock { $0.frames } }
     var last: ScreenFrame? { recording.withLock { $0.last } }
     var changedAt: Double { recording.withLock { $0.changedAt } }
@@ -118,7 +119,7 @@ nonisolated final class ScreenWatch: NSObject, SCStreamOutput, SCStreamDelegate,
             guard !recording.withLock({ $0.isStripRunning }) else { return }
             // The host's clock counts the same ticks as the media clock.
             let at = (notes[.displayTime] as? UInt64).map(RecordingClock.seconds) ?? CMSampleBufferGetPresentationTimeStamp(buffer).seconds
-            return recording.withLock { $0.captureTimes.append(at) }
+            return recording.withLock { $0.captures.append(ScreenCapture(time: at)) }
         }
         // The first picture may come as started.
         guard status == .complete || status == .started,
@@ -143,10 +144,17 @@ nonisolated final class ScreenWatch: NSObject, SCStreamOutput, SCStreamDelegate,
                 if let box { recorded.changes = recorded.changes?.union(box) ?? box }
             }
         }
+        var stripLevelIndex: Int?
+        if excludedEdgeWidth > 0 {
+            let sampled = FrameRateStrip.sampledPixel, offset = sampled.fromTop * bytesPerRow + (CVPixelBufferGetWidth(picture) - sampled.fromRight) * 4
+            // Gray: any of its colors tells it.
+            stripLevelIndex = FrameRateStrip.grayLevelIndex(of: Double(start.load(fromByteOffset: offset, as: UInt8.self)) / 255)
+        }
         let frame = ScreenFrame(time: RecordingClock.seconds(ticks: ticks), content: content)
+        let capture = ScreenCapture(time: frame.time, stripLevelIndex: stripLevelIndex)
         recording.withLock {
             $0.frames.append(frame)
-            $0.captureTimes.append(frame.time)
+            $0.captures.append(capture)
             if $0.last?.content != content { $0.changedAt = frame.time }
             $0.last = frame
         }

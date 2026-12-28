@@ -20,6 +20,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var isDraggingEnabled = true
     /// What follows the pointer is drawn by the app.
     var hasOwnPicture = false
+    /// The app puts a shadow, a scale and an opacity around the picture of the row.
+    var hasDecoratedPicture = false
     var hasPulse = true
     /// An empty group says so in a view of the app's own.
     var hasEmptyText = false
@@ -113,6 +115,13 @@ extension DemoCase {
                 toExpect: "The picture at the pointer is the one the app gives, not the row.",
                 standards: ["2.1"], issue: 2, worksWithSystem: false, lists: .one(rows(0..<20)),
                 look: DemoLook(hasSecondList: false, hasOwnPicture: true)
+            ),
+            DemoCase(
+                id: "decorated-picture", title: "A shadow on the picture",
+                toTry: "Drag items of the left list, also to the one on the right. Take one at its left end, and another one at its right end.",
+                toExpect: "The picture is the row, a little larger and a little clear, with a shadow that is cut off nowhere. It is held at the point where you took it.",
+                standards: ["2.1", "5.2"], issue: 44, worksWithSystem: false,
+                lists: DemoLists(firstList: [rows(0..<20)], secondList: [rows(100..<120, group: 1)]), look: DemoLook(hasDecoratedPicture: true)
             ),
             DemoCase(
                 id: "own-look", title: "Another look",
