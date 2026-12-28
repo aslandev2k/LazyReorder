@@ -56,7 +56,8 @@ macOS 26 or later, Swift 6.2.
 ## How to add it
 
 The library is the folder `Sources/LazyReorder`. It has no dependencies, and an app that adds the package builds it alone:
-neither the demo nor the tests.
+neither the demo nor the tests. The [examples](#examples) are a package of their own, in `Examples/`: an app does
+not build them either.
 
 There is no release yet, so take the branch `main` in your `Package.swift`:
 
@@ -128,6 +129,27 @@ struct ItemList: View {
 
 If LazyReorder saved you time, [a star](https://github.com/aslandev2k/LazyReorder) helps other developers find it.
 Using it in an app? [Open an issue](https://github.com/aslandev2k/LazyReorder/issues/new) and I will list it here.
+
+## Examples
+
+Five pages, each a whole screen of an app, in a package of their own in `Examples/` that takes the library as any app
+does. They are dark, whatever the Mac is set to, and written to be read and copied from: a page is its folder and
+`Shared/`.
+
+```sh
+swift run --package-path Examples LazyReorderExamples
+```
+
+| Page | What it is | What of the library it shows |
+| --- | --- | --- |
+| Kanban board | A product team's board of six columns | several lists, rules for what may go where, locked and pinned cards, read only, a folded column that takes a card |
+| Sprint planning | Sprints at the left, the backlog at the right | headings that stay in view, closed sprints that open under a held issue, rules over the order of all sprints, an order kept as ranks |
+| Support desk | A queue of 10,000 requests and five people | a list of 10,000, a store that is not an array, a picture drawn anew, a save that can fail and is taken back, search and filter |
+| Form builder | A bank of questions and a form in sections | rows of very different heights with text fields, a drag by a handle, a drop without a pulse, read only |
+| Trip planner | Four days in Lisbon and ideas not planned yet | a drop line of the app's own, rows that say what the drag does, locked bookings, groups that can be closed |
+
+Every page can undo and redo, and makes the same moves from a menu or with keys. A page that is not built yet says so
+when it is opened.
 
 ## Try the demo
 

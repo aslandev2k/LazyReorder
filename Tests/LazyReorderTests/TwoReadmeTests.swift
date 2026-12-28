@@ -71,7 +71,7 @@ struct TwoReadmeTests {
     private static func publicNames(outsideOfSharedSections frontPage: String) -> [String] {
         sections(frontPage).filter { !sharedHeadings.contains($0.heading) }
             .flatMap { ($0.heading + "\n" + $0.body).matches(of: /[lL]azyReorder[A-Z]\w*/).map { String($0.output) } }
-            .filter { $0 != "LazyReorderDemo" }
+            .filter { !["LazyReorderDemo", "LazyReorderExamples"].contains($0) }
     }
 
     /// The guide is for using the library: not for this repository.
