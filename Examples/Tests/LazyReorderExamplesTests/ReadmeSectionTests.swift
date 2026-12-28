@@ -25,10 +25,15 @@ struct ReadmeSectionTests {
         let examples = try section("Examples")
         #expect(examples.contains("swift run --package-path Examples LazyReorderExamples"))
         for page in ExamplePage.allCases {
-            let row = examples.split(separator: "\n").first { $0.hasPrefix("| \(page.title) |") }
-            // What it is, and what of the library it shows.
+            // The row begins as the sidebar does, then says what of the library the page shows.
+            let row = examples.split(separator: "\n").first { $0.hasPrefix("| \(page.title) | \(page.summary)") }
             #expect(row?.split(separator: "|").count == 3, "\(page.title)")
         }
+        // The numbers that are written out.
+        #expect(examples.contains("Five pages") && ExamplePage.allCases.count == 5)
+        #expect(examples.contains("six columns") && KanbanColumnID.allCases.count == 6)
+        #expect(examples.contains("five people") && SupportStartData.people.count == 5)
+        #expect(examples.contains("three sections") && FormGroupID.sections.count == 3)
         #expect(try section("How to add it").contains("Examples/"))
     }
 

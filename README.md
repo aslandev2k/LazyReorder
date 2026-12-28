@@ -142,14 +142,13 @@ swift run --package-path Examples LazyReorderExamples
 
 | Page | What it is | What of the library it shows |
 | --- | --- | --- |
-| Kanban board | A product team's board of six columns | several lists, rules for what may go where, locked and pinned cards, read only, a folded column that takes a card |
-| Sprint planning | Sprints at the left, the backlog at the right | headings that stay in view, closed sprints that open under a held issue, rules over the order of all sprints, an order kept as ranks |
-| Support desk | A queue of 10,000 requests and five people | a list of 10,000, a store that is not an array, a picture drawn anew, a save that can fail and is taken back, search and filter |
-| Form builder | A bank of questions and a form in sections | rows of very different heights with text fields, a drag by a handle, a drop without a pulse, read only |
-| Trip planner | Four days in Lisbon and ideas not planned yet | a drop line of the app's own, rows that say what the drag does, locked bookings, groups that can be closed |
+| Kanban board | A payments team's board of six columns | several lists, rules for what may go where (pinned cards stay on top), locked cards, read only, a folded column that takes a card |
+| Sprint planning | A backlog and its sprints, with the issues not planned yet at the right | headings that stay in view, closed sprints that open under a held issue, rules over the order of all sprints, an order kept as ranks |
+| Support desk | Requests shared out: a queue of 10,000 and five people who can help | a list of 10,000, a store that is not an array of groups, a picture drawn anew, a save that can fail and is taken back, a search and a filter by topic |
+| Form builder | Questions in sections: a question library, a form of three sections, and the form as a visitor sees it | rows of very different heights with text fields, a drag by a handle, a drop without a pulse, a form that can be locked |
+| Trip planner | Four days in Lisbon, with ideas waiting for a day at the right | a drop line of the app's own that says when an entry would start, day headings that say what a drop would do, locked bookings, days and groups of ideas that can be closed |
 
-Every page can undo and redo, and makes the same moves from a menu or with keys. A page that is not built yet says so
-when it is opened.
+Every page can undo and redo, and makes the same moves from a menu or with keys.
 
 ## Try the demo
 

@@ -20,7 +20,7 @@ enum ExamplePage: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .kanban: "A product team's board"
+        case .kanban: "A payments team's board"
         case .sprint: "A backlog and its sprints"
         case .support: "Requests shared out"
         case .form: "Questions in sections"
