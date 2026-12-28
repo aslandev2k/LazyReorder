@@ -25,12 +25,18 @@ extension View {
     ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
     ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
     ///     and do not wait for the save.
+    ///   - onDragChange: told when an item is taken, when it comes to another group or to none, and how the drag ended:
+    ///     never on each pointer move. Each time it says all there is to know, as a ``LazyReorderDrag``. The end is told
+    ///     right after `move`, in the same update. `nil`, as here by default: nobody is told. While an item is held, do
+    ///     not delete it, turn dragging off or open a window in it: each cancels the drag. A move from a menu or a key
+    ///     tells nothing.
     public func lazyReorderContainer<Item: Identifiable>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
-        move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void
+        move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
+        onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(
-            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil
+            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil, onDragChange: onDragChange
         ))
     }
 
@@ -48,6 +54,8 @@ extension View {
     ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
     ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
     ///     and do not wait for the save.
+    ///   - onDragChange: told when an item is held, which group it is over, and how the drag ended. It is as in the form
+    ///     without `preview:`.
     ///   - preview: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
     ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
     ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
@@ -56,10 +64,11 @@ extension View {
     public func lazyReorderContainer<Item: Identifiable, Preview: View>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
+        onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
         @ViewBuilder preview: @escaping (Item) -> Preview
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
-            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: preview
+            groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: preview, onDragChange: onDragChange
         ))
     }
 
@@ -84,6 +93,8 @@ extension View {
     ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not later. It is as in
     ///     the form without `preview:`.
+    ///   - onDragChange: told when an item is held, which group it is over, and how the drag ended. It is as in the form
+    ///     without `preview:`.
     ///   - preview: what follows the pointer, made of the item and of a picture of its row, a ``LazyReorderHeldRowPicture``.
     ///     The point where the row was taken stays at the pointer, whatever you put around that picture. A preview without
     ///     the picture is held as one of the item alone is. A row without a background of its own gives a picture that is
@@ -93,11 +104,12 @@ extension View {
     public func lazyReorderContainer<Item: Identifiable, Preview: View>(
         for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
+        onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
         @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
             groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil,
-            previewWithRowPicture: preview
+            previewWithRowPicture: preview, onDragChange: onDragChange
         ))
     }
 
@@ -149,11 +161,19 @@ extension View {
     ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
     ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
     ///     and do not wait for the save.
+    ///   - onDragChange: told when an item is taken, when it comes to another group or to none, and how the drag ended:
+    ///     never on each pointer move. Each time it says all there is to know, as a ``LazyReorderDrag``. The end is told
+    ///     right after `move`, in the same update. `nil`, as here by default: nobody is told. While an item is held, do
+    ///     not delete it, turn dragging off or open a window in it: each cancels the drag. A move from a menu or a key
+    ///     tells nothing.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
         for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
-        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void
+        move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, GroupID, EmptyView>(groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil))
+        modifier(ReorderContainer<Item, GroupID, EmptyView>(
+            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil, onDragChange: onDragChange
+        ))
     }
 
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, with a picture of your own.
@@ -172,6 +192,8 @@ extension View {
     ///     updated. Then the id is not in your data any more, and `apply` changes nothing and hands back `nil`. The
     ///     library saves nothing: after your data is changed, save the new order from the move that `apply` hands back,
     ///     and do not wait for the save.
+    ///   - onDragChange: told when an item is held, which group it is over, and how the drag ended. It is as in the form
+    ///     without `preview:`.
     ///   - preview: what follows the pointer in place of a picture of the row. It may have any size: it is held at the
     ///     same part of it as the row was, and says nothing about where the item lands. It is offered the size of what is
     ///     seen of the row, so `.frame(maxWidth: .infinity)` makes it as wide. What you set on the rows, such as a font,
@@ -180,9 +202,12 @@ extension View {
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>(
         for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
         @ViewBuilder preview: @escaping (Item) -> Preview
     ) -> some View where Item.ID: Sendable {
-        modifier(ReorderContainer<Item, GroupID, Preview>(groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: preview))
+        modifier(ReorderContainer<Item, GroupID, Preview>(
+            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: preview, onDragChange: onDragChange
+        ))
     }
 
     /// Lets the user drag the rows of every ``LazyReorderForEach`` in this view, a list with groups, with a look of your own
@@ -197,15 +222,19 @@ extension View {
     ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not later. It is as in
     ///     the form without `preview:`.
+    ///   - onDragChange: told when an item is held, which group it is over, and how the drag ended. It is as in the form
+    ///     without `preview:`.
     ///   - preview: what follows the pointer, made of the item and of a picture of its row, a ``LazyReorderHeldRowPicture``,
     ///     such as `{ _, rowPicture in rowPicture.shadow(radius: 8) }`. It is as in a list without groups.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>(
         for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
         @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, GroupID, Preview>(
-            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil, previewWithRowPicture: preview
+            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, preview: nil, previewWithRowPicture: preview,
+            onDragChange: onDragChange
         ))
     }
 }
@@ -216,6 +245,8 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     let isEnabled: Bool
     let showsDropPulse: Bool
     let move: (LazyReorderMove<Item.ID, GroupID>) -> Void
+    /// What the app is told of each drag. `nil`: nothing.
+    let onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)?
     /// What the app draws to follow the pointer, of either form.
     let preview: ((Item, LazyReorderHeldRowPicture) -> Preview)?
     /// Whether a picture of the row is taken at the press: to show it as it is, or to give it to the app's preview.
@@ -234,8 +265,9 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     init(
         groupIDs: [GroupID], isEnabled: Bool = true, showsDropPulse: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         preview: ((Item) -> Preview)?, previewWithRowPicture: ((Item, LazyReorderHeldRowPicture) -> Preview)? = nil,
-        state: DragState<Item.ID, GroupID> = .init()
+        state: DragState<Item.ID, GroupID> = .init(), onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil
     ) {
+        self.onDragChange = onDragChange
         self.groupIDs = groupIDs
         self.isEnabled = isEnabled
         self.showsDropPulse = showsDropPulse
@@ -248,6 +280,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     func body(content: Content) -> some View {
         // Not observed by any view, so it is safe to write here. Before the rows ask.
         let _ = state.updateGroupOrder(groupIDs)
+        let _ = state.onDragChange = onDragChange
         content
             .environment(state)
             .environment(state.headings)

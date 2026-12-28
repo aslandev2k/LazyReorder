@@ -460,5 +460,69 @@ extension Readme {
                     }
             }
         }
+
+        @Observable final class BoardDrag {
+            var targetedColumnID: Part.ID?
+        }
+
+        struct FollowedColumns: View {
+            @State private var columns = parts
+            @State private var board = BoardDrag()
+
+            var body: some View {
+                HStack {
+                    ForEach(columns) { column in
+                        ScrollView {
+                            LazyVStack {
+                                LazyReorderForEach(column.items, in: column.id) { item in
+                                    Row(item: item)
+                                }
+                            }
+                        }
+                        .background { ColumnMark(board: board, columnID: column.id) }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+                    move.apply(to: &columns, items: \.items)
+                } onDragChange: { drag in
+                    board.targetedColumnID = drag.targetedGroupID
+                }
+            }
+        }
+
+        /// A view of its own: only it is evaluated when the item comes to another column.
+        struct ColumnMark: View {
+            let board: BoardDrag
+            let columnID: Part.ID
+
+            var body: some View {
+                board.targetedColumnID == columnID ? Color.accentColor.opacity(0.1) : Color.clear
+            }
+        }
+
+        struct DragStatus {
+            var text = ""
+            var lastEnd: LazyReorderDragEvent?
+
+            mutating func note(_ drag: LazyReorderDrag<Item.ID, Part.ID>) {
+                if !drag.isInProgress { lastEnd = drag.event }
+                switch drag.event {
+                case .began:
+                    text = "Item \(drag.itemID) taken from group \(drag.source.groupID)"
+                case .targetChanged where drag.targetedGroupID == nil:
+                    text = "Out of group \(drag.targetedGroupIDBeforeChange ?? 0)"
+                case .targetChanged where !drag.targetAcceptsHeldItem:
+                    text = "Not taken there"
+                case .dropped:
+                    text = "Moved to group \(drag.completedMove?.destination.groupID ?? 0)"
+                case .droppedWithoutMove:
+                    text = "Nothing moved"
+                case .cancelled:
+                    text = "Cancelled"
+                default:
+                    text = ""
+                }
+            }
+        }
     }
 }

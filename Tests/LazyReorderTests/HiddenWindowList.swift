@@ -25,6 +25,15 @@ struct ItemGroup: Identifiable, Equatable {
     @ObservationIgnored var rowEvaluationCount = 0
     /// The item of each of those rows, in order.
     @ObservationIgnored var evaluatedItemIDs: [Int] = []
+    /// What the app was told of its drags, by a list that is told, and what it does then.
+    @ObservationIgnored var toldDrags: [LazyReorderDrag<Int, Int>] = []
+    @ObservationIgnored var onDragChange: (LazyReorderDrag<Int, Int>) -> Void = { _ in }
+    func noteDragChange(_ drag: LazyReorderDrag<Int, Int>) {
+        toldDrags.append(drag)
+        onDragChange(drag)
+    }
+    /// What was told of each drag but that its target changed.
+    var toldBeginsAndEnds: [LazyReorderDragEvent] { toldDrags.map(\.event).filter { $0 != .targetChanged } }
     init(_ groups: [ItemGroup]) { self.groups = groups }
 
     static func twentyGroupsOf500(height heightOfItem: (Int) -> CGFloat = { _ in 40 }) -> ListModel {
@@ -62,6 +71,7 @@ struct TestList<Picture: View>: View {
     var spacing: CGFloat = 0
     var showsDropPulse = false
     var preview: ((Item) -> Picture)?
+    var isToldOfDrags = false
 
     var body: some View {
         ScrollView {
@@ -73,7 +83,7 @@ struct TestList<Picture: View>: View {
             }
         }
         .scrollIndicators(.never)
-        .modifier(ReorderContainer<Item, Int, Picture>(groupIDs: model.groups.map(\.id), showsDropPulse: showsDropPulse, move: { model.moves.append($0); model.onMove(model, $0) }, preview: preview, state: state))
+        .modifier(ReorderContainer<Item, Int, Picture>(groupIDs: model.groups.map(\.id), showsDropPulse: showsDropPulse, move: { model.moves.append($0); model.onMove(model, $0) }, preview: preview, state: state, onDragChange: isToldOfDrags ? { model.noteDragChange($0) } : nil))
         .tint(Color(red: 0, green: 1, blue: 0))
     }
 }
@@ -242,7 +252,7 @@ final class HiddenWindowList {
     }
 
     /// Lets what the library put off run: it waits behind a test that never gives way. Only for what nothing tells
-    /// of, mostly that nothing came of it. What the library puts off, it puts off by 8 ms at most: this is later, and
+    /// of, mostly that nothing came of it. What the library puts off, it puts off by a frame at most: this is later, and
     /// runs in the order of its time. What is to come is waited for with `waitForDelayedWork`.
     func runDelayedWork() async throws {
         try await Task.sleep(for: .milliseconds(20))

@@ -1,4 +1,5 @@
 import AppKit
+import LazyReorder
 import SwiftUI
 
 /// What ends a drag without a move, and that nothing of it is left.
@@ -39,6 +40,8 @@ extension CheckRun {
         /// Whether the app loses the keyboard. macOS does not always give it back, and then a drag that does not land
         /// says nothing about the library.
         var isAppLoss = false
+        /// How the app is told the drag ended.
+        var event = LazyReorderDragEvent.cancelled
         let act: () async throws -> Void
         /// What is left to do before the next drag, such as to let the key go.
         var after: () async throws -> Void = {}
@@ -52,6 +55,7 @@ extension CheckRun {
         // Four rows further, 10 points off the middle of one.
         let isDown = start.y < 300, away = CGPoint(x: 40, y: start.y + (isDown ? 170 : -170))
         model.movesSinceReset = []
+        model.dragEventsSinceReset = []
 
         try await mouse.pressAndDrag(from: start, to: away)
         let (held, _) = try await list.snapshot(heldAt: away)
@@ -85,9 +89,12 @@ extension CheckRun {
         let hadKeyboard = hasKeyboard(list.window)
         try await mouse.pressAndDrag(from: start, to: away)
         let (next, _) = try await list.snapshot(heldAt: away)
+        // Of the drag that ended: the next one may have been told to begin by now.
+        let ofDrag = Array(model.dragEventsSinceReset.filter { $0 != .targetChanged }.prefix(2))
         check(
-            "\(end.name): the app is told nothing and no item moves", model.movesSinceReset.isEmpty && order() == before,
-            seen: "told \(model.movesSinceReset.count) times, the order \(order() == before ? "as before" : "changed")", wanted: "told 0 times, the order as before"
+            "\(end.name): the app is told of the end, not of a move, and no item moves", ofDrag == [.began, end.event] && model.movesSinceReset.isEmpty && order() == before,
+            seen: "\(ofDrag == [.began, end.event] ? "told the end" : "told \(ofDrag)"), \(model.movesSinceReset.count) moves, the order \(order() == before ? "as before" : "changed")",
+            wanted: "told the end, 0 moves, the order as before"
         )
         let rows = DemoListWindow.rowsAbove(away.y, scrollOffset: next.scrollOffset, count: before.count), wanted = rows < before.count ? before[rows] : nil
         _ = try await mouse.release(at: away)
@@ -150,7 +157,7 @@ extension CheckRun {
             }, in: list)
         }
         let own = try await markedItemRange(in: list)
-        try await checkDragEnding(DragEnding(name: "a drop on its own place", releasesButton: true) {
+        try await checkDragEnding(DragEnding(name: "a drop on its own place", releasesButton: true, event: .droppedWithoutMove) {
             // Not all the way: with the picture right over the row nobody sees that the row is dimmed.
             let isBelow = (list.mouse.held?.y ?? 0) > CGFloat(own.top)
             let back = CGPoint(x: 40, y: CGFloat(own.top) + (isBelow ? 30 : 10))

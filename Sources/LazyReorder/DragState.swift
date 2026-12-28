@@ -80,6 +80,7 @@ struct HeldPicture {
     typealias Target = DropTarget<ItemID, GroupID>
     typealias Record = RowRecord<ItemID, GroupID>
     typealias Items = GroupItems<ItemID>
+    typealias Drag = LazyReorderDrag<ItemID, GroupID>
 
     // Seen by the layer above the lists only. A pointer move writes `line` and `highlight` when they change, and
     // `pointer`, which only what moves a preview of the app's own reads.
@@ -183,6 +184,14 @@ struct HeldPicture {
     @ObservationIgnored private(set) var areAnimationsDisabled = false
     /// The item of the last drop, and the group and about the place in it that it was dropped at, until that is drawn.
     @ObservationIgnored private var lastDrop: (item: ItemID, group: GroupID, index: Int)?
+    /// What the app is told of each drag. `nil`: it is told nothing.
+    @ObservationIgnored var onDragChange: ((Drag) -> Void)?
+    /// The group under the pointer, as it was last looked for.
+    @ObservationIgnored private var targetedGroup = TargetedGroup<GroupID>()
+    /// What was told last of the drag that goes on.
+    @ObservationIgnored private var toldDrag: Drag?
+    /// Tells what has changed, a frame after it was found.
+    @ObservationIgnored private var dragChangeTask: Task<Void, Never>?
 
     #if DEBUG
     /// How often the wrapper of a row was evaluated: a test counts it.
@@ -776,6 +785,7 @@ struct HeldPicture {
         guard !isDropFeedbackShown, !isFinishPending else { return }
         isDropFeedbackShown = true
         for record in heldRowRecords { record.isDimmed = true }
+        scheduleDragChange()
         #if DEBUG
         warnIfHeadingIsMissing()
         #endif
@@ -859,18 +869,31 @@ struct HeldPicture {
         heldGroupID = row.group
         heldRowRecords = [record]
         let pressNumber = pressNumber
-        overlay?.watchForCancel { [weak self] in if self?.pressNumber == pressNumber { self?.cancel() } }
+        // Held strongly: a list that goes away for good takes every other holder with it, and the end of the drag is
+        // still to be told.
+        overlay?.watchForCancel { [self] in if self.pressNumber == pressNumber { cancel() } }
     }
 
-    /// `nil` too over a group the app did not name, or that refuses the held item: it takes no item, and the
-    /// ones beside it don't take it instead.
-    private var dropTarget: Target? {
+    /// What is under the pointer in a group the app named, also one that refuses the held item.
+    private var targetUnderPointer: Target? {
         let edges = overlay?.edgeScroller, size = edges?.contentSize
         let target = targetAtOwnRowInMargin() ?? Target.find(
             at: edges?.clampedToRows(pointer) ?? pointer, in: containerBounds, viewportWithMargins: edges?.viewportWithMargins, rows: rowRecords.values.compactMap(\.row),
             emptyGroups: emptyGroups.values.compactMap(\.emptyGroup).map { $0.withListContentSize(size) }, headings: headings.headingFrames, acceptingHeadings: headingsThatAcceptDrop()
         )
-        return target.flatMap { groupOrder.contains($0.group) && acceptsHeldItem(in: $0.group) ? $0 : nil }
+        return target.flatMap { groupOrder.contains($0.group) ? $0 : nil }
+    }
+
+    /// `nil` over a group that refuses the held item: it takes no item, and the ones beside it don't take it instead.
+    private func dropTarget(_ underPointer: Target?) -> Target? {
+        underPointer.flatMap { acceptsHeldItem(in: $0.group) ? $0 : nil }
+    }
+
+    /// - Parameter target: what takes the item there. A heading may take none although its group does.
+    private func targetedGroup(_ underPointer: Target?, takenBy target: Target?) -> TargetedGroup<GroupID> {
+        var isTaken = target != nil
+        if case .heading(let group, _) = target, !headings.status(of: group).settings.acceptsDrop { isTaken = false }
+        return TargetedGroup(groupID: underPointer?.group, acceptsHeldItem: isTaken)
     }
 
     /// In a margin of its list the pointer means the held item's own row when no other row of the list is nearer to it, so
@@ -920,13 +943,18 @@ struct HeldPicture {
 
     func findPlace() {
         guard heldItemID != nil, isDropFeedbackShown else { return }
-        let new = dropTarget
+        let underPointer = targetUnderPointer, new = dropTarget(underPointer)
         if line != new?.line { line = new?.line }
+        let targeted = targetedGroup(underPointer, takenBy: new)
         var painted = new?.highlight
-        if case .heading(let group, _) = new, !headings.status(of: group).settings.acceptsDrop { painted = nil }
+        if case .heading = new, !targeted.acceptsHeldItem { painted = nil }
         if highlight != painted { highlight = painted }
         updateTargetLook(new)
         updateTargetedHeading(new)
+        if targetedGroup != targeted {
+            targetedGroup = targeted
+            scheduleDragChange()
+        }
     }
 
     /// What the line and the background are drawn with there. Written only when it is another one, as they are.
@@ -940,6 +968,58 @@ struct HeldPicture {
         }
         if targetLook !== look { targetLook = look }
         if visibleYRangeOfLine != visibleYRange { visibleYRangeOfLine = visibleYRange }
+    }
+
+    // MARK: What the app is told of the drag
+
+    /// The one question whether there is something to work out for somebody: with nobody who listens, nothing is told.
+    private var isAnyoneToldOfDrag: Bool { onDragChange != nil }
+
+    /// Tells of the drag a frame later, only the newest. So no turn that takes the picture or moves the line has the app's
+    /// work too, and the app is never told from inside a layout, where `findPlace` runs.
+    private func scheduleDragChange() {
+        guard isAnyoneToldOfDrag, dragChangeTask == nil, isDragActive, isDropFeedbackShown else { return }
+        let framesPerSecond = overlay?.window?.screen?.maximumFramesPerSecond ?? 0
+        let frame: Duration = framesPerSecond > 0 ? .seconds(1) / framesPerSecond : .milliseconds(8)
+        dragChangeTask = Task { [weak self] in
+            try? await Task.sleep(for: frame)
+            guard !Task.isCancelled, let self else { return }
+            dragChangeTask = nil
+            tellDragChange()
+        }
+    }
+
+    private func tellDragChange() {
+        guard isDragActive, isDropFeedbackShown, let heldItemID else { return }
+        _ = isHeldThere()
+        guard let source = heldItemPlace ?? toldDrag?.source,
+              let drag = Drag.dragToTell(after: toldDrag, itemID: heldItemID, source: source, targeted: targetedGroup) else { return }
+        toldDrag = drag
+        // Last: the app may end the drag in it, as by opening a window.
+        onDragChange?(drag)
+    }
+
+    /// Where the held item is in its group. `nil`: it is not where it was last looked for.
+    private var heldItemPlace: LazyReorderPlace<ItemID, GroupID>? {
+        guard let heldItemID, let heldGroupID, let heldIndex, groupOrder.contains(heldGroupID), let group = items(of: heldGroupID),
+              heldIndex < group.count, group.id(heldIndex) == heldItemID else { return nil }
+        return LazyReorderPlace(groupID: heldGroupID, insertionOffset: heldIndex, ownIndex: heldIndex, itemCount: group.count, itemIDAt: group.id)
+    }
+
+    /// What is told as the drag ends, worked out while the item is still held, as where it was is read from the data.
+    /// - Parameters:
+    ///   - isReleasedOverGroup: whether the button went up over a group, also one that does not take the item. `false` for
+    ///     a cancel.
+    ///   - targeted: what the begin says of a drag so short that it was not told yet.
+    /// - Returns: the begin, where that was not told, and the end. `nil`: nobody is told, or nothing was and the item is gone.
+    private func dragEnd(completedMove: Move?, isReleasedOverGroup: Bool, targeted: TargetedGroup<GroupID>) -> (begin: Drag?, end: Drag)? {
+        guard isAnyoneToldOfDrag, let heldItemID else { return nil }
+        let isThere = isHeldThere()
+        guard let source = completedMove?.source ?? heldItemPlace ?? toldDrag?.source else { return nil }
+        let begin = toldDrag == nil ? Drag.dragToTell(after: nil, itemID: heldItemID, source: source, targeted: targeted) : nil
+        guard let lastTold = toldDrag ?? begin else { return nil }
+        let event: LazyReorderDragEvent = completedMove != nil ? .dropped : isReleasedOverGroup && isThere ? .droppedWithoutMove : .cancelled
+        return (begin, lastTold.ended(event, source: source, completedMove: completedMove))
     }
 
     /// The button went up. The order, the picture, the line and the row change in one update, with
@@ -959,7 +1039,7 @@ struct HeldPicture {
         guard let heldItemID, !isFinishPending else { return }
         pointer = point
         findList()
-        let target = dropTarget
+        let underPointer = targetUnderPointer, target = dropTarget(underPointer)
         #if DEBUG
         if case .emptyGroup(let group, _) = target { warnIfShared(emptyGroup: group) }
         #endif
@@ -1001,10 +1081,16 @@ struct HeldPicture {
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
             withTransaction(still) {
+                let told = dragEnd(completedMove: made, isReleasedOverGroup: underPointer != nil, targeted: targetedGroup(underPointer, takenBy: target))
                 resetDrag()
-                guard let made else { return }
-                lastDrop = (heldItemID, made.destination.groupID, groupRecords[made.destination.groupID]?.lastFoundIndex ?? 0)
-                move(made)
+                // Only now that nothing is held: what the app does in it can cancel nothing then.
+                if let begin = told?.begin { onDragChange?(begin) }
+                if let made {
+                    lastDrop = (heldItemID, made.destination.groupID, groupRecords[made.destination.groupID]?.lastFoundIndex ?? 0)
+                    move(made)
+                }
+                // In this same update, so that what the app shows of it is in the first frame too.
+                if let end = told?.end { onDragChange?(end) }
             }
             guard let made else {
                 if let listsAtRelease { _ = restoreLists(listsAtRelease) }
@@ -1546,7 +1632,12 @@ struct HeldPicture {
             if listsAtRelease != nil { disableAnimationsUntilDrawn() }
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { resetDrag() }
+            withTransaction(still) {
+                let told = dragEnd(completedMove: nil, isReleasedOverGroup: false, targeted: targetedGroup)
+                resetDrag()
+                if let begin = told?.begin { onDragChange?(begin) }
+                if let end = told?.end { onDragChange?(end) }
+            }
             if let listsAtRelease { _ = restoreLists(listsAtRelease) }
         }
         // As in `drop`.
@@ -1562,6 +1653,11 @@ struct HeldPicture {
     }
 
     private func resetDrag() {
+        // What was on its way is not told any more: the end is, right away.
+        dragChangeTask?.cancel()
+        dragChangeTask = nil
+        toldDrag = nil
+        targetedGroup = TargetedGroup()
         heldItemID = nil
         heldGroupID = nil
         heldIndex = nil

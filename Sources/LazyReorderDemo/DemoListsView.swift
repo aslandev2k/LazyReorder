@@ -25,8 +25,19 @@ struct DemoListsView: View {
             dropPulseColor: model.look.hasOwnLook ? .orange : nil, dropPulseCornerRadius: model.look.hasOwnLook ? 0 : nil
         )
         .modifier(SystemReorder(model: model))
+        .background { DragChangeReader(model: model) }
         .environment(model.controls)
         .environment(model)
+    }
+}
+
+/// Reads what was told of the drag, as a view of an app does: so a measuring run pays for one.
+private struct DragChangeReader: View {
+    let model: DemoModel
+
+    var body: some View {
+        let _ = model.lastDragChange
+        Color.clear
     }
 }
 
@@ -304,22 +315,19 @@ private struct LibraryReorder: ViewModifier {
     func body(content: Content) -> some View {
         if model.provider == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, onDragChange: model.note) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.look.hasDecoratedPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move) { _, rowPicture in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, onDragChange: model.note) { _, rowPicture in
                     // The rows are partly clear: with a background the shadow falls from the row and not from its letters.
                     rowPicture.background(.background).shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
                 }
-            } else if model.changesWhileHeld {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move)
-                    .modifier(HoldWatch(model: model))
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, onDragChange: model.note)
             }
         } else {
             content
@@ -328,20 +336,6 @@ private struct LibraryReorder: ViewModifier {
 
     private func move(_ move: LazyReorderMove<DemoItem.ID, DemoGroup.ID>) {
         model.perform(move)
-    }
-}
-
-/// Tells the model of a drag. The library tells the app of a drop only, so this looks at the mouse itself:
-/// in the few cases that need it, never in a list that is measured.
-private struct HoldWatch: ViewModifier {
-    let model: DemoModel
-    /// False again however the drag ends.
-    @GestureState private var isHeld = false
-
-    func body(content: Content) -> some View {
-        content
-            .simultaneousGesture(DragGesture(minimumDistance: 4).updating($isHeld) { _, isHeld, _ in isHeld = true })
-            .onChange(of: isHeld) { model.setHeld($1) }
     }
 }
 

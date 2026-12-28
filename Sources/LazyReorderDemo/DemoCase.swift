@@ -265,6 +265,13 @@ extension DemoCase {
                 standards: ["2.4", "5.2"], issue: 7, worksWithSystem: false,
                 lists: DemoLists(firstList: [rows(0..<20)], secondList: [rows(100..<105, group: 1, name: "Takes no items", takesItems: false)]), look: DemoLook()
             ),
+            DemoCase(
+                id: "told-of-the-drag", title: "What the app is told",
+                toTry: "Hold an item over its list, over the empty group, over the list that takes none and outside the window. Let go there, or press Esc.",
+                toExpect: "The line under the lists says where the item is held, and after the drag how it ended.",
+                standards: ["3.4", "7.3"], issue: 45, worksWithSystem: false,
+                lists: DemoLists(firstList: [rows(0..<8), rows(8..<8, group: 1)], secondList: [rows(100..<105, group: 2, name: "Takes no items", takesItems: false)]), look: DemoLook()
+            ),
         ]),
         DemoCaseSection(title: "Without Dragging", cases: [
             DemoCase(

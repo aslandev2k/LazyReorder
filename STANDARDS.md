@@ -37,7 +37,7 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
 - Nothing slides: in that same frame the picture is gone and every item stands in its place. Groups
   opened by the drag close in that same first frame, with no slide.
 - The next drag can start at once, also while the pulse of the last drop still runs.
-- The app is told once for each drop, never while the item is held.
+- The app is told of the move once for each drop, never while the item is held.
 - Scroll place, selection and keyboard focus stay as they are. Two exceptions. When the item would land out of
   sight, the list scrolls in that same frame, by the least that shows it. When the item goes to another list, a field in
   its row loses the keyboard focus: SwiftUI builds a new row there, as it does without this library.
@@ -95,6 +95,9 @@ each of three runs; the library's part of it is not known.
 
 - The app can lock single items: they can't be dragged. Others can still move past them.
 - With a handle, only the handle starts a drag.
+- An app that asks is told of the drag itself: when an item is held, when it comes to another group or to none, when the
+  answer whether it can be dropped there changes, and how the drag ended. Never on each pointer move. Each drag that was
+  told to begin is told to end once, however it ends, after the move and in time for the same frame.
 
 ## How it is proven
 

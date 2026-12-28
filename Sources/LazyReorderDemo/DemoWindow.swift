@@ -75,7 +75,8 @@ private struct CaseText: View {
     }
 }
 
-/// The last moves the app was told of. As high with none as with many, so that no list changes its size at a drop.
+/// What the app was told last of a drag, and the last moves. As high with none as with many, so that no list changes its
+/// size at a drop.
 private struct MovesText: View {
     let model: DemoModel
     /// Stands still while drags are recorded, so that it is not measured itself.
@@ -87,7 +88,8 @@ private struct MovesText: View {
                 Text("Moves are not shown while recording").foregroundStyle(.secondary)
             } else {
                 Text("Moves the app was told of: \(model.moveHistory.count)").fontWeight(.semibold).monospacedDigit()
-                ForEach(Array(model.moveHistory.enumerated().suffix(3).reversed()), id: \.offset) { number, call in
+                Text("Drag: \(model.lastDragChange.map(model.words) ?? "none yet")").lineLimit(1)
+                ForEach(Array(model.moveHistory.enumerated().suffix(2).reversed()), id: \.offset) { number, call in
                     Text("\(number + 1). \(model.words(for: call))").lineLimit(1).help(model.words(for: call))
                 }
             }

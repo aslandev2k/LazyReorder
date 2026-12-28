@@ -122,7 +122,7 @@ About 1 minute. What is drawn while an item is held and after the drop: the pict
 
 About 1 minute. What an app can choose and is told, its look, and the examples of the README.
 
-    swift test --filter '^LazyReorderTests\..*(AppChoiceTests/|ReadmeTests/|StyleTests/|DecoratedPictureTests/)'
+    swift test --filter '^LazyReorderTests\..*(AppChoiceTests/|ReadmeTests/|StyleTests/|DecoratedPictureTests/|DragChangeTests/)'
 
 ## Files of Sources/LazyReorder
 
@@ -145,6 +145,7 @@ About 1 minute. What an app can choose and is told, its look, and the examples o
 | `LazyReorderHandle.swift`, `OtherMouseButtonFilter.swift` | press, cancel |
 | `LazyReorderStyle.swift` | app-choices, drawn |
 | `LazyReorderHeldRowPicture.swift` | rules, drawn, app-choices |
+| `LazyReorderDrag.swift` | cancel, app-choices |
 | `PressWatch.swift` | rules, press |
 | `RowHost.swift` | groups, two-lists |
 

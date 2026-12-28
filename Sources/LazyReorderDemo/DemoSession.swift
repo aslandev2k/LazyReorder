@@ -31,6 +31,20 @@ extension DemoModel {
         self.init(lists: demoCase.lists, provider: demoCase.provider(), look: demoCase.look, change: demoCase.change)
     }
 
+    /// What was told of a drag in words.
+    func words(for drag: LazyReorderDrag<Int, Int>) -> String {
+        let item = "Item \(drag.itemID) of \(name(ofGroup: drag.source.groupID))"
+        if drag.isInProgress {
+            guard let groupID = drag.targetedGroupID else { return "\(item) is held over no group" }
+            return "\(item) is held over \(name(ofGroup: groupID))\(drag.targetAcceptsHeldItem ? "" : ", which does not take it")"
+        }
+        return switch drag.event {
+        case .dropped: "\(item) was dropped"
+        case .droppedWithoutMove: "\(item) was let go, and nothing moves"
+        default: "\(item): the drag was cancelled"
+        }
+    }
+
     /// One call of the move in words.
     func words(for call: MoveCall) -> String {
         let change = call.didChangeOrder ? "" : " (nothing changed)"

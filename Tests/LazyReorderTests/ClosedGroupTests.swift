@@ -15,6 +15,8 @@ private typealias Move = LazyReorderMove<Int, Int>
     /// Without it no group opts in.
     @ObservationIgnored var isOptedIn = true
     @ObservationIgnored var refusing: Set<Int> = []
+    /// The app is told of each drag.
+    @ObservationIgnored var isToldOfDrags = false
     /// The groups the app gives no heading.
     @ObservationIgnored var headless: Set<Int> = []
     @ObservationIgnored var headingStates: [Int: LazyReorderHeadingState] = [:]
@@ -37,7 +39,8 @@ private struct ClosableGroupsList: View {
             }
         }
         .modifier(ReorderContainer<Item, Int, EmptyView>(
-            groupIDs: model.groups.map(\.id), showsDropPulse: showsDropPulse, move: { model.moves.append($0); model.onMove(model, $0) }, preview: nil, state: state
+            groupIDs: model.groups.map(\.id), showsDropPulse: showsDropPulse, move: { model.moves.append($0); model.onMove(model, $0) }, preview: nil, state: state,
+            onDragChange: closableGroups.isToldOfDrags ? { model.noteDragChange($0) } : nil
         ))
         .lazyReorderHeadingBehavior(opensGroupAfter: closableGroups.opensGroupAfter, closesGroup: closableGroups.closesGroup, acceptsDrop: closableGroups.acceptsDrop)
         .tint(Color(red: 0, green: 1, blue: 0))
@@ -398,6 +401,7 @@ private struct ClosableGroupsList: View {
         // Short, so that the heading of the empty group below stays in view.
         let model = Self.model(2), closableGroups = Self.makeClosableGroups()
         closableGroups.opensGroupAfter = .milliseconds(30)
+        closableGroups.isToldOfDrags = true
         let list = makeList(model, closableGroups)
         defer { list.close() }
         hold(try middle(of: 1, in: list), in: list)
@@ -421,6 +425,8 @@ private struct ClosableGroupsList: View {
         #expect(row(100_000, in: list) == nil && closableGroups.headingStates[1]?.isOpenedByDrag == false && list.state.groupsOpenedByDrag.isEmpty)
         #expect(heading(2, in: list)?.minY == heading(1, in: list)?.maxY)
         #expect(model.moves.count == (end == .drop || end == .dropOnHeading ? 1 : 0))
+        try await list.runDelayedWork()
+        #expect(model.toldBeginsAndEnds == [.began, model.moves.isEmpty ? .cancelled : .dropped])
     }
 
     @Test func itClosesWhenThePointerLeavesTheGroup() async throws {
@@ -982,6 +988,7 @@ private struct ClosableGroupsList: View {
 
     @Test(arguments: EventAfterRelease.allCases) func whatComesRightAfterTheReleaseCarriesItOutOnce(next: EventAfterRelease) async throws {
         let (model, closableGroups) = Self.below()
+        closableGroups.isToldOfDrags = true
         let list = try await holdBelow(model, closableGroups)
         defer { list.close() }
         let held = drawnSnapshot(list)
@@ -1001,6 +1008,8 @@ private struct ClosableGroupsList: View {
         #expect(model.moves == [move] && list.state.groupsOpenedByDrag.isEmpty && !list.state.headings.status(of: 1).isOpenedByDrag)
         if next != .listRemoved { cancelDrag(in: list) }
         #expect(model.moves == [move])
+        // With a new press the end of the last drag comes first, then the begin of the next one.
+        #expect(model.toldBeginsAndEnds == (next == .newPress ? [.began, .dropped, .began, .cancelled] : [.began, .dropped]))
     }
 
     @Test func whileACancelIsLeftNothingOfTheDragChanges() async throws {

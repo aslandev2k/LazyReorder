@@ -3,8 +3,9 @@ import SwiftUI
 import Testing
 @testable import LazyReorder
 
-/// A real list in a window that lies beside every screen, driven by mouse and key events as the app gets them.
-private final class MouseDrivenCancelList {
+/// A real list in a window that lies beside every screen, driven by mouse and key events as the app gets them. It is
+/// told of its drags.
+final class MouseDrivenCancelList {
     /// The first in an app that gets a key, before the window and its views. So a test sees which ones the drag
     /// lets through, and no window has to take the keyboard from the user.
     private nonisolated final class Menu: NSMenu {
@@ -25,9 +26,14 @@ private final class MouseDrivenCancelList {
     let window = MouseDrivenCancelList.emptyWindow()
     let view: NSView
 
-    init(_ model: ListModel = .twentyGroupsOf500()) async throws {
+    convenience init(_ model: ListModel = .twentyGroupsOf500()) async throws {
+        try await self.init(model) { TestList<EmptyView>(model: model, state: $0, preview: nil, isToldOfDrags: true) }
+    }
+
+    /// A list of another shape, laid out as `TestList` is.
+    init(_ model: ListModel, @ViewBuilder content: (DragState<Int, Int>) -> some View) async throws {
         self.model = model
-        let host = NSHostingView(rootView: TestList<EmptyView>(model: model, state: state, preview: nil))
+        let host = NSHostingView(rootView: content(state))
         host.sizingOptions = []
         view = host
         window.contentView = host
@@ -433,7 +439,7 @@ extension HiddenWindowListTests {
                 // Views may be updated right then, so the drag is told a turn later.
                 try await list.wait("let go") { list.state.heldItemID == nil }
             }
-            #expect(list.isDragCleared)
+            #expect(list.isDragCleared && list.model.toldBeginsAndEnds == [.began, .cancelled], "the app is told how it ended")
             if loss == .takenOut { list.window.contentView = list.view }
             if loss == .closed { list.window.orderFrontRegardless() }
             try await list.waitUntilStill()

@@ -26,6 +26,7 @@ own instead, so that it decides how an item lands. [Which one to take](#lazyreor
 - Leaves clicks, buttons, text fields and menus in a row as they are.
 - Makes the same move without a drag, for a menu, a key or a test of your app.
 - Locks single items, and drags by a handle.
+- [Tells your app](#following-a-drag), if it asks, when an item is held, which group it is over and how the drag ended.
 - Shows a pulse around the item on a drop, but not with Reduce Motion.
 - Takes the [look of your app](#the-look-of-a-drag) for the line, the row left behind, the background of a group and the pulse.
 
@@ -450,7 +451,7 @@ struct MenuList: View {
 - Make the move in the action of the button, not while the menu is built: SwiftUI builds the menu of every row together
   with the row, and each move looks through your data.
 - Read `groups` in the action, not the `group` that the row was made with, which can be an old one.
-- `move` is not called for your own move, there is no pulse, and the list does not scroll. When the item may be out of
+- `move` is not called for your own move, nothing is told to `onDragChange:`, there is no pulse, and the list does not scroll. When the item may be out of
   view afterwards, scroll to it.
 - `canDrag` and `acceptsDrop` are not asked. Leave out the entries your list would not allow.
 
@@ -483,6 +484,107 @@ struct MenuListWithoutGroups: View {
     }
 }
 ```
+
+## Following a drag
+
+Your app can be told of each drag, to mark the column an item is over, to show a bar while one is held, or to note how
+drags end. Give the container `onDragChange:`. It is given a `LazyReorderDrag`, which says all there is to know each time:
+
+```swift
+@Observable final class BoardDrag {
+    var targetedColumnID: Part.ID?
+}
+
+struct FollowedColumns: View {
+    @State private var columns = parts
+    @State private var board = BoardDrag()
+
+    var body: some View {
+        HStack {
+            ForEach(columns) { column in
+                ScrollView {
+                    LazyVStack {
+                        LazyReorderForEach(column.items, in: column.id) { item in
+                            Row(item: item)
+                        }
+                    }
+                }
+                .background { ColumnMark(board: board, columnID: column.id) }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+            move.apply(to: &columns, items: \.items)
+        } onDragChange: { drag in
+            board.targetedColumnID = drag.targetedGroupID
+        }
+    }
+}
+
+/// A view of its own: only it is evaluated when the item comes to another column.
+struct ColumnMark: View {
+    let board: BoardDrag
+    let columnID: Part.ID
+
+    var body: some View {
+        board.targetedColumnID == columnID ? Color.accentColor.opacity(0.1) : Color.clear
+    }
+}
+```
+
+`drag.event`, a `LazyReorderDragEvent`, says what happened:
+
+| `drag.event` | When |
+| --- | --- |
+| `.began` | an item is held |
+| `.targetChanged` | it is over another group or over none, or whether that group takes it has changed |
+| `.dropped` | `move` was just called, and `drag.completedMove` is what it was given, also when your app left its data as they were |
+| `.droppedWithoutMove` | it was let go over a group and nothing moves: in its own place, or where it is not taken |
+| `.cancelled` | Esc, a drop outside all groups, the window or the app lost the keyboard, the list or the item went away or the item was locked, or dragging was turned off |
+
+```swift
+struct DragStatus {
+    var text = ""
+    var lastEnd: LazyReorderDragEvent?
+
+    mutating func note(_ drag: LazyReorderDrag<Item.ID, Part.ID>) {
+        if !drag.isInProgress { lastEnd = drag.event }
+        switch drag.event {
+        case .began:
+            text = "Item \(drag.itemID) taken from group \(drag.source.groupID)"
+        case .targetChanged where drag.targetedGroupID == nil:
+            text = "Out of group \(drag.targetedGroupIDBeforeChange ?? 0)"
+        case .targetChanged where !drag.targetAcceptsHeldItem:
+            text = "Not taken there"
+        case .dropped:
+            text = "Moved to group \(drag.completedMove?.destination.groupID ?? 0)"
+        case .droppedWithoutMove:
+            text = "Nothing moved"
+        case .cancelled:
+            text = "Cancelled"
+        default:
+            text = ""
+        }
+    }
+}
+```
+
+- `drag.isInProgress` says whether the item is still held. `drag.itemID` and `drag.source` say which item, and where it was
+  taken from, as your data is now. `drag.targetedGroupID` is the group it is over, also one that refuses it, which
+  `drag.targetAcceptsHeldItem` tells. In a list without groups only `nil` or not says something.
+- Never on each pointer move. What happens while the item is held is told a frame later, at most once a frame, and then the
+  newest only.
+- The end is not put off: it is told right after `move`, in the same update, so your app's first picture after the release
+  has the new order and the end of the drag. Of a drag shorter than a frame, the begin is told at its end too.
+- Every drag that was told to begin is told to end, once. An app that quits while an item is held is told nothing more.
+- Your own moves are no drags: see [Without dragging](#without-dragging).
+
+While an item is held, do not delete it or lock it, turn dragging off, or open a window or an alert: each of them cancels
+the drag. Keep the closure light, as it runs on the main thread. And read what you keep of it in a view of its own, as
+`ColumnMark` does: a view that holds the list builds its rows again when what it reads changes.
+
+At the end of a drop animations are off, as for `move`: `.animation(_:value:)` does nothing there. `withAnimation` does
+animate, and after a move SwiftUI then evaluates the view that holds the list a second time. Do not run a modal window in
+`move` or at the end of a drag, as the first picture would wait for it: start it in a `Task`.
 
 ## The picture and the pulse
 

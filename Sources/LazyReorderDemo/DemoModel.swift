@@ -62,8 +62,12 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
     @ObservationIgnored let controls = ControlLog()
     /// What the system said of the drag, in order, each once.
     @ObservationIgnored private(set) var phases: [String] = []
-    /// Whether an item is held now. Known of the system's drag, and of the library's when the list changes meanwhile.
+    /// Whether an item is held now, as the system or the library says.
     @ObservationIgnored private(set) var isHeld = false
+    /// What the library told last of a drag.
+    private(set) var lastDragChange: LazyReorderDrag<DemoItem.ID, DemoGroup.ID>?
+    /// What happened in the drags since this was emptied, for the checks.
+    @ObservationIgnored var dragEventsSinceReset: [LazyReorderDragEvent] = []
     /// When an item was last let go, in seconds of the media clock.
     @ObservationIgnored private(set) var lastReleaseTime = 0.0
     @ObservationIgnored private let change: ChangeWhileHeld?
@@ -98,14 +102,19 @@ nonisolated struct MoveCall: Codable, Equatable, Sendable {
         setHeld(isHeld)
     }
 
+    /// What the library tells of a drag.
+    func note(_ drag: LazyReorderDrag<DemoItem.ID, DemoGroup.ID>) {
+        setHeld(drag.isInProgress)
+        dragEventsSinceReset.append(drag.event)
+        lastDragChange = drag
+    }
+
     /// An item is held from now on, or no longer.
     func setHeld(_ isHeld: Bool) {
         if self.isHeld, !isHeld { lastReleaseTime = CACurrentMediaTime() }
         if self.isHeld != isHeld { changeWhileHeld(isHeld) }
         self.isHeld = isHeld
     }
-
-    var changesWhileHeld: Bool { change != nil }
 
     private func changeWhileHeld(_ isHeld: Bool) {
         changing?.cancel()
