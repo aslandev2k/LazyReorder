@@ -1,77 +1,100 @@
 import SwiftUI
 
-/// The paints of the departures board. Each is there for views and for drawing alike.
-struct SupportPaint: Equatable {
-    let color: Color
-    let cgColor: CGColor
+/// The paints of the front desk: slate in the evening, and one lamp. The yellow of the lamp is kept for time that
+/// is nearly up and for where a request can go.
+enum SupportPaint {
+    static let desk = Color(supportHex: 0x151B21)
+    /// The upper part of the desk, a little nearer to the lamps.
+    static let upperDesk = Color(supportHex: 0x1C242C)
+    static let card = Color(supportHex: 0x222B33)
+    /// A card that steps back while the held request can't go there.
+    static let shadedCard = Color(supportHex: 0x1A2128)
+    static let raised = Color(supportHex: 0x2F3A44)
+    static let edge = Color(supportHex: 0x3A4651)
 
-    init(_ hex: UInt32, opacity: Double = 1) {
-        let red = Double(hex >> 16 & 0xFF) / 255, green = Double(hex >> 8 & 0xFF) / 255, blue = Double(hex & 0xFF) / 255
-        color = Color(.sRGB, red: red, green: green, blue: blue, opacity: opacity)
-        cgColor = CGColor(srgbRed: red, green: green, blue: blue, alpha: opacity)
+    static let text = Color(supportHex: 0xF4EFE4)
+    static let quietText = Color(supportHex: 0xA8B3BB)
+    static let selection = Color(supportHex: 0x9FB4C4)
+
+    static let lamp = Color(supportHex: 0xFFCB45)
+    /// What the lamp leaves on a dark ground: warmer than the lamp, or it would look green there.
+    static let glow = Color(supportHex: 0xFFA94D)
+    static let ink = Color(supportHex: 0x1B1E20)
+    static let quietInk = Color(supportHex: 0x5A5648)
+    /// The held request, close under the lamp.
+    static let paper = Color(supportHex: 0xFBF3E1)
+
+    /// The color of a person: their circle and how full their day is. None is close to the yellow of the lamp.
+    static func color(of person: SupportPerson) -> Color { personColors[(person.id - 1) % personColors.count] }
+    private static let personColors = [0xF0A48E, 0x8FC4EA, 0x9AD6B4, 0xC2B0EE, 0xE6AFC6].map { Color(supportHex: $0) }
+}
+
+private extension Color {
+    init(supportHex hex: UInt32) {
+        self.init(.sRGB, red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+/// Avenir Next, which comes with macOS: round enough to be friendly, and easy to read in small sizes. Two weights: what
+/// is second has the second color. Only the title of the page is bold.
+enum SupportFont {
+    static let title = Font.custom("AvenirNext-Bold", fixedSize: 28)
+    static let section = Font.custom("AvenirNext-DemiBold", fixedSize: 20)
+    static let text = Font.custom("AvenirNext-Regular", fixedSize: 13)
+    static let small = Font.custom("AvenirNext-Regular", fixedSize: 12)
+
+    /// The one strong text of a card or a row: a name, or what a request is about.
+    static func cardTitle(isNarrow: Bool = false) -> Font { .custom("AvenirNext-DemiBold", fixedSize: isNarrow ? 14 : 15) }
+}
+
+/// A button with a word on it, or with a sign that everyone knows.
+struct SupportButtonStyle: ButtonStyle {
+    enum Kind {
+        case word
+        /// A sign in place of a word.
+        case sign
     }
 
-    /// The board: graphite, its flaps a little lighter, letters in warm white.
-    static let graphite = Self(0x16181A)
-    static let flap = Self(0x24282A)
-    static let graphiteAxis = Self(0x0D0E0F, opacity: 0.55)
-    static let hoveredFlap = Self(0x30363A)
-    static let rail = Self(0x0D0E0F)
-    static let warmWhite = Self(0xF4ECDD)
-    static let dimWhite = Self(0xA9A498)
-    /// Only for time that runs out.
-    static let amber = Self(0xFF9E2C)
+    var kind = Kind.word
 
-    /// The gates: the yellow of signs, with black type.
-    static let signal = Self(0xFFC90E)
-    static let signalFlap = Self(0xF2BC00)
-    static let signalAxis = Self(0xFFC90E, opacity: 0.6)
-    static let hoveredSignalFlap = Self(0xFFDB57)
-    static let ink = Self(0x141414)
-    /// A sign with its light off: nobody is at the gate, or it is closed for the held request.
-    static let unlitSignal = Self(0x2A240C)
-    static let unlitFlap = Self(0x3B3213)
-    static let hoveredUnlitFlap = Self(0x4C4119)
-    static let unlitDigit = Self(0x5C4C10)
-    static let clear = Self(0x000000, opacity: 0)
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, kind: kind) }
 
-    static let paper = Self(0xFBF5E8)
-}
-
-/// Avenir Next Condensed, drawn by Adrian Frutiger, whose letters are on the signs of airports. It comes with macOS.
-enum SupportFont {
-    static func bold(_ size: CGFloat) -> Font { .custom("AvenirNextCondensed-Bold", fixedSize: size) }
-    static func medium(_ size: CGFloat) -> Font { .custom("AvenirNextCondensed-DemiBold", fixedSize: size) }
-    static func heavy(_ size: CGFloat) -> Font { .custom("AvenirNextCondensed-Heavy", fixedSize: size) }
-}
-
-/// A key of the board: square, with a hairline, yellow under the pointer and pressed in.
-struct SupportKeyStyle: ButtonStyle {
-    var isFilled = false
-
-    func makeBody(configuration: Configuration) -> some View { Key(configuration: configuration, isFilled: isFilled) }
-
-    private struct Key: View {
+    private struct Face: View {
         let configuration: Configuration
-        let isFilled: Bool
-        @Environment(\.isEnabled) private var isEnabled
+        let kind: Kind
         @State private var isHovered = false
-
-        private var isLit: Bool { isEnabled && (isFilled || configuration.isPressed) }
 
         var body: some View {
             configuration.label
-                .font(SupportFont.bold(13))
-                .foregroundStyle(isLit ? SupportPaint.ink.color : isHovered && isEnabled ? SupportPaint.signal.color : SupportPaint.warmWhite.color)
-                .frame(minWidth: 28, minHeight: 28)
-                .background(isLit ? (isHovered ? SupportPaint.hoveredSignalFlap : .signal).color : SupportPaint.flap.color)
-                .border(isHovered && isEnabled ? SupportPaint.signal.color : .clear, width: 1)
-                .offset(y: configuration.isPressed ? 1 : 0)
-                .opacity(isEnabled ? 1 : 0.4)
-                .contentShape(.rect)
+                .font(SupportFont.text)
+                .foregroundStyle(SupportPaint.text)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, kind == .word ? SupportSpace.card : 0)
+                .frame(minWidth: SupportSize.control, minHeight: SupportSize.control)
+                .background(configuration.isPressed ? SupportPaint.edge : isHovered ? SupportPaint.raised : SupportPaint.card, in: .rect(cornerRadius: SupportCorner.control))
+                .contentShape(.rect(cornerRadius: SupportCorner.control))
                 .onHover { isHovered = $0 }
-                // The lists of the page show no ring around them, but a key that Tab comes to does.
+                // The lists of the page show no ring around them, but a button that Tab comes to does.
                 .focusEffectDisabled(false)
         }
+    }
+}
+
+/// A switch as one knows it. A click on its words turns it too.
+struct SupportSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: SupportSpace.word) {
+                Capsule()
+                    .fill(configuration.isOn ? SupportPaint.selection : SupportPaint.desk)
+                    .frame(width: 36, height: 20)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) { Circle().fill(SupportPaint.text).padding(SupportSpace.line) }
+                configuration.label.font(SupportFont.text)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }

@@ -70,14 +70,14 @@ nonisolated struct SupportRequestStore: Sendable {
         return movesToSave
     }
 
-    /// The move for a menu or a key, which name a list and no place in it. A person gets an urgent request below the
-    /// urgent ones they have, and any other at the end. The queue takes it back at its top, where the next one looks.
+    /// The move for a menu or a key, which name a list and no place in it. A person gets an important request below the
+    /// important ones they have, and any other at the end. The queue takes it back at its top, where the next one looks.
     func move(_ requestID: SupportRequest.ID, to listID: SupportListID) -> SupportMove? {
         guard let request = requestsByID[requestID] else { return nil }
         var nextID: SupportRequest.ID?
         switch listID {
         case .queue: nextID = listedRequests(in: .queue).first?.id
-        case .person: if request.isUrgent { nextID = requests(in: listID).first { !$0.isUrgent && $0.id != requestID }?.id }
+        case .person: if request.isImportant { nextID = requests(in: listID).first { !$0.isImportant && $0.id != requestID }?.id }
         }
         return SupportMove(itemID: requestID, toGroupID: listID, beforeItemID: nextID, in: lists, items: \.listedRequests)
     }

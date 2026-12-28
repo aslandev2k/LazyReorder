@@ -3,8 +3,6 @@ import Foundation
 /// The store as the shift begins: the same 10,000 requests at every start, made by a rule from a fixed seed.
 nonisolated enum SupportStartData {
     static let queueCount = 10_000
-    /// The times left are as of this moment.
-    static let timeOfDay = "09:40"
 
     /// Off the main thread, so that the page is there before its requests are.
     @concurrent static func made() async -> SupportRequestStore { make() }
@@ -22,7 +20,7 @@ nonisolated enum SupportStartData {
                 id: 40_000 + place * 7_919 % 10_007, subject: subject, customer: customers.randomElement(using: &random) ?? "",
                 topic: topic, plan: ["Free", "Team", "Team", "Plus", "Corp"].randomElement(using: &random) ?? "",
                 // The one with the least time left is the first, and none has more than 100 hours.
-                minutesLeft: 4 + place * 59 / 100, isUrgent: !isAnswered && Int.random(in: 0..<8, using: &random) == 0,
+                minutesLeft: 4 + place * 59 / 100, isImportant: !isAnswered && Int.random(in: 0..<8, using: &random) == 0,
                 answeredBy: isAnswered ? ["Marta", "Jonas"].randomElement(using: &random) : nil
             )
         }
@@ -39,19 +37,19 @@ nonisolated enum SupportStartData {
 
     private static let peoplesRequests: [SupportListID: [SupportRequest]] = [
         .person(1): [
-            SupportRequest(id: 39_412, subject: "Paid, but still locked out", customer: "Nordlys Coffee", topic: .billing, plan: "Team", minutesLeft: 6, isUrgent: true, answeredBy: "Priya"),
-            SupportRequest(id: 39_655, subject: "Refund went to a closed card", customer: "Juno Pharmacy", topic: .refund, plan: "Plus", minutesLeft: 18, isUrgent: true),
+            SupportRequest(id: 39_412, subject: "Paid, but still locked out", customer: "Nordlys Coffee", topic: .billing, plan: "Team", minutesLeft: 6, isImportant: true, answeredBy: "Priya"),
+            SupportRequest(id: 39_655, subject: "Refund went to a closed card", customer: "Juno Pharmacy", topic: .refund, plan: "Plus", minutesLeft: 18, isImportant: true),
             SupportRequest(id: 39_207, subject: "Two invoices for one order", customer: "Atlas Climbing", topic: .billing, plan: "Free", minutesLeft: 41),
             SupportRequest(id: 39_731, subject: "Only half was paid back", customer: "Wren & Co", topic: .refund, plan: "Team", minutesLeft: 73),
         ],
         .person(2): [
-            SupportRequest(id: 39_588, subject: "Whole team is locked out", customer: "Sundial Hotels", topic: .login, plan: "Corp", minutesLeft: 9, isUrgent: true, answeredBy: "Tomás"),
+            SupportRequest(id: 39_588, subject: "Whole team is locked out", customer: "Sundial Hotels", topic: .login, plan: "Corp", minutesLeft: 9, isImportant: true, answeredBy: "Tomás"),
             SupportRequest(id: 39_160, subject: "Page 2 repeats page 1", customer: "Parallel Optics", topic: .api, plan: "Plus", minutesLeft: 52),
             SupportRequest(id: 39_844, subject: "Passkey fails in Safari", customer: "Lumen Press", topic: .login, plan: "Team", minutesLeft: 95),
         ],
         .person(4): [
-            SupportRequest(id: 39_301, subject: "All calls return 403", customer: "Osprey Freight", topic: .api, plan: "Corp", minutesLeft: 3, isUrgent: true, answeredBy: "Kwame"),
-            SupportRequest(id: 39_477, subject: "Webhooks arrive twice", customer: "Kite & Kettle", topic: .api, plan: "Team", minutesLeft: 22, isUrgent: true),
+            SupportRequest(id: 39_301, subject: "All calls return 403", customer: "Osprey Freight", topic: .api, plan: "Corp", minutesLeft: 3, isImportant: true, answeredBy: "Kwame"),
+            SupportRequest(id: 39_477, subject: "Webhooks arrive twice", customer: "Kite & Kettle", topic: .api, plan: "Team", minutesLeft: 22, isImportant: true),
             SupportRequest(id: 39_090, subject: "Token stops after an hour", customer: "Studio Okapi", topic: .api, plan: "Plus", minutesLeft: 47),
             SupportRequest(id: 39_912, subject: "Invite link has expired", customer: "Pinecrest School", topic: .login, plan: "Free", minutesLeft: 88),
             SupportRequest(id: 39_633, subject: "Move us to yearly billing", customer: "Velvet Records", topic: .billing, plan: "Team", minutesLeft: 140),

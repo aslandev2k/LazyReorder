@@ -2,10 +2,12 @@ import LazyReorder
 
 /// What a request is about, and what a person knows.
 nonisolated enum SupportTopic: String, CaseIterable, Identifiable, Sendable {
-    case billing = "Billing", login = "Login", shipping = "Shipping", api = "API", refund = "Refund"
+    case billing = "Billing", login = "Login", shipping = "Shipping", api = "API", refund = "Refunds"
 
     var id: Self { self }
     var title: String { rawValue }
+    /// As it is written inside a sentence.
+    var words: String { self == .api ? title : title.lowercased() }
 }
 
 /// One request of a customer. Its `id` is the number that people read to each other.
@@ -16,7 +18,7 @@ nonisolated struct SupportRequest: Identifiable, Equatable, Sendable {
     let topic: SupportTopic
     let plan: String
     let minutesLeft: Int
-    var isUrgent = false
+    var isImportant = false
     /// Who is writing the answer right now. The request is locked for that long.
     var answeredBy: String?
     /// What a search looks through, made once. Made anew for each letter that is typed, it would cost 1.5 ms more for
@@ -24,7 +26,7 @@ nonisolated struct SupportRequest: Identifiable, Equatable, Sendable {
     let searchedText: String
 
     init(
-        id: Int, subject: String, customer: String, topic: SupportTopic, plan: String, minutesLeft: Int, isUrgent: Bool = false,
+        id: Int, subject: String, customer: String, topic: SupportTopic, plan: String, minutesLeft: Int, isImportant: Bool = false,
         answeredBy: String? = nil
     ) {
         self.id = id
@@ -33,17 +35,17 @@ nonisolated struct SupportRequest: Identifiable, Equatable, Sendable {
         self.topic = topic
         self.plan = plan
         self.minutesLeft = minutesLeft
-        self.isUrgent = isUrgent
+        self.isImportant = isImportant
         self.answeredBy = answeredBy
         searchedText = "\(id) \(subject) \(customer)".lowercased()
     }
 
+    /// The answer is due in a moment, and nobody is at it.
+    var isNearlyDue: Bool { minutesLeft <= 5 && !isLocked }
     var isLocked: Bool { answeredBy != nil }
-    /// Hours and minutes, as "0:07" or "31:40".
-    var timeLeft: String { "\(minutesLeft / 60):\(minutesLeft % 60 < 10 ? "0" : "")\(minutesLeft % 60)" }
 }
 
-/// Someone on duty. Their `id` is the number of their gate, and the key that sends a request there.
+/// Someone on duty. Their `id` is the key that gives them a request.
 nonisolated struct SupportPerson: Identifiable, Equatable, Sendable {
     let id: Int
     let name: String

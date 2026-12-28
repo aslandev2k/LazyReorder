@@ -71,12 +71,12 @@ struct SupportRequestStoreTests {
         #expect(store.requestsByID.count == 10_000 + store.people.map { store.requestCount(in: .person($0.id)) }.reduce(0, +), "no number twice")
         #expect(queue == SupportStartData.make().requests(in: .queue))
         #expect(queue.map(\.minutesLeft) == queue.map(\.minutesLeft).sorted())
-        #expect(queue.last.map { $0.timeLeft.count <= 5 } == true, "it has room on five flaps")
+        #expect(queue.last.map { $0.minutesLeft < 6_000 } == true, "none waits for more than four days")
         for person in store.people {
             let requests = store.requests(in: .person(person.id))
             #expect(requests.count <= person.limit)
             #expect(requests.allSatisfy { person.topics.contains($0.topic) })
-            #expect(requests.map(\.isUrgent) == requests.map(\.isUrgent).sorted { $0 && !$1 })
+            #expect(requests.map(\.isImportant) == requests.map(\.isImportant).sorted { $0 && !$1 })
         }
     }
 }

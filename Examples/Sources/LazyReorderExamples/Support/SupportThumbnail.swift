@@ -1,28 +1,25 @@
 import SwiftUI
 
-/// The page in small, for the sidebar: the board with its lines of flaps, and a yellow gate beside it.
+/// The page in small, for the sidebar: the requests that wait, and two people, one of them in the light.
 struct SupportThumbnail: View {
     var body: some View {
-        HStack(spacing: 0) {
-            Canvas { canvas, size in
-                for row in 0..<5 {
-                    let y = 3.5 + CGFloat(row) * 5
-                    let isUrgent = row == 1
-                    canvas.fill(Path(CGRect(x: 3, y: y, width: 5, height: 3)), with: .color(SupportPaint.amber.color.opacity(isUrgent ? 1 : 0.6)))
-                    for (place, width) in [CGFloat(4), 6, [3, 5, 2, 4, 3][row]].enumerated() {
-                        let x = 9.5 + [CGFloat(0), 5, 12][place]
-                        canvas.fill(Path(CGRect(x: x, y: y, width: width, height: 3)), with: .color(SupportPaint.warmWhite.color.opacity(place == 1 ? 0.9 : 0.45)))
-                    }
+        HStack(spacing: SupportSpace.line) {
+            VStack(alignment: .leading, spacing: SupportSpace.line) {
+                ForEach([12, 14, 10], id: \.self) { width in
+                    Capsule().fill(SupportPaint.text.opacity(0.55)).frame(width: width, height: 2)
                 }
             }
-            .frame(width: 27)
-            .background(SupportPaint.graphite.color)
-            SupportGateDigit(number: 1, height: 26)
-                .foregroundStyle(SupportPaint.ink.color)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(SupportPaint.signal.color)
+            .frame(width: 14, alignment: .leading)
+            VStack(spacing: SupportSpace.line) {
+                ForEach(SupportStartData.people.prefix(2)) { person in
+                    Circle().fill(SupportPaint.color(of: person)).frame(width: 5, height: 5)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background { RoundedRectangle(cornerRadius: 3).fill(SupportPaint.raised).strokeBorder(person.id == 1 ? SupportPaint.lamp : .clear, lineWidth: 1) }
+                }
+            }
         }
-        .clipShape(.rect(cornerRadius: 2))
+        .padding(SupportSpace.line)
+        .background(SupportPaint.desk, in: .rect(cornerRadius: 5))
     }
 }
 

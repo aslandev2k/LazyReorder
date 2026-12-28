@@ -7,11 +7,17 @@ import SwiftUI
     /// What each list shows: of the queue only what the filter lets through.
     private(set) var shownRequests: [SupportListID: [SupportRequest]] = [:]
     private(set) var waitingCount = 0
+    /// How many of those need an answer within half an hour.
+    private(set) var dueSoonCount = 0
     private(set) var isLoaded = false
-    private(set) var message = "Drag a request to a gate, or select one and press 1 to 5"
+    private(set) var message = "Drag a request to someone who can help,\nor click it and press 1 to 5"
     private(set) var saveState = SaveState.saved
     private(set) var undoStack = UndoStack<SupportRequestStore>()
-    private(set) var selectedID: SupportRequest.ID?
+    private(set) var selectedID: SupportRequest.ID? {
+        didSet { if selectedID != oldValue { findHelpersForSelected() } }
+    }
+    /// Who can take the selected request, so whose key does something.
+    private(set) var helperIDsForSelected: Set<SupportPerson.ID> = []
     /// A row to bring into view, after a move that no pointer made.
     private(set) var rowToReveal: RowToReveal?
     var filter = SupportFilter() {
@@ -36,7 +42,6 @@ import SwiftUI
     }
 
     @ObservationIgnored private(set) var store = SupportRequestStore(people: SupportStartData.people, requestsByList: [:])
-    @ObservationIgnored let rowTurns = SupportRowTurns()
     @ObservationIgnored private var startStore: SupportRequestStore?
     @ObservationIgnored private var saves: [Save] = []
     @ObservationIgnored private var savingTask: Task<Void, Never>?
@@ -61,7 +66,7 @@ import SwiftUI
         guard let startStore else { return }
         filter = SupportFilter()
         show(startStore)
-        message = "The shift starts over"
+        message = "A fresh start. Everything is as it was in the morning"
     }
 
     private func show(_ newStore: SupportRequestStore) {
@@ -70,7 +75,6 @@ import SwiftUI
         undoStack = UndoStack()
         keptIDs = []
         store = newStore
-        rowTurns.turnOverNewRows(.all)
         refresh()
         isLoaded = true
         selectedID = shownRequests[.queue]?.first { !$0.isLocked }?.id
@@ -79,7 +83,6 @@ import SwiftUI
 
     private func filterChanged() {
         keptIDs = []
-        rowTurns.turnOverNewRows(.all)
         refresh()
         // The keys 1 to 5 never send a request that one can't see.
         guard let selectedID, store.listID(of: selectedID) == .queue, let shown = shownRequests[.queue] else { return }
@@ -91,8 +94,16 @@ import SwiftUI
         var shown: [SupportListID: [SupportRequest]] = [:]
         for listID in listIDs { shown[listID] = store.requests(in: listID) }
         waitingCount = shown[.queue]?.count ?? 0
+        dueSoonCount = shown[.queue]?.count { $0.minutesLeft <= 30 } ?? 0
         shown[.queue] = filter.shown(of: shown[.queue] ?? [], alsoShowing: keptIDs)
         shownRequests = shown
+        findHelpersForSelected()
+    }
+
+    private func findHelpersForSelected() {
+        let helpers = selectedID.flatMap { store.requestsByID[$0] }.map { SupportRules.helpers(for: $0, in: store) } ?? []
+        let ids = Set(helpers.map(\.id))
+        if ids != helperIDsForSelected { helperIDsForSelected = ids }
     }
 
     // MARK: Moves
@@ -103,24 +114,23 @@ import SwiftUI
 
     /// The move of a drop. The rules were asked by the list.
     func drop(_ move: SupportMove) {
-        rowTurns.turnOverNewRows(.dropped(move.itemID))
-        if commit([move]), let request = store.requestsByID[move.itemID] { message = sentence(for: request, in: move.destination.groupID) }
+        if commit([move]), let request = store.requestsByID[move.itemID] { message = sentence(for: request, movedBy: move) }
     }
 
     /// For the menu and the keys: to a list, at the place that is right there.
     func send(_ requestID: SupportRequest.ID, to listID: SupportListID) {
         guard !isRequestHeld, let request = store.requestsByID[requestID] else { return }
         guard store.listID(of: requestID) != listID, let move = store.move(requestID, to: listID) else {
-            message = "\(request.id) is there already"
+            message = person(of: listID).map { "\($0.firstName) has it already" } ?? "It is in the queue already"
             return
         }
         if let reason = refusalReason(for: request, movedBy: move) {
-            message = "\(request.id) stays: \(reason)"
+            message = request.isLocked ? reason : "\(reason). \(SupportWords.otherHelp(from: SupportRules.helperNames(for: request, in: store)))"
             return
         }
         let nextID = requestAfter(requestID)
-        commit([move], turningOver: true)
-        message = sentence(for: request, in: listID)
+        commit([move])
+        message = sentence(for: request, movedBy: move)
         reveal(requestID, in: listID)
         // On to the next one of the list, so that a hand on the keys 1 to 5 works through the queue.
         if let nextID { select(nextID) }
@@ -132,11 +142,11 @@ import SwiftUI
         let lists = [ShownList(id: listID, requests: shownRequests[listID] ?? [])]
         guard let move = SupportMove(itemID: selectedID, stepsForwardInGroup: stepsForward, in: lists, items: \.requests) else { return }
         if let reason = refusalReason(for: request, movedBy: move) {
-            message = "\(request.id) stays: \(reason)"
+            message = reason
             return
         }
         commit([move])
-        message = "\(request.id) moved \(stepsForward < 0 ? "up" : "down")"
+        message = "\(SupportWords.quoted(request)) moved \(stepsForward < 0 ? "up" : "down")"
         reveal(selectedID, in: listID)
     }
 
@@ -148,38 +158,33 @@ import SwiftUI
     func shareOut(_ requestCount: Int = 10) {
         guard !isRequestHeld else { return }
         let moves = SupportRules.movesToShareOut(requestCount, of: store)
-        guard !moves.isEmpty else {
-            message = "Nobody can take any of the \(requestCount) most urgent now"
-            return
-        }
-        commit(moves, turningOver: true)
-        let left = requestCount - moves.count
-        message = "Shared out \(moves.count) of the \(requestCount) most urgent" + (left > 0 ? ", nobody can take the other \(left)" : "")
+        if !moves.isEmpty { commit(moves) }
+        message = SupportWords.sharedOut(moves.count, of: requestCount)
     }
 
-    func undo() { changeByStep("Undone") { undoStack.undo(in: &store) } }
-    func redo() { changeByStep("Done again") { undoStack.redo(in: &store) } }
+    func undo() { changeByStep(isUndo: true) { undoStack.undo(in: &store) } }
+    func redo() { changeByStep(isUndo: false) { undoStack.redo(in: &store) } }
 
-    private func changeByStep(_ words: String, _ change: () -> Void) {
+    private func changeByStep(isUndo: Bool, _ change: () -> Void) {
         guard !isRequestHeld else { return }
         let undoStackBefore = undoStack
         change()
         let moves = store.takeMovesToSave()
-        guard let last = moves.last else { return }
-        rowTurns.turnOverNewRows(.only(Set(moves.map(\.itemID))))
+        guard let last = moves.last, let request = store.requestsByID[last.itemID] else { return }
         noteMovesToQueue(moves)
         refresh()
         save(moves, undoStackBefore: undoStackBefore)
-        message = moves.count == 1 ? "\(words): \(last.itemID) is \(whereabouts(last.destination.groupID))" : "\(words): \(moves.count) moves"
+        let person = person(of: last.destination.groupID)
+        message = moves.count > 1 ? SupportWords.severalMoves(moves.count, isUndone: isUndo)
+            : isUndo ? SupportWords.undone(request, isNowWith: person) : SupportWords.redone(request, isNowWith: person)
         reveal(last.itemID, in: last.destination.groupID)
     }
 
     /// `false`: nothing changed.
-    @discardableResult private func commit(_ moves: [SupportMove], turningOver: Bool = false) -> Bool {
+    @discardableResult private func commit(_ moves: [SupportMove]) -> Bool {
         let undoStackBefore = undoStack
         let made = moves.compactMap { store.make($0) }
         guard !made.isEmpty else { return false }
-        if turningOver { rowTurns.turnOverNewRows(.only(Set(made.map(\.itemID)))) }
         undoStack.record(made) { move, store in store.make(move) }
         noteMovesToQueue(made)
         refresh()
@@ -228,14 +233,15 @@ import SwiftUI
         _ = store.takeMovesToSave()
         undoStack = first.undoStackBefore
         saves = []
-        rowTurns.turnOverNewRows(.only(Set(moves.map(\.itemID))))
         noteMovesToQueue(moves.map(\.reversedMove))
         refresh()
         saveState = .failed
         let back = first.moves[0].reversedMove
-        message = moves.count == 1
-            ? "No connection: \(back.itemID) is back \(whereabouts(back.destination.groupID))"
-            : "No connection: \(moves.count) moves are taken back"
+        if moves.count == 1, let request = store.requestsByID[back.itemID] {
+            message = SupportWords.notSaved(request, isAgainWith: person(of: back.destination.groupID))
+        } else {
+            message = SupportWords.notSaved(moveCount: moves.count)
+        }
         reveal(back.itemID, in: back.destination.groupID)
     }
 
@@ -262,7 +268,7 @@ import SwiftUI
         reveal(shown[place].id, in: listID)
     }
 
-    /// To the first request of the next list that has one, from the queue to the gates and around.
+    /// To the first request of the next list that has one, from the queue to the people and around.
     func selectInNextList(listsForward: Int) {
         guard !isRequestHeld else { return }
         let listIDs = listIDs, current = selectedID.flatMap { store.listID(of: $0) } ?? .queue
@@ -288,38 +294,13 @@ import SwiftUI
 
     // MARK: Words
 
-    private func sentence(for request: SupportRequest, in listID: SupportListID) -> String {
-        "\(request.id) is \(whereabouts(listID))"
+    private func sentence(for request: SupportRequest, movedBy move: SupportMove) -> String {
+        SupportWords.moved(request, to: person(of: move.destination.groupID), isSameList: move.source.groupID == move.destination.groupID)
     }
 
-    private func whereabouts(_ listID: SupportListID) -> String {
-        guard case .person(let personID) = listID, let person = people.first(where: { $0.id == personID }) else { return "in the queue" }
-        return "with \(person.firstName), gate \(person.id)"
-    }
-}
-
-/// What a drag does, for the few small views that show it. The views with the lists never read it.
-@Observable final class SupportDragState {
-    /// Where the held request was taken from. `nil`: none is held.
-    private(set) var sourceListID: SupportListID?
-    /// The people who can't take the held request, wherever in their list, and why.
-    private(set) var closedGateReasons: [SupportPerson.ID: String] = [:]
-    /// The list that would take the request where the pointer is.
-    private(set) var takingListID: SupportListID?
-
-    func note(_ drag: LazyReorderDrag<SupportRequest.ID, SupportListID>, in store: SupportRequestStore) {
-        guard drag.isInProgress else {
-            (sourceListID, closedGateReasons, takingListID) = (nil, [:], nil)
-            return
-        }
-        if drag.event == .began, let request = store.requestsByID[drag.itemID] {
-            sourceListID = drag.source.groupID
-            for person in store.people where drag.source.groupID != .person(person.id) {
-                closedGateReasons[person.id] = SupportRules.refusalReason(
-                    for: request, givenTo: person, whoHas: store.requestCount(in: .person(person.id))
-                )
-            }
-        }
-        takingListID = drag.targetAcceptsHeldItem ? drag.targetedGroupID : nil
+    /// `nil` for the queue.
+    private func person(of listID: SupportListID) -> SupportPerson? {
+        guard case .person(let personID) = listID else { return nil }
+        return people.first { $0.id == personID }
     }
 }

@@ -1,7 +1,8 @@
 import LazyReorder
 import SwiftUI
 
-/// Support desk: 10,000 requests on a departures board, and five people as the gates they go to.
+/// Support desk: 10,000 requests that wait, and the five people who can help. Where there is room there is light, and
+/// while a request is held it goes on for those who can take it.
 ///
 /// One container goes around all six lists. What a drag changes on screen is read by small views in `background` and
 /// `overlay`, never by a view that holds a list.
@@ -10,19 +11,23 @@ struct SupportPage: View {
     @State private var drag = SupportDragState()
     @State private var refusals = RefusalReasons<SupportListID>()
     @State private var builtRows = SupportBuiltRowCounter()
+    @State private var showsNotes = false
     @FocusState private var isDeskFocused: Bool
     @FocusState private var isSearching: Bool
 
     var body: some View {
         GeometryReader { page in
-            let gatesWidth = min(max(page.size.width * 0.41, 360), 640).rounded()
-            HStack(spacing: 0) {
-                SupportBoard(
-                    size: CGSize(width: page.size.width - gatesWidth, height: page.size.height), desk: desk, drag: drag, builtRows: builtRows, isSearching: $isSearching,
+            let layout = SupportPageLayout(size: page.size)
+            HStack(alignment: .top, spacing: SupportSpace.card) {
+                SupportQueue(
+                    layout: layout, desk: desk, drag: drag, builtRows: builtRows, isSearching: $isSearching, showsNotes: $showsNotes,
                     endSearch: { isDeskFocused = true }
                 )
-                gates(size: CGSize(width: gatesWidth, height: page.size.height))
+                SupportPeople(layout: layout, desk: desk, drag: drag, refusals: refusals)
             }
+            .padding(.leading, layout.leadingSpace - SupportSpace.card)
+            .padding(.top, layout.margin)
+            .frame(width: page.size.width, height: page.size.height, alignment: .topLeading)
             .lazyReorderContainer(for: SupportRequest.self, in: desk.listIDs) { move in
                 desk.drop(move)
             } allowsMove: { request, move in
@@ -30,11 +35,14 @@ struct SupportPage: View {
             } onDragChange: { change in
                 dragChanged(change)
             } preview: { request in
-                SupportBoardingPass(request: request, drag: drag)
+                SupportHeldRequest(request: request, isNarrow: layout.isNarrow, desk: desk, drag: drag, refusals: refusals)
             }
-            .lazyReorderStyle(dropLineThickness: 4, heldRowOpacityInList: 0.25, targetedGroupBackgroundColor: .clear, dropPulseCornerRadius: 0)
+            .lazyReorderStyle(
+                dropLineColor: SupportPaint.lamp, dropLineThickness: 2, heldRowOpacityInList: 0.25, targetedGroupBackgroundColor: .clear,
+                dropPulseColor: SupportPaint.lamp, dropPulseCornerRadius: SupportCorner.control
+            )
         }
-        .background(SupportPaint.rail.color)
+        .background(LinearGradient(colors: [SupportPaint.upperDesk, SupportPaint.desk], startPoint: .top, endPoint: .center))
         .focusable()
         .focused($isDeskFocused)
         .focusEffectDisabled()
@@ -48,24 +56,14 @@ struct SupportPage: View {
         }
     }
 
-    private func gates(size: CGSize) -> some View {
-        let spacing: CGFloat = 3
-        let height = (size.height - spacing * CGFloat(desk.people.count - 1)) / CGFloat(desk.people.count)
-        return VStack(spacing: spacing) {
-            ForEach(desk.people) { person in
-                SupportGateSign(
-                    person: person, requests: desk.shownRequests[.person(person.id)] ?? [], size: CGSize(width: size.width, height: height),
-                    desk: desk, drag: drag, refusals: refusals
-                )
-            }
-        }
-    }
-
     private func dragChanged(_ change: LazyReorderDrag<SupportRequest.ID, SupportListID>) {
         desk.dragChanged(change)
         drag.note(change, in: desk.store)
-        builtRows.noteDrag(isInProgress: change.isInProgress)
-        if change.event == .began { isDeskFocused = true }
+        if change.event == .began {
+            isDeskFocused = true
+            // They would lie over the rows that the request can go between.
+            showsNotes = false
+        }
         if !change.isInProgress { refusals.forgetReasons() }
     }
 
@@ -77,6 +75,7 @@ struct SupportPage: View {
         case .downArrow: press.modifiers.contains(.option) ? desk.moveSelected(stepsForward: 1) : desk.selectNext(stepsForward: 1)
         case .leftArrow: desk.selectInNextList(listsForward: -1)
         case .rightArrow: desk.selectInNextList(listsForward: 1)
+        case .escape where showsNotes: showsNotes = false
         default:
             guard press.phase == .down, let selectedID = desk.selectedID, let digit = Int(press.characters), 0...desk.people.count ~= digit
             else { return .ignored }
