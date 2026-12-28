@@ -25,7 +25,8 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
 - A drop on the item's own place is not a move either.
 - While an item is held no other item moves, except when a group opens or closes for the drag. Its
   own row stays where it is, dimmed to 40 %, and a line shows where it would land. The line is drawn
-  above the picture, which never hides it.
+  above the picture, which never hides it. The app can set another opacity for the row, and the color
+  and the thickness of the line: none of them changes where the item lands.
 - The place depends on the pointer alone: over the upper half of a row it is before that row, over
   the lower half after it. The size of the item and of its picture changes nothing.
 
@@ -40,11 +41,11 @@ down. The limit stays as it is. What a person sees or does wrongly is never acce
 - Scroll place, selection and keyboard focus stay as they are. Two exceptions. When the item would land out of
   sight, the list scrolls in that same frame, by the least that shows it. When the item goes to another list, a field in
   its row loses the keyboard focus: SwiftUI builds a new row there, as it does without this library.
-- A pulse shows where the item was dropped: one band in the accent color around the item, at its new
-  place, that grows outward from its border and fades away. It lies around the item: only its round
-  corners touch the corners of the item. It is only drawn on top: no item moves for it, clicks and
-  drags go through it, and it is over 0.7 s after the release. When the item is in a closed group, the
-  pulse is around the heading.
+- A pulse shows where the item was dropped: one band around the item, at its new place, that grows
+  outward from its border and fades away. It has the accent color, or the color the app sets. It lies
+  around the item: only its round corners touch the corners of the item, and the app can set how round
+  they are. It is only drawn on top: no item moves for it, clicks and drags go through it, and it is
+  over 0.7 s after the release. When the item is in a closed group, the pulse is around the heading.
 
 ## 4. Smooth
 
@@ -77,7 +78,8 @@ each of three runs; the library's part of it is not known.
 
 - An item can be dropped into another group of the same list, also an empty one. An empty group has
   no line: its background changes while the item is over it. An empty group: its heading takes the
-  item too, and changes its background.
+  item too, and changes its background. The app can set the color and the corners of these
+  backgrounds.
 - An item can be dropped into another list in the same window, also an empty one. While it
   crosses, it is drawn above both lists and is never cut off at an edge.
 - Headings stay where they are. On either side of a heading it is clear which group gets the item.

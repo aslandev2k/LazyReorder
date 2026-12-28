@@ -12,9 +12,18 @@ struct DemoListsView: View {
                 Divider()
                 DemoListView(model: model, groups: model.secondList, hasHeadings: model.look.hasSecondHeadings)
                     .frame(width: model.look.secondWidth)
+                    .lazyReorderStyle(dropLineColor: model.look.hasOwnLook ? .green : nil)
             }
         }
         .modifier(LibraryReorder(model: model, groups: (model.firstList + model.secondList).map(\.id)))
+        // Each left out where the case has no look of its own, with no branch: that would give the lists a new identity.
+        .lazyReorderStyle(
+            dropLineColor: model.look.hasOwnLook ? .orange : nil, dropLineThickness: model.look.hasOwnLook ? 5 : nil,
+            heldRowOpacityInList: model.look.hasOwnLook ? 0.15 : nil,
+            targetedGroupBackgroundColor: model.look.hasOwnLook ? .blue.opacity(0.3) : nil,
+            targetedGroupBackgroundCornerRadius: model.look.hasOwnLook ? 14 : nil,
+            dropPulseColor: model.look.hasOwnLook ? .orange : nil, dropPulseCornerRadius: model.look.hasOwnLook ? 0 : nil
+        )
         .modifier(SystemReorder(model: model))
         .environment(model.controls)
         .environment(model)

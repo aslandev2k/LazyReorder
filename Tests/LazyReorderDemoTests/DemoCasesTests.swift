@@ -58,7 +58,7 @@ struct DemoCasesTests {
             2: ["long-and-short", "ten-thousand", "heights", "single", "own-picture", "no-pulse", "height-changes", "item-deleted", "new-neighbor"],
             3: ["edges"], 4: ["escape", "outside", "own-place"], 5: ["controls"],
             6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
-            8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 47: ["menu"],
+            8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 43: ["own-look"], 47: ["menu"],
         ])
     }
 
@@ -74,6 +74,8 @@ struct DemoCasesTests {
         #expect(try demoCase("closed-groups").lists.firstList.map(\.isOpen) == [true, false, true, false])
         #expect(try filled("empty-headings") == [true, false, false, true])
         #expect(try demoCase("locked").lists.firstList[0].items.filter(\.isLocked).map(\.id) == [2, 5, 6])
+        #expect(try filled("own-look") == [true, false, true] && !demoCase("own-look").lists.secondList.isEmpty)
+        #expect(DemoCase.all.filter(\.look.hasOwnLook).map(\.id) == ["own-look"])
     }
 
     /// A drag by hand can be compared with one of `--measure --heights mixed`.

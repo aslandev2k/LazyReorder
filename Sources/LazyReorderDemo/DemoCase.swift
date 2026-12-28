@@ -27,6 +27,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var hasPinnedHeadings = false
     /// A click on a heading opens and closes its group, and the heading takes an item while its group shows no rows.
     var foldsGroups = false
+    /// What the library draws has a look of the app's own, and the second list a line of another color.
+    var hasOwnLook = false
 }
 
 /// Something that happens to the list while an item is held.
@@ -111,6 +113,14 @@ extension DemoCase {
                 toExpect: "The picture at the pointer is the one the app gives, not the row.",
                 standards: ["2.1"], issue: 2, worksWithSystem: false, lists: .one(rows(0..<20)),
                 look: DemoLook(hasSecondList: false, hasOwnPicture: true)
+            ),
+            DemoCase(
+                id: "own-look", title: "Another look",
+                toTry: "Drag items of the left list, over its rows, into its empty group and to the list on the right. Drop them.",
+                toExpect: "The line is thick and orange, green over the right list, and the row left behind is hardly seen. The empty group turns blue with round corners. The pulse is orange with square corners, as the rows are.",
+                standards: ["2.6", "3.6", "5.1"], issue: 43, worksWithSystem: false,
+                lists: DemoLists(firstList: [rows(0..<5, group: 0), rows(5..<5, group: 1), rows(5..<10, group: 2)], secondList: [rows(100..<110, group: 3)]),
+                look: DemoLook(hasEmptyText: true, hasOwnLook: true)
             ),
             DemoCase(
                 id: "no-pulse", title: "No pulse",

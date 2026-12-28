@@ -60,6 +60,7 @@ extension Readme {
             var title = "Part"
             var items: [Item]
             var isOpen = true
+            var color = Color.purple
         }
 
         struct Row: View {
@@ -315,6 +316,33 @@ extension Readme {
                     }
                 }
                 .lazyReorderContainer(for: Item.self) { move in move.apply(to: &items) }
+            }
+        }
+
+        struct ColumnsWithOwnLook: View {
+            @State private var columns = parts
+
+            var body: some View {
+                HStack {
+                    ForEach(columns) { column in
+                        ScrollView {
+                            LazyVStack {
+                                LazyReorderHeading(of: column.id) { heading in
+                                    Text(column.title).bold(heading.isTargeted)
+                                }
+                                .lazyReorderStyle(targetedGroupBackgroundColor: .clear)
+                                LazyReorderForEach(column.items, in: column.id, isOpen: column.isOpen) { item in
+                                    Row(item: item)
+                                }
+                            }
+                        }
+                        .lazyReorderStyle(dropLineColor: column.color)
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+                    move.apply(to: &columns, items: \.items)
+                }
+                .lazyReorderStyle(dropLineThickness: 4, heldRowOpacityInList: 0.2, dropPulseColor: .orange, dropPulseCornerRadius: 12)
             }
         }
 

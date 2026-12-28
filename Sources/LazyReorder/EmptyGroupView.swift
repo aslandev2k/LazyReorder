@@ -10,6 +10,8 @@ final class EmptyGroupRecord<ItemID: Hashable & Sendable, GroupID: Hashable & Se
     var groupRecord: GroupRecord<ItemID>?
     /// It was out of view and was not told of its place since, as `RowRecord` has it.
     var isFrameOutdated = false
+    /// As `RowRecord` has it.
+    var look: ReorderLook?
 }
 
 /// Of its own type, so that it is never the id an app scrolls to.
@@ -27,8 +29,11 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
     let state: DragState<ItemID, GroupID>?
     let content: () -> Content
     @State private var record = EmptyGroupRecord<ItemID, GroupID>()
+    @Environment(\.reorderLook) private var look
 
     var body: some View {
+        // Not observed by any view, so it is safe to write here.
+        let _ = record.look = look
         Group(subviews: content()) { views in
             if views.isEmpty { Color.clear.frame(height: Self.clearHeight) } else { views }
         }
@@ -43,15 +48,16 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
     }
 }
 
-/// The background of the empty group under the pointer.
+/// The background of the empty group, or of the heading, that takes the item.
 struct DropHighlight<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: View {
     let state: DragState<ItemID, GroupID>
 
     var body: some View {
+        let look = state.targetLook
         // Always there, as the line is.
         let area = state.highlight ?? .zero
-        RoundedRectangle(cornerRadius: 6)
-            .fill(.tint.opacity(0.15))
+        RoundedRectangle(cornerRadius: look?.targetedGroupBackgroundCornerRadius ?? 6)
+            .fill(look?.targetedGroupBackgroundColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint.opacity(0.15)))
             .frame(width: area.width, height: area.height)
             .offset(x: area.minX, y: area.minY)
             .opacity(state.highlight == nil ? 0 : 1)

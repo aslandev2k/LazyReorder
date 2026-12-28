@@ -9,6 +9,8 @@ import SwiftUI
     var isOpenedByDrag = false
     /// What is said around its heading.
     @ObservationIgnored var settings = HeadingSettings()
+    /// The look where its heading stands. `nil`: the default.
+    @ObservationIgnored var look: ReorderLook?
     /// Whether it ever had a heading.
     @ObservationIgnored var hasHeading = false
     /// The `GroupRecord` of its `LazyReorderForEach`, which has no row to tell of it while the group is closed.
@@ -357,7 +359,11 @@ extension DragState {
                 scrolledList.flatMap { self.overlay?.edgeScroller.margins(for: area, in: $0, across: place.frame, viewports: self.listViewports()) }
             } ?? EdgeScroller.Margins()
             endHeadingPulse()
-            let band = overlay?.startPulse(around: place.frame, in: pulseArea(of: place, margins: margins), since: release) { [weak self] band in
+            let look = headings.status(of: group).look
+            let band = overlay?.startPulse(
+                around: place.frame, in: pulseArea(of: place, margins: margins), since: release,
+                color: look?.dropPulseColor, cornerRadius: look?.dropPulseCornerRadius ?? DragOverlayView.pulseCornerRadius
+            ) { [weak self] band in
                 if self?.headingPulse?.band === band { self?.headingPulse = nil }
             }
             if let band { headingPulse = (band, record, group, place.frame.size, margins) }

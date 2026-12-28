@@ -33,6 +33,7 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
     @State private var record = HeadingRecord<GroupID>()
     @Environment(HeadingRegistry<GroupID>.self) private var registry: HeadingRegistry<GroupID>?
     @Environment(\.headingSettings) private var settings
+    @Environment(\.reorderLook) private var look
 
     /// The heading of one group of a list.
     /// - Parameters:
@@ -61,6 +62,7 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
         // Not observed by any view, so it is safe to write here.
         let _ = record.groupID = groupID
         let _ = headed?.settings = settings
+        let _ = headed?.look = look
         let _ = headed?.hasHeading = true
         let state = LazyReorderHeadingState(isOpenedByDrag: headed?.isOpenedByDrag == true, isTargeted: headed?.isTargeted == true)
         // As one view, also when the app gives two: each would tell of a place of its own.

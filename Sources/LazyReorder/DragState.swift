@@ -40,6 +40,8 @@ import SwiftUI
     /// Whether the app lets the item be dragged. Read once, at the press.
     @ObservationIgnored var canDrag = true
     @ObservationIgnored let handles = RowHandles()
+    /// The look where the row stands, as it was last evaluated. `nil`: the default.
+    @ObservationIgnored var look: ReorderLook?
     /// The size the row is drawn with, told with its frame: in its own points, which are not those of the container when
     /// the list is scaled.
     @ObservationIgnored var size = CGSize.zero
@@ -79,6 +81,10 @@ struct HeldPicture {
     private(set) var line: CGRect?
     /// The background of the empty group under the pointer. There is never a line too.
     private(set) var highlight: CGRect?
+    /// The look where the line or that background is: of its row, empty group or heading. `nil`: the default.
+    private(set) var targetLook: ReorderLook?
+    /// See `DropPlace.visibleYRange`, of the place of the line.
+    private(set) var visibleYRangeOfLine: ClosedRange<CGFloat>?
 
     @ObservationIgnored private(set) var heldItemID: ItemID? {
         didSet { if (heldItemID == nil) != (oldValue == nil) { overlay?.otherButtonFilter.setActive(heldItemID != nil, in: overlay?.window) } }
@@ -869,7 +875,21 @@ struct HeldPicture {
         var painted = new?.highlight
         if case .heading(let group, _) = new, !headings.status(of: group).settings.acceptsDrop { painted = nil }
         if highlight != painted { highlight = painted }
+        updateTargetLook(new)
         updateTargetedHeading(new)
+    }
+
+    /// What the line and the background are drawn with there. Written only when it is another one, as they are.
+    private func updateTargetLook(_ target: Target?) {
+        var look: ReorderLook?, visibleYRange: ClosedRange<CGFloat>?
+        switch target {
+        case .beside(let place): (look, visibleYRange) = (rowRecords[place.rowID]?.look, place.visibleYRange)
+        case .emptyGroup(let group, _): look = emptyGroups[group]?.look
+        case .heading(let group, _): look = headings.status(of: group).look
+        case nil: break
+        }
+        if targetLook !== look { targetLook = look }
+        if visibleYRangeOfLine != visibleYRange { visibleYRangeOfLine = visibleYRange }
     }
 
     /// The button went up. The order, the picture, the line and the row change in one update, with
@@ -1038,7 +1058,10 @@ struct HeldPicture {
         let area = row.viewport.map { pulseArea(of: $0, margins: margins) }
         guard !(area.map(row.frame.intersection) ?? row.frame).isEmpty else { return }
         endPulse(of: item)
-        let band = overlay?.startPulse(around: row.frame, in: area ?? containerBounds, since: release) { [weak self] band in
+        let band = overlay?.startPulse(
+            around: row.frame, in: area ?? containerBounds, since: release,
+            color: record.look?.dropPulseColor, cornerRadius: record.look?.dropPulseCornerRadius ?? DragOverlayView.pulseCornerRadius
+        ) { [weak self] band in
             // By then there may be another one of the same item.
             if self?.pulses[item]?.band === band { self?.pulses[item] = nil }
         }
@@ -1500,6 +1523,8 @@ struct HeldPicture {
         overlay?.edgeScroller.stop()
         line = nil
         highlight = nil
+        targetLook = nil
+        visibleYRangeOfLine = nil
         closeAllOpenedGroups()
         for record in heldRowRecords where record.isDimmed != false { record.isDimmed = false }
         heldRowRecords = []

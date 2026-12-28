@@ -16,8 +16,8 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - showsDropPulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce
-    ///     Motion.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
+    ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
@@ -39,8 +39,8 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - showsDropPulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce
-    ///     Motion.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
+    ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
@@ -101,8 +101,8 @@ extension View {
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - showsDropPulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce
-    ///     Motion.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
+    ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
@@ -124,8 +124,8 @@ extension View {
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
-    ///   - showsDropPulse: whether a band in the accent color pulses once around the item on a drop. Never with Reduce
-    ///     Motion.
+    ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
+    ///     `lazyReorderStyle(dropPulseColor:)` says. Never with Reduce Motion.
     ///   - move: called once for each drop that changes the order. Change your data right here, not
     ///     later: until then the item is shown in its old place, and the drop has no pulse. Nothing in the list is
     ///     animated in that update, so that the item is in its place at once. To refuse the move, leave your data as it
@@ -286,10 +286,14 @@ private struct DropLine<ItemID: Hashable & Sendable, GroupID: Hashable & Sendabl
     let state: DragState<ItemID, GroupID>
 
     var body: some View {
+        let look = state.targetLook
         // Always there: to show it is less work than to build it.
-        let line = state.line ?? .zero
+        let line = state.line.map {
+            DropPlace<ItemID, GroupID>.drawnLine($0, thickness: look?.dropLineThickness ?? DropPlace<ItemID, GroupID>.lineHeight, keptWithin: state.visibleYRangeOfLine)
+        } ?? .zero
         Capsule()
-            .fill(.tint)
+            // One shape whatever the color is, so that it is the same view.
+            .fill(look?.dropLineColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
             .frame(width: line.width, height: line.height)
             .offset(x: line.minX, y: line.minY)
             .opacity(state.line == nil ? 0 : 1)

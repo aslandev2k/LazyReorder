@@ -138,11 +138,13 @@ final class DragOverlayView: NSView {
     /// For a test: the row, the area and the release of each one that was started. A window that is not shown
     /// throws its animations away.
     private(set) var startedPulses: [(row: CGRect, area: CGRect, release: CFTimeInterval)] = []
+    /// For a test: the color of each of those, and how round it is at the row.
+    private(set) var startedPulseLooks: [(color: CGColor, cornerRadius: CGFloat)] = []
     #endif
 
     /// How wide the band is at first and at the end, in points from the border of the row.
     static let pulseWidth: (first: CGFloat, last: CGFloat) = (2, 12)
-    /// Of the band's inner edge, which is the border of the row.
+    /// Of the band's inner edge, which is the border of the row, where the app says no other.
     static let pulseCornerRadius: CGFloat = 6
     static let pulseDuration = 0.55
     /// From the release to the end of the pulse, at most.
@@ -175,13 +177,20 @@ final class DragOverlayView: NSView {
     ///   - row: where it stands, also the part of it that is not seen. Only the band's round corners touch those of the row.
     ///   - area: where the list can be seen. The pulse is cut off at its upper and lower edge.
     ///   - start: when the button went up, in seconds of the media clock.
+    ///   - pulseColor: the app's own. `nil`: the accent color.
+    ///   - cornerRadius: of the band's inner edge, as far as the row has room for it.
     ///   - onEnd: called when nothing of it is left.
     @discardableResult
-    func startPulse(around row: CGRect, in area: CGRect?, since start: CFTimeInterval = CACurrentMediaTime(), onEnd: @escaping (Pulse) -> Void = { _ in }) -> Pulse? {
+    func startPulse(
+        around row: CGRect, in area: CGRect?, since start: CFTimeInterval = CACurrentMediaTime(), color pulseColor: Color? = nil,
+        cornerRadius: CGFloat = DragOverlayView.pulseCornerRadius, onEnd: @escaping (Pulse) -> Void = { _ in }
+    ) -> Pulse? {
         guard let layer else { return nil }
         let area = area ?? bounds
+        let borderColor = color(pulseColor.map { NSColor($0) } ?? .controlAccentColor), corner = min(cornerRadius, row.width / 2, row.height / 2)
         #if DEBUG
         startedPulses.append((row, area, start))
+        startedPulseLooks.append((borderColor, corner))
         #endif
         let width = Self.pulseWidth, shown = Pulse(), clip = shown.clip, band = shown.band
         CATransaction.begin()
@@ -198,11 +207,10 @@ final class DragOverlayView: NSView {
 
         // The border of a plain layer lies inside of its bounds. Both grow by the same, so its inner edge stays at the
         // row, and that is no work for the main thread, as a path would be.
-        band.borderColor = color(.controlAccentColor)
+        band.borderColor = borderColor
         // Not seen by itself: only its animation shows it.
         band.opacity = 0
         func box(_ width: CGFloat) -> CGRect { CGRect(x: 0, y: 0, width: row.width + 2 * width, height: row.height + 2 * width) }
-        let corner = min(Self.pulseCornerRadius, row.width / 2, row.height / 2)
         let pulse = CAAnimationGroup()
         pulse.animations = [
             Self.makeAnimation("bounds", from: box(width.first), to: box(width.last)),

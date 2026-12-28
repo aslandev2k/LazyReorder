@@ -27,6 +27,7 @@ own instead, so that it decides how an item lands. [Which one to take](#lazyreor
 - Makes the same move without a drag, for a menu, a key or a test of your app.
 - Locks single items, and drags by a handle.
 - Shows a pulse around the item on a drop, but not with Reduce Motion.
+- Takes the [look of your app](#the-look-of-a-drag) for the line, the row left behind, the background of a group and the pulse.
 
 The full list, with numbers, is in [STANDARDS.md](STANDARDS.md). What it does not do is [below](#what-it-does-not-do).
 
@@ -486,7 +487,7 @@ struct MenuListWithoutGroups: View {
 ## The picture and the pulse
 
 A picture of the row follows the pointer. Give `preview:` to draw your own, and `showsDropPulse: false` for a drop without
-the pulse, one band in the accent color that goes once around the item:
+the pulse, one band that goes once around the item:
 
 ```swift
 .lazyReorderContainer(for: Item.self, showsDropPulse: false) { move in
@@ -500,7 +501,63 @@ the pulse, one band in the accent color that goes once around the item:
   it as wide.
 - What you set on the rows, such as a font, does not reach your preview. Set it in `preview:`, or around the container.
 - The line, and the background of an empty group or a heading while an item is over it, have the color of `.tint` on the
-  container. The pulse has the accent color that macOS gives your app, not your `.tint`.
+  container. The pulse has the accent color that macOS gives your app, not your `.tint`. To give each its own color, see
+  [The look of a drag](#the-look-of-a-drag).
+
+## The look of a drag
+
+`lazyReorderStyle` draws what the library draws in the look of your app. Put it around the container, for all of its lists,
+around the `ScrollView` of one list, or around one `LazyReorderHeading`. What you leave out stays as set further out, and
+in the end as it is without the modifier. Here all lists share a thickness, a dimming and a pulse, each list has a line of
+its own color, and a heading shows by its own text that it takes the item:
+
+```swift
+HStack {
+    ForEach(columns) { column in
+        ScrollView {
+            LazyVStack {
+                LazyReorderHeading(of: column.id) { heading in
+                    Text(column.title).bold(heading.isTargeted)
+                }
+                .lazyReorderStyle(targetedGroupBackgroundColor: .clear)
+                LazyReorderForEach(column.items, in: column.id, isOpen: column.isOpen) { item in
+                    Row(item: item)
+                }
+            }
+        }
+        .lazyReorderStyle(dropLineColor: column.color)
+    }
+}
+.lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+    move.apply(to: &columns, items: \.items)
+}
+.lazyReorderStyle(dropLineThickness: 4, heldRowOpacityInList: 0.2, dropPulseColor: .orange, dropPulseCornerRadius: 12)
+```
+
+- Around one list, not around its `LazyReorderForEach`: a row that comes into a group from another one keeps what is around
+  the rows of its old group.
+- The row left behind has the look of its own list. The line, the background and the pulse have that of the place they are at.
+- The background lies over what is there, so a color that lets nothing through hides it: give it an opacity, such as
+  `.blue.opacity(0.2)`. `.clear` draws none, and `heading.isTargeted` is told all the same.
+
+| What is seen of a drag | As it is | How to change it, or why it is fixed |
+| --- | --- | --- |
+| Color of the line | the `.tint` of the container | `dropLineColor:` |
+| Thickness of the line | 2 points | `dropLineThickness:`, at least 1, so that there is always a line |
+| Where the line is, how wide, its round ends | in the middle between two rows, as wide as the row | Fixed: it says where the item lands |
+| Order of the line and the picture | the line above, with no animation | Fixed: the picture never hides where the item would land |
+| The row of the held item | 40 % of it is seen | `heldRowOpacityInList:`, from 0 to 1. Its place and size are fixed: no item moves |
+| Color of the background of an empty group, or of a heading that takes the item | `.tint` at 15 % | `targetedGroupBackgroundColor:` |
+| Corners of that background | 6 points | `targetedGroupBackgroundCornerRadius:` |
+| Color of the pulse | the accent color of macOS | `dropPulseColor:` |
+| Corners of the pulse | 6 points, at most half of the row | `dropPulseCornerRadius:`, those of your rows |
+| Whether there is a pulse | yes, never with Reduce Motion | `showsDropPulse: false` on the container |
+| Width and time of the pulse | grows to 12 points, gone 0.7 s after the drop at the latest | Fixed: it moves nothing and is soon out of the way |
+| Picture at the pointer | the row as it was taken | `preview:` |
+| The other rows while an item is held | stand still | Fixed: no item moves, but as a group opens or closes |
+| A group that opens under a held item | after 1 s on its heading, closed again after the drag | `lazyReorderHeadingBehavior(opensGroupAfter:closesGroup:)` |
+| Scrolling at the edges | faster nearer the edge, and the longer an item is held there | Its speed is fixed: it starts slowly, so that an item taken near an edge does not leap, and gets faster to cross a long list. `scrollDisabled` after the container turns it off |
+| Where a row can be taken | anywhere on it | `lazyReorderHandle()` |
 
 ## Good to know
 
