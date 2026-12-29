@@ -119,18 +119,23 @@ let waitLimit = Duration.seconds(5)
 /// Also this many turns at least, however long a busy machine takes for one.
 private let leastTurns = 100
 
+/// How a wait that ends in vain fails its test. The tests of the waits themselves read what is said instead.
+private nonisolated func failTest(_ message: Comment, at sourceLocation: SourceLocation) {
+    Issue.record(message, sourceLocation: sourceLocation)
+}
+
 /// Turns of the main thread, made by `turn`. What was put off with a `Task` does not run in them: see `sleepUntil`.
 /// - Returns: how many there were.
 @discardableResult
 func turnUntil<Value: Equatable>(
     _ what: Comment = "the list did not stand still", stillTurns: Int = 0, limit: Duration = waitLimit, sourceLocation: SourceLocation = #_sourceLocation,
-    snapshot takeSnapshot: () -> Value, condition isMet: () -> Bool = { true }, turn: () -> Void
+    reportFailure: (Comment, SourceLocation) -> Void = failTest(_:at:), snapshot takeSnapshot: () -> Value, condition isMet: () -> Bool = { true }, turn: () -> Void
 ) -> Int {
     let end = ContinuousClock.now + limit
     var last = takeSnapshot(), quiet = 0, turns = 0
     while quiet < stillTurns || !isMet() {
         if turns >= stillTurns + leastTurns, .now >= end {
-            Issue.record("waited in vain: \(isMet() ? "the list did not stand still" : what)", sourceLocation: sourceLocation)
+            reportFailure("waited in vain: \(isMet() ? "the list did not stand still" : what)", sourceLocation)
             break
         }
         turn()
@@ -146,13 +151,14 @@ func turnUntil<Value: Equatable>(
 @discardableResult
 func sleepUntil<Value: Equatable>(
     _ what: Comment = "the list did not stand still", stillTurns: Int = 0, interval: Duration = .milliseconds(8), limit: Duration = waitLimit,
-    sourceLocation: SourceLocation = #_sourceLocation, snapshot: () -> Value, condition: () -> Bool = { true }, turn: () -> Void = {}
+    sourceLocation: SourceLocation = #_sourceLocation, reportFailure: (Comment, SourceLocation) -> Void = failTest(_:at:),
+    snapshot: () -> Value, condition: () -> Bool = { true }, turn: () -> Void = {}
 ) async throws -> Int {
     let end = ContinuousClock.now + limit
     var last = snapshot(), quiet = 0, turns = 0
     while quiet < stillTurns || !condition() {
         if turns >= stillTurns + leastTurns, .now >= end {
-            Issue.record("waited in vain: \(condition() ? "the list did not stand still" : what)", sourceLocation: sourceLocation)
+            reportFailure("waited in vain: \(condition() ? "the list did not stand still" : what)", sourceLocation)
             break
         }
         try await Task.sleep(for: interval)

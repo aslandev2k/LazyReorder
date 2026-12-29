@@ -2,24 +2,22 @@ import Testing
 
 /// The waits that the other tests are made of.
 struct WaitTests {
-    private nonisolated func says(_ words: String) -> @Sendable (Issue) -> Bool {
-        { issue in issue.comments.contains { "\($0)".contains(words) } }
-    }
-
     @Test func aWaitThatEndsInVainSaysWhatWasMissing() async throws {
-        withKnownIssue {
-            _ = turnUntil("a row that never comes", limit: .zero, snapshot: { 0 }, condition: { false }, turn: {})
-        } matching: { says("a row that never comes")($0) }
-        try await withKnownIssue {
-            _ = try await sleepUntil("a pulse that never comes", interval: .zero, limit: .zero, snapshot: { 0 }, condition: { false })
-        } matching: { says("a pulse that never comes")($0) }
+        var reported: [String] = []
+        turnUntil("a row that never comes", limit: .zero, reportFailure: { message, _ in reported.append("\(message)") }, snapshot: { 0 }, condition: { false }, turn: {})
+        try #require(reported.count == 1)
+        #expect(reported[0].contains("a row that never comes"))
+        reported = []
+        try await sleepUntil("a pulse that never comes", interval: .zero, limit: .zero, reportFailure: { message, _ in reported.append("\(message)") }, snapshot: { 0 }, condition: { false })
+        try #require(reported.count == 1)
+        #expect(reported[0].contains("a pulse that never comes"))
     }
 
-    @Test func aListThatDoesNotStandStillIsAFailure() {
-        var moved = 0
-        withKnownIssue {
-            _ = turnUntil("a row that is there", stillTurns: 2, limit: .zero, snapshot: { moved }, condition: { true }, turn: { moved += 1 })
-        } matching: { says("did not stand still")($0) }
+    @Test func aListThatDoesNotStandStillIsAFailure() throws {
+        var moved = 0, reported: [String] = []
+        turnUntil("a row that is there", stillTurns: 2, limit: .zero, reportFailure: { message, _ in reported.append("\(message)") }, snapshot: { moved }, condition: { true }, turn: { moved += 1 })
+        try #require(reported.count == 1)
+        #expect(reported[0].contains("did not stand still"))
     }
 
     @Test func aWaitLastsUntilWhatItWaitsForIsSoAndHasStoodStill() {
