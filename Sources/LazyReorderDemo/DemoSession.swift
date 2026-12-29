@@ -28,7 +28,7 @@ import Observation
 
 extension DemoModel {
     convenience init(_ demoCase: DemoCase) {
-        self.init(lists: demoCase.lists, provider: demoCase.provider(), look: demoCase.look, change: demoCase.change)
+        self.init(lists: demoCase.lists, provider: demoCase.provider, look: demoCase.look, change: demoCase.change)
     }
 
     /// What was told of a drag in words.

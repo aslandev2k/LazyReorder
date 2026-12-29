@@ -62,7 +62,7 @@ private struct CaseText: View {
                 line("Expect", demoCase.toExpect)
                 line("Standards", demoCase.standards.joined(separator: ", "))
             }
-            Text(demoCase.dragDescription()).foregroundStyle(.secondary)
+            Text(demoCase.dragDescription).foregroundStyle(.secondary)
         }
         .padding(12)
     }
@@ -110,9 +110,9 @@ private struct CaseBar: View {
             BuiltText(model: model, isPaused: manualRecording.isOn)
             Text(manualRecording.text).lineLimit(1).truncationMode(.tail).help(manualRecording.text)
             Spacer()
-            if demoCase.providers().count > 1 {
+            if demoCase.providers.count > 1 {
                 Picker("Drag", selection: $model.provider) {
-                    ForEach(demoCase.providers(), id: \.self) { Text($0.rawValue) }
+                    ForEach(demoCase.providers, id: \.self) { Text($0.rawValue) }
                 }
                 .fixedSize()
             }

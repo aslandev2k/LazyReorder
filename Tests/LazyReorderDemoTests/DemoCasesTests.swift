@@ -88,18 +88,15 @@ struct DemoCasesTests {
     }
 
     @Test func everyCaseIsDraggedByTheLibrary() throws {
-        let all = ReorderProvider.allCases
         for demoCase in DemoCase.all {
-            #expect(demoCase.provider(possible: all) == .library && demoCase.providers(possible: all).contains(.system) == demoCase.worksWithSystem, "\(demoCase.id)")
+            #expect(demoCase.provider == .library && demoCase.providers.contains(.system) == demoCase.worksWithSystem, "\(demoCase.id)")
         }
         // To compare with, where the system can do it.
-        #expect(DemoCase.first.providers(possible: all) == all && DemoCase.first.dragDescription(possible: all).contains("compare"))
+        #expect(DemoCase.first.providers == [.none, .system, .library] && DemoCase.first.dragDescription.contains("compare"))
         let own = try demoCase("own-picture"), quiet = try demoCase("no-pulse")
-        #expect(own.providers(possible: all) == [.none, .library] && own.dragDescription(possible: all) == "Dragged by the library.")
+        #expect(own.providers == [.none, .library] && own.dragDescription == "Dragged by the library.")
         #expect(own.look.hasOwnPicture && own.look.hasPulse && !quiet.look.hasPulse && !quiet.look.hasOwnPicture)
-        #expect(try demoCase("dragging-off").dragDescription(possible: all).contains("turned off"))
-        // Before macOS 27 too.
-        #expect(DemoCase.first.provider(possible: [.none, .library]) == .library)
+        #expect(try demoCase("dragging-off").dragDescription.contains("turned off"))
     }
 
     @Test func aChangeIsMadeToOneItem() {
@@ -272,7 +269,7 @@ extension MainThreadTests {
             window.isReleasedWhenClosed = false
             defer { window.contentView = nil; window.orderOut(nil) }
             // A first group with nothing in it: see GroupCasesTests.
-            for demoCase in DemoCase.all where demoCase.provider() == .library && !demoCase.lists.firstList[0].items.isEmpty && demoCase.look.isDraggingEnabled && demoCase.look.rows != .handle {
+            for demoCase in DemoCase.all where demoCase.provider == .library && !demoCase.lists.firstList[0].items.isEmpty && demoCase.look.isDraggingEnabled && demoCase.look.rows != .handle {
                 let model = DemoModel(
                     lists: demoCase.lists, provider: .library, look: demoCase.look, change: demoCase.change, changeDelay: .milliseconds(20)
                 )

@@ -5,13 +5,12 @@ Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 A Swift package that adds drag and drop reordering to a `LazyVStack` in a `ScrollView`: within a list, between
 groups, and between lists, such as the columns of a board. No dependencies, MIT.
 
-**Status: what is listed below works, and there is no release yet. Still to come before the first one: a try
-on a Mac with macOS 26. So far it was tried on macOS 27 only.**
+**Status: what is listed below works, and there is no release yet.**
 [What it does not do, and what is not right yet](Sources/LazyReorder/README.md#what-it-does-not-do).
 
-SwiftUI's own `reorderable()` needs macOS 27, and a dropped row waits about 0.3 seconds
-before it is drawn in its place (measured on macOS 27.3). LazyReorder uses a drag of its
-own instead, so that it decides how an item lands. [Which one to take](#lazyreorder-or-swiftuis-own) is below.
+With SwiftUI's own `reorderable()` a dropped row waits about 0.3 seconds before it is drawn in its
+place (measured on macOS 27.3). LazyReorder uses a drag of its own instead, so that it decides how
+an item lands. [Which one to take](#lazyreorder-or-swiftuis-own) is below.
 
 ## What it does
 
@@ -40,18 +39,18 @@ The full list, with numbers, is in [STANDARDS.md](STANDARDS.md). What it does no
 
 | | LazyReorder | SwiftUI's `reorderable()` |
 | --- | --- | --- |
-| Needs | macOS 26 | macOS 27, iOS 27 |
+| Needs | macOS 27 | macOS 27, iOS 27 |
 | Works in | a `LazyVStack` in a `ScrollView` | lists, stacks, grids and custom layouts |
 | While an item is held | a line shows the place, the other items stand still unless a group opens or closes | the other items move to show a space |
 | After the drop | in its place in the first frame the app draws, with [few exceptions](Sources/LazyReorder/README.md#what-it-does-not-do) | in its place after about 0.3 seconds (measured on macOS 27.3) |
 
 Take SwiftUI's own for a grid, for iOS, or to drag items out to other apps. Take LazyReorder for a `LazyVStack` where
-you can't ask for macOS 27 (not yet tried on macOS 26, see the status above), or where the wait after a drop is too long.
-LazyReorder does not work in a `List`: use `onMove` for one on macOS 26.
+the wait after a drop is too long, or where the other items should stand still while one is held.
+LazyReorder does not work in a `List`: take SwiftUI's own there too.
 
 ## Requirements
 
-macOS 26 or later, Swift 6.2.
+macOS 27 or later, Swift 6.4 or later.
 
 ## How to add it
 
@@ -163,7 +162,7 @@ The sidebar has a case for each thing that can be tried by hand: long lists, ver
 empty and closed groups, two lists, locked items and more. Each one says what to try and what to expect,
 and shows the moves the app was told of. Command-R puts it back as it was at the start.
 
-Every case is dragged with the library. On macOS 27 the picker below the lists changes to SwiftUI's own
+Every case is dragged with the library. The picker below the lists changes to SwiftUI's own
 `reorderable()`, where that can do the same, to compare the two. In the first case, turn on Record to see what each
 drop did.
 

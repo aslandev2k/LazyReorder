@@ -111,4 +111,4 @@ each of three runs; the library's part of it is not known.
   after it, and the item's place in each.
 - Numbers come from a release build. If the system's own drawing misses one, say which part is
   the library's and which the system's, with both times.
-- Smoothness is measured on macOS 27. macOS 26 is tried on a real Mac before the first release.
+- Smoothness is measured on macOS 27.

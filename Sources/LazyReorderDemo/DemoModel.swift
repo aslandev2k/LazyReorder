@@ -5,18 +5,10 @@ import SwiftUI
 /// How the lists of the demo are dragged.
 nonisolated enum ReorderProvider: String, CaseIterable, Sendable {
     case none
-    /// SwiftUI's own `reorderable()`, macOS 27 and later.
+    /// SwiftUI's own `reorderable()`.
     case system
     /// The library of this package.
     case library
-
-    static var possible: [ReorderProvider] {
-        // `reorderable()` came with the SDK of Swift 6.4. An older one still builds the demo, without it.
-        #if compiler(>=6.4)
-        if #available(macOS 27.0, *) { return [.none, .system, .library] }
-        #endif
-        return [.none, .library]
-    }
 }
 
 /// One call of the app's move code.

@@ -68,13 +68,13 @@ nonisolated struct DemoCase: Identifiable, Sendable {
     var change: ChangeWhileHeld?
 
     /// The ways to drag here, the best one last.
-    func providers(possible: [ReorderProvider] = ReorderProvider.possible) -> [ReorderProvider] { possible.filter { $0 != .system || worksWithSystem } }
+    var providers: [ReorderProvider] { ReorderProvider.allCases.filter { $0 != .system || worksWithSystem } }
 
-    func provider(possible: [ReorderProvider] = ReorderProvider.possible) -> ReorderProvider { providers(possible: possible).last ?? .none }
+    var provider: ReorderProvider { providers.last ?? .none }
 
-    func dragDescription(possible: [ReorderProvider] = ReorderProvider.possible) -> String {
+    var dragDescription: String {
         if !look.isDraggingEnabled { return "The library's drag is turned off here." }
-        let isCompared = providers(possible: possible).contains(.system)
+        let isCompared = providers.contains(.system)
         return "Dragged by the library." + (isCompared ? " Pick system below to compare it with SwiftUI's own reorderable()." : "")
     }
 }

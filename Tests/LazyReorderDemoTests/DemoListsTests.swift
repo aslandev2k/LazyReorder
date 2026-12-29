@@ -101,7 +101,7 @@ extension MainThreadTests {
     /// Rows in a window that is never put on screen.
     @Suite(.serialized) struct BuiltRowCounterTests {
         /// Scrolls through thousands of rows. The window is 640 high and a row 40: 16 or 17 fill it.
-        @Test(arguments: ReorderProvider.possible) func onlyRowsNearTheVisibleAreaAreBuilt(provider: ReorderProvider) async throws {
+        @Test(arguments: ReorderProvider.allCases) func onlyRowsNearTheVisibleAreaAreBuilt(provider: ReorderProvider) async throws {
             let model = DemoModel(lists: DemoLists(firstList: DemoLists.sample(heights: .same).firstList, secondList: []), provider: provider)
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 640), styleMask: [.titled], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
@@ -131,7 +131,7 @@ extension MainThreadTests {
         }
 
         /// A run presses where the plan says the marked row is, and looks for its color there.
-        @Test(arguments: DemoHeights.allCases, ReorderProvider.possible) func theMarkedRowIsSeenWhereThePlanSays(heights: DemoHeights, provider: ReorderProvider) async throws {
+        @Test(arguments: DemoHeights.allCases, ReorderProvider.allCases) func theMarkedRowIsSeenWhereThePlanSays(heights: DemoHeights, provider: ReorderProvider) async throws {
             let model = DemoModel(lists: .sample(heights: heights), provider: provider, markedItem: 5)
             // Either color is painted and found.
             model.mark = provider == .library ? .green : .fuchsia

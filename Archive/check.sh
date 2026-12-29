@@ -116,12 +116,12 @@ new_project='.swiftLanguageMode(.v5), .enableUpcomingFeature("DisableOutwardActo
     .enableUpcomingFeature("MemberImportVisibility")'
 
 cat >"$work/app/Package.swift" <<EOF
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
     name: "App",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v27)],
     dependencies: [$dependency],
     targets: [
         .executableTarget(name: "Depends", dependencies: [$product]),

@@ -73,7 +73,7 @@ struct EventDeliveryProbe {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) else { throw RunFailure("the pointer is on no screen") }
         let layout = Layout(pointer: pointer, screen: screen.visibleFrame)
         let lists = DemoLists(firstList: DemoGroup.sample(items: 11, groups: 1, heights: .same), secondList: [])
-        let model = DemoModel(lists: lists, provider: ReorderProvider.possible.contains(.system) ? .system : .none, markedItem: layout.item)
+        let model = DemoModel(lists: lists, provider: .system, markedItem: layout.item)
         model.showsScrollers = false
         let log = Log()
         let (window, view) = try RunApp.openWindow(
@@ -87,7 +87,7 @@ struct EventDeliveryProbe {
 
         // The least that works is enough: the keyboard is taken, and the system asked to send events,
         // only for what does not work without.
-        var open = Target.allCases.filter { $0 == .gesture || model.provider == .system }
+        var open = Target.allCases
         open = try await tryTargets(open, .queue, "another app in front", layout, model, log, view)
         if !open.isEmpty {
             try await RunApp.takeKeyboard(window)

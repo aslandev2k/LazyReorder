@@ -200,8 +200,8 @@ struct TwoReadmeTests {
         }
 
         let manifest = """
-            // swift-tools-version: 6.2
-            platforms: [.macOS(.v26)],
+            // swift-tools-version: 6.4
+            platforms: [.macOS(.v27)],
             targets: [
                 .target(name: "A", swiftSettings: [.defaultIsolation(MainActor.self)]),
                 // Not a product.
@@ -215,14 +215,14 @@ struct TwoReadmeTests {
             ]
             """
         let alone = """
-            // swift-tools-version: 6.2
-            platforms: [.macOS(.v26)],
+            // swift-tools-version: 6.4
+            platforms: [.macOS(.v27)],
             targets: [
                 .target(name: "A", swiftSettings: [.defaultIsolation(MainActor.self)]),
             ]
             """
         #expect(Self.manifestOfLibrary(manifest) == alone)
-        for (old, new) in [("6.2", "6.3"), (".v26", ".v27"), ("MainActor.self", "nil"), ("targets: [", "targets: [\n    .target(name: \"B\"),")] {
+        for (old, new) in [("6.4", "6.5"), (".v27", ".v28"), ("MainActor.self", "nil"), ("targets: [", "targets: [\n    .target(name: \"B\"),")] {
             #expect(Self.manifestOfLibrary(manifest.replacing(old, with: new)) != alone, "\(new)")
         }
     }

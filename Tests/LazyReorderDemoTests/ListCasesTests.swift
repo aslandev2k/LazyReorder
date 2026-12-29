@@ -32,7 +32,7 @@ extension MainThreadTests {
             DragCase(id: "rules-of-the-app", item: 4, from: CGPoint(x: 40, y: 242), to: CGPoint(x: 40, y: 358), expectedMove: (2, 6)),
         ]) func theItemGoesToTheListUnderThePointer(dragCase: DragCase) async throws {
             let demoCase = try #require(DemoCase.all.first { $0.id == dragCase.id })
-            #expect(demoCase.provider() == .library)
+            #expect(demoCase.provider == .library)
             let size = CGSize(width: 820, height: 640), model = DemoModel(demoCase)
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

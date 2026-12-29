@@ -203,15 +203,11 @@ private struct DemoGroupRows: View {
 
     @ViewBuilder private var otherRows: some View {
         let rows = ForEach(model.look.foldsGroups && !group.isOpen ? [] : group.items, content: row)
-        #if compiler(>=6.4)
-        if #available(macOS 27.0, *), model.provider == .system {
+        if model.provider == .system {
             rows.reorderable(collectionID: group.id)
         } else {
             rows
         }
-        #else
-        rows
-        #endif
     }
 }
 
@@ -437,8 +433,7 @@ struct SystemReorder: ViewModifier {
     let model: DemoModel
 
     func body(content: Content) -> some View {
-        #if compiler(>=6.4)
-        if #available(macOS 27.0, *), model.provider == .system {
+        if model.provider == .system {
             content.reorderContainer(for: DemoItem.self, in: Int.self, isEnabled: model.look.isDraggingEnabled) { difference in
                 let next: Int? = switch difference.destination.position {
                 case .before(let id): id
@@ -452,8 +447,5 @@ struct SystemReorder: ViewModifier {
         } else {
             content
         }
-        #else
-        content
-        #endif
     }
 }

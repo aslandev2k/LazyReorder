@@ -1,10 +1,10 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 /// An app of whole pages that use LazyReorder. It takes the library as any app does.
 let package = Package(
     name: "LazyReorderExamples",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v27)],
     dependencies: [
         // With a name, it is found also when the folder of the checkout is called something else.
         .package(name: "LazyReorder", path: ".."),

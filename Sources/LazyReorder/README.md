@@ -5,7 +5,7 @@ groups, and between lists, such as the columns of a board.
 
 ## Requirements
 
-macOS 26 or later, Swift 6.2.
+macOS 27 or later, Swift 6.4 or later.
 
 ## From the archive
 

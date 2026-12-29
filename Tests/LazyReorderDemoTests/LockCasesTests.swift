@@ -14,7 +14,7 @@ extension MainThreadTests {
 
             init(_ id: String) async throws {
                 let demoCase = try #require(DemoCase.all.first { $0.id == id })
-                #expect(demoCase.provider() == .library)
+                #expect(demoCase.provider == .library)
                 model = DemoModel(lists: demoCase.lists, provider: .library, look: demoCase.look)
                 model.showsScrollers = false
                 let host = NSHostingView(rootView: DemoListsView(model: model))

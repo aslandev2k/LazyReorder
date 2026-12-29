@@ -27,7 +27,7 @@ extension MainThreadTests {
             DragCase(id: "empty-in-a-row", from: 46, to: 355, group: 2, before: nil),
         ]) func theItemGoesWhereThePointerIs(dragCase: DragCase) async throws {
             let demoCase = try #require(DemoCase.all.first { $0.id == dragCase.id })
-            #expect(demoCase.provider() == .library)
+            #expect(demoCase.provider == .library)
             let size = CGSize(width: 820, height: 640), model = DemoModel(demoCase)
             let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
