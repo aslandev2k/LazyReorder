@@ -4,8 +4,6 @@ Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
 A Swift package that adds drag and drop reordering to a `LazyVStack` in a `ScrollView`: within a list, between
 groups, and between lists, such as the columns of a board. No dependencies, MIT.
-
-**Status: what is listed below works, and there is no release yet.**
 [What it does not do, and what is not right yet](Sources/LazyReorder/README.md#what-it-does-not-do).
 
 With SwiftUI's own `reorderable()` a dropped row waits about 0.3 seconds before it is drawn in its
@@ -58,17 +56,22 @@ The library is the folder `Sources/LazyReorder`. It has no dependencies, and an 
 neither the demo nor the tests. The [examples](#examples) are a package of their own, in `Examples/`: an app does
 not build them either.
 
-There is no release yet, so take the branch `main` in your `Package.swift`:
+In Xcode, choose File > Add Package Dependencies and give it `https://github.com/aslandev2k/LazyReorder.git`. Or add it to
+your `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/aslandev2k/LazyReorder.git", branch: "main")
+.package(url: "https://github.com/aslandev2k/LazyReorder.git", from: "1.0.0")
 ```
 
-And in the target that uses it:
+And to the target that uses it:
 
 ```swift
 .product(name: "LazyReorder", package: "LazyReorder")
 ```
+
+The versions follow [Semantic Versioning](https://semver.org): what your app uses of the library keeps working in every
+1.x version, and only 2.0.0 could change it. The line above takes all of 1.x. What is new in each version is on the
+[page of the releases](https://github.com/aslandev2k/LazyReorder/releases).
 
 The folder can also be [copied into a target of your app](Sources/LazyReorder/README.md#copy-the-folder-into-a-target).
 
@@ -193,10 +196,10 @@ swift run LazyReorderDemo --check heights
 ## Make the archive
 
 ```sh
-Archive/make.sh 0.1.0
+Archive/make.sh 1.0.0
 ```
 
-It makes `.build/LazyReorder-0.1.0.zip`, the library alone as it is at the tag `0.1.0`. Name a folder after the version to
+It makes `.build/LazyReorder-1.0.0.zip`, the library alone as it is at the tag `1.0.0`. Name a folder after the version to
 put it elsewhere.
 
 ## License

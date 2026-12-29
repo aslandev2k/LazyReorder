@@ -1069,8 +1069,8 @@ struct PressedRow: View {
 - On a Mac with nothing else to do, the system may run your app on its slow cores. There one frame can come late right
   after a drop, and now and then two. The item is in its new place all the same.
 - When the held item has opened a long group above the place where you let go, it closes again at the release. With 500
-  rows in that group the release then takes about 41 ms in one turn of the main thread, 16 of them SwiftUI's own, and one
-  frame comes late, now and then two. The held picture stays for about 63 ms. This is so after a drop, and after a drag
+  rows in that group the release then takes about 40 to 45 ms in one turn of the main thread, 16 to 18 of them SwiftUI's
+  own, and one or two frames come late. The held picture stays for about 63 ms. This is so after a drop, and after a drag
   that is cancelled.
 - A hold that opens a group of 500 rows takes about 24 ms in one turn of the main thread, 16 of them SwiftUI's own.
 
