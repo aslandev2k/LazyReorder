@@ -38,6 +38,16 @@ nonisolated struct DropPlan {
         return places.isEmpty ? nil : places[(drop * 5 + 2) % places.count]
     }
 
+    /// The places where an item of another list can be dropped, with its whole height inside `area`. At least two rows
+    /// higher or lower than it stood there: the recorder tells places apart by their height alone.
+    func destinationsFromOtherList(_ rowBeforeDrag: ClosedRange<CGFloat>, within area: ClosedRange<CGFloat>) -> [Int] {
+        let height = rowBeforeDrag.upperBound - rowBeforeDrag.lowerBound
+        return heights.indices.filter { to in
+            let top = slot(from: to, to: to).lowerBound
+            return top >= area.lowerBound && top + height <= area.upperBound && abs(top - rowBeforeDrag.lowerBound) >= 2 * height
+        }
+    }
+
     /// The points of a drag in a straight line, without the first.
     static func path(from: CGPoint, to: CGPoint, step: CGFloat) -> [CGPoint] {
         let count = max(1, Int((hypot(to.x - from.x, to.y - from.y) / step).rounded(.up)))

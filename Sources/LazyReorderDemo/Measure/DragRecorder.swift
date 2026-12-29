@@ -22,7 +22,7 @@ final class DragRecorder {
     private var pressTime = 0.0
     private var releaseTime = 0.0
     private var rangesBeforePress: [PixelRange] = []
-    /// Where the item belongs after a drop, for a run whose list does not stand at its start. Not given: by the heights.
+    /// Where the item belongs after a drop, for a run whose list does not stand at its start, or that drops in the other list. Not given: by the heights.
     var expected: PixelRange?
 
     /// - Parameters:
@@ -122,7 +122,7 @@ final class DragRecorder {
 
     /// Where the item belongs in the picture now. None when that can't be told.
     ///
-    /// A run drags in the first group, with the list at its start. There the place follows from the heights.
+    /// A run that gives no `expected` drags in the first group, with the list at its start. There the place follows from the heights.
     private func place(isRun: Bool) -> PixelRange? {
         if !model.movesSinceReset.contains(where: \.didChangeOrder) { return rangesBeforePress.first }
         if let expected { return expected }

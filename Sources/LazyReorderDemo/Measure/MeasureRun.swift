@@ -14,12 +14,14 @@ final class MeasureRun {
     let item = 5
     let size = CGSize(width: 760, height: 640)
     /// Closer to an edge a list may scroll by itself.
-    private let edge: CGFloat = 70
+    let edge: CGFloat = 70
     /// Points between where the item is let go and its place there: enough to see it go to its place,
     /// and far from the edges of the gap.
     private let offset: CGFloat = 6
     /// Where a drag is pressed, from the left.
-    var pressX: CGFloat { isLibrary ? 40 : size.width / 4 }
+    var pressX: CGFloat { !isLibrary ? size.width / 4 : options.hasHandles ? Self.handleX : 40 }
+    /// The middle of a handle in the first list: 24 wide, 12 from the right edge of the row, which ends in the middle of the window.
+    private static let handleX: CGFloat = 355
 
     private var isLibrary: Bool { options.provider == .library }
 
@@ -50,7 +52,7 @@ final class MeasureRun {
     func openWindowAndStartRecording(_ given: DemoModel? = nil, opensGroupAfter: Duration = .seconds(1)) async throws -> MeasureSetup {
         let model = given ?? DemoModel(
             lists: .sample(heights: options.heights), provider: options.provider, markedItem: item,
-            look: DemoLook(hasDecoratedPicture: options.hasDecoratedPicture)
+            look: DemoLook(rows: options.hasHandles ? .handle : .plain, hasDecoratedPicture: options.hasDecoratedPicture)
         )
         model.showsScrollers = false
         let isPointerMoved = options.mouse == .pointer
@@ -133,7 +135,8 @@ final class MeasureRun {
             provider: options.provider.rawValue, items: model.lists.itemCount, heights: options.heights.rawValue, mouse: options.mouse.rawValue,
             isReleaseBuild: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond,
             isMotionReduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, hasFrameRateStrip: hasFrameRateStrip,
-            hasWholeScreen: options.recordsWholeScreen, hasDecoratedPicture: options.hasDecoratedPicture ? true : nil
+            hasWholeScreen: options.recordsWholeScreen, hasDecoratedPicture: options.hasDecoratedPicture ? true : nil,
+            hasHandles: options.hasHandles ? true : nil, goesToOtherList: options.goesToOtherList ? true : nil
         ), workWithoutLibraryMs: workWithoutLibraryMs)
         print("\n\(summary.text)")
         if isLibrary { print("The picture was at the pointer: \(heldPictures.count { $0 }) of \(heldPictures.count)") }
@@ -196,16 +199,15 @@ final class MeasureRun {
         for number in numbers {
             // As still as before a release.
             try await recorder.waitForStillPicture(seconds: 0.15)
-            let plannedDrag = try planDrag(number: number, model: model), items = model.firstList[0].items
-            let next = items.filter { $0.id != item }.dropFirst(plannedDrag.to).first?.id
+            let plannedDrag = try planDrag(number: number, model: model)
             try await Task.sleep(for: .milliseconds(30))
             // In a turn before, so that it does not count.
             recorder.markPress()
             try await Task.sleep(for: .milliseconds(30))
             let start = CACurrentMediaTime()
-            model.move(item, toGroup: model.firstList[0].id, before: next)
+            model.move(item, toGroup: plannedDrag.groupID, before: plannedDrag.nextItemID)
             try await Task.sleep(for: .seconds(DropFrames.observedSeconds))
-            guard model.firstList[0].items.prefix(DragRecorder.orderLength).map(\.id) == plannedDrag.order else { throw RunFailure("a move without the library went wrong") }
+            guard hasLanded(plannedDrag, in: model) else { throw RunFailure("a move without the library went wrong") }
             work.append(Turn.mostWorkSeconds(in: recorder.mainThreadWatch.turns, from: start, to: start + DropFrames.observedSeconds) * 1000)
         }
         let back = CACurrentMediaTime()
@@ -236,23 +238,36 @@ final class MeasureRun {
                     throw error
                 }
                 try await Task.sleep(for: .milliseconds(100))
-                isRight = isRight && model.movesSinceReset.count == step + 1 && model.firstList[0].items.prefix(DragRecorder.orderLength).map(\.id) == plannedDrag.order
+                isRight = isRight && model.movesSinceReset.count == step + 1 && hasLanded(plannedDrag, in: model)
             }
             if isRight { landed += 1 }
         }
         return landed
     }
 
-    private struct PlannedDrag {
-        let from: Int, to: Int
+    struct PlannedDrag {
+        /// The place in the group it goes to.
+        let to: Int
+        let groupID: Int
+        /// The item it lands before. None: it is the last one of its group.
+        let nextItemID: Int?
         let start: CGPoint, end: CGPoint
         /// The row before the drag.
         let rowBeforeDrag: ClosedRange<CGFloat>
-        /// The first items of the group, as they should be after it.
+        /// The first items of the group it goes to, as they should be after it.
         let order: [Int]
+        /// Where it is seen after it. Not given: the recorder tells by the heights of the first group.
+        var expected: PixelRange?
+    }
+
+    /// Whether the item is where the drag was to take it.
+    private func hasLanded(_ plannedDrag: PlannedDrag, in model: DemoModel) -> Bool {
+        let group = (model.firstList + model.secondList).first { $0.id == plannedDrag.groupID }
+        return group?.items.prefix(DragRecorder.orderLength).map(\.id) == plannedDrag.order
     }
 
     private func planDrag(number: Int, model: DemoModel) throws -> PlannedDrag {
+        if options.goesToOtherList { return try planDragToOtherList(number: number, model: model) }
         guard let group = model.firstList.first, let from = group.items.firstIndex(where: { $0.id == item }) else { throw RunFailure("the item has left its group") }
         let plan = DropPlan(heights: group.items.prefix(60).map(\.height), heading: DemoGroup.headingHeight)
         guard from < plan.heights.count, let to = plan.destination(drop: number, from: from, within: edge...(size.height - edge)) else { throw RunFailure("nowhere to drag from \(from)") }
@@ -262,7 +277,7 @@ final class MeasureRun {
         // The library asks where the pointer is over the rows as they stand. The system has made room by then.
         let y = isLibrary ? plan.releaseY(from: from, to: to) : (next.lowerBound + next.upperBound) / 2 + offset
         return PlannedDrag(
-            from: from, to: to, start: CGPoint(x: pressX, y: (now.lowerBound + now.upperBound) / 2), end: CGPoint(x: pressX, y: y),
+            to: to, groupID: group.id, nextItemID: order.dropFirst(to + 1).first, start: CGPoint(x: pressX, y: (now.lowerBound + now.upperBound) / 2), end: CGPoint(x: pressX, y: y),
             rowBeforeDrag: now, order: Array(order.prefix(DragRecorder.orderLength))
         )
     }
@@ -275,6 +290,7 @@ final class MeasureRun {
         }
         try mouse.checkPointer()
 
+        recorder.expected = plannedDrag.expected
         // The sums of the last drop and of this one end here, so that they are not taken for work of the drag.
         try await Task.sleep(for: .milliseconds(30))
         recorder.markPress()

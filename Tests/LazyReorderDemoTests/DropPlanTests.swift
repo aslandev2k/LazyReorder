@@ -33,6 +33,24 @@ struct DropPlanTests {
         #expect(distances.count >= 3 && distances.contains { $0 > 0 } && distances.contains { $0 < 0 })
     }
 
+    /// There and back in turns, as a run with `--lists across` does.
+    @Test(arguments: DemoHeights.allCases) func aRunBetweenTwoListsHasPlacesToGo(heights: DemoHeights) throws {
+        let run = MeasureRun(.init(provider: .library, mouse: .queue, heights: heights, goesToOtherList: true))
+        let model = DemoModel(lists: .sample(heights: heights), provider: .library, markedItem: 5), height = heights.height(of: 5)
+        for drop in 1...45 {
+            let plan = try run.planDragToOtherList(number: drop, model: model), isToSecond = !drop.isMultiple(of: 2)
+            #expect(plan.groupID == (isToSecond ? model.secondList[0].id : model.firstList[0].id))
+            #expect(isToSecond ? plan.start.x == 40 && plan.end.x == 420 : plan.start.x == 420 && plan.end.x == 40)
+            let expected = try #require(plan.expected)
+            #expect(CGFloat(expected.height) == height && abs(CGFloat(expected.top) - plan.rowBeforeDrag.lowerBound) >= 2 * height)
+            let next = try #require(plan.nextItemID)
+            #expect(plan.end.y == CGFloat(expected.top) + heights.height(of: next) / 4)
+            model.move(5, toGroup: plan.groupID, before: plan.nextItemID)
+            let group = try #require((model.firstList + model.secondList).first { $0.id == plan.groupID })
+            #expect(group.items[plan.to].id == 5 && Array(group.items.prefix(DragRecorder.orderLength).map(\.id)) == plan.order)
+        }
+    }
+
     /// With no room made, the row that stands there says where to let go.
     @Test func thePointerIsWellInsideTheRightHalf() {
         // Rows at 10-40, 40-90, 90-110, 110-210, 210-250.

@@ -62,6 +62,10 @@ nonisolated enum DemoCommand: Equatable, Sendable {
         var closesOpenedGroup = false
         /// `--picture decorated`: the library's picture has a shadow, a scale and an opacity of the app's around it.
         var hasDecoratedPicture = false
+        /// `--rows handle`: each row has a handle, and is dragged by it.
+        var hasHandles = false
+        /// `--lists across`: each drop goes to the other list, there and back in turns.
+        var goesToOtherList = false
     }
 
     case window
@@ -96,6 +100,8 @@ nonisolated enum DemoCommand: Equatable, Sendable {
                                         and says where a late change of the picture came from
                                         after a drop without the pulse
             --picture decorated         for library only: with a shadow, a scale and an opacity around the picture
+            --rows handle               for library only: each row has a handle, and is dragged by it
+            --lists across              for library only: each drop goes to the other list, there and back in turns
         LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
         LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
                                         line that starts with "first-press"; start it 20 times for 20 of them
@@ -137,12 +143,17 @@ nonisolated enum DemoCommand: Equatable, Sendable {
                 case "--file": measure.outputPath = try value(name, &rest) { $0 }
                 case "--whole-screen": measure.recordsWholeScreen = true
                 case "--picture": measure.hasDecoratedPicture = try value(name, &rest) { $0 == "decorated" ? true : nil }
+                case "--rows": measure.hasHandles = try value(name, &rest) { $0 == "handle" ? true : nil }
+                case "--lists": measure.goesToOtherList = try value(name, &rest) { $0 == "across" ? true : nil }
                 default: throw UsageError(message: "unknown: \(name)")
                 }
             }
             // The system draws its drag in another app's window: with it the two pictures always differ.
             guard !measure.recordsWholeScreen || measure.provider == .library else { throw UsageError(message: "--whole-screen is for library only") }
             guard !measure.hasDecoratedPicture || measure.provider == .library && !measure.closesOpenedGroup else { throw UsageError(message: "--picture is for --measure library only") }
+            guard !measure.hasHandles && !measure.goesToOtherList || measure.provider == .library && !measure.closesOpenedGroup else { throw UsageError(message: "--rows and --lists are for --measure library only") }
+            // Each run is for one of them: with both, nobody could tell which one a number comes from.
+            guard !measure.hasHandles || !measure.goesToOtherList else { throw UsageError(message: "--rows and --lists are measured one at a time") }
             return .measure(measure)
         case "--check":
             let name = try value(first, &rest, CheckName.init)

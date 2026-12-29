@@ -226,7 +226,7 @@ About 1 minute. The rules and tools that measure.
 | `DemoApp.swift`, `DemoSession.swift`, `DemoWindow.swift`, `ManualDragRecording.swift` | demo-pages |
 | `Measure/DropPlan.swift` | demo-pages, demo-measuring |
 | `DemoCommand.swift` | demo-checks, demo-measuring |
-| `Main.swift`, `Measure/FrameRateStrip.swift`, `Measure/RecordingClock.swift`, `Measure/MeasureRun+Closing.swift`, `Measure/DropFrames.swift`, `Measure/DropRecord.swift`, `Measure/FirstPress.swift`, `Measure/LateChanges.swift`, `Measure/MainThread.swift`, `Measure/MeasureRun.swift`, `Measure/DragRecorder.swift`, `Measure/ScreenWatch.swift`, `Measure/ScrollCosts.swift`, `Measure/ScrollRun.swift`, `Measure/EventDeliveryProbe.swift`, `Measure/Shortfalls.swift` | demo-measuring |
+| `Main.swift`, `Measure/FrameRateStrip.swift`, `Measure/RecordingClock.swift`, `Measure/MeasureRun+Closing.swift`, `Measure/MeasureRun+OtherList.swift`, `Measure/DropFrames.swift`, `Measure/DropRecord.swift`, `Measure/FirstPress.swift`, `Measure/LateChanges.swift`, `Measure/MainThread.swift`, `Measure/MeasureRun.swift`, `Measure/DragRecorder.swift`, `Measure/ScreenWatch.swift`, `Measure/ScrollCosts.swift`, `Measure/ScrollRun.swift`, `Measure/EventDeliveryProbe.swift`, `Measure/Shortfalls.swift` | demo-measuring |
 
 ## Other files
 

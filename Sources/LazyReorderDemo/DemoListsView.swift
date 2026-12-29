@@ -196,7 +196,7 @@ private struct DemoGroupRows: View {
 
     private func row(_ item: DemoItem) -> DemoRow {
         DemoRow(
-            item: item, look: model.look.rows, mark: item.id == model.markedItem ? model.mark : nil, built: model.built,
+            item: item, look: model.look.rows, isInLibraryList: model.provider == .library, mark: item.id == model.markedItem ? model.mark : nil, built: model.built,
             reactions: model.look.hasReactions && model.provider == .library ? model.reactions : nil
         )
     }
@@ -214,6 +214,8 @@ private struct DemoGroupRows: View {
 struct DemoRow: View {
     let item: DemoItem
     let look: DemoLook.Rows
+    /// Without the library a handle is only a picture: what the library does for it must not count as SwiftUI's own work.
+    var isInLibraryList = true
     /// None: the item is not the one that is looked for.
     let mark: MarkedPixels.Mark?
     let built: BuiltRowCounter
@@ -223,7 +225,7 @@ struct DemoRow: View {
 
     var body: some View {
         let _ = token.noteEvaluated(in: built, item: item.id)
-        DemoRowContent(item: item, look: look)
+        DemoRowContent(item: item, look: look, isInLibraryList: isInLibraryList)
             .frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height, alignment: .leading)
             .background(mark?.color ?? Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))
             .modifier(RowLight(item: item.id, log: reactions))
@@ -263,6 +265,7 @@ private struct RowReaction: View {
 private struct DemoRowContent: View {
     let item: DemoItem
     let look: DemoLook.Rows
+    let isInLibraryList: Bool
 
     var body: some View {
         switch look {
@@ -281,13 +284,16 @@ private struct DemoRowContent: View {
             HStack {
                 Text(item.title)
                 Spacer()
-                Image(systemName: "line.3.horizontal")
-                    .frame(width: 24, height: 24)
-                    .accessibilityLabel("Handle of \(item.title)")
-                    .lazyReorderHandle()
+                if isInLibraryList { handle.lazyReorderHandle() } else { handle }
             }
             .padding(.horizontal, 12)
         }
+    }
+
+    private var handle: some View {
+        Image(systemName: "line.3.horizontal")
+            .frame(width: 24, height: 24)
+            .accessibilityLabel("Handle of \(item.title)")
     }
 }
 

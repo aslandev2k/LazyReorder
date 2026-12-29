@@ -166,6 +166,10 @@ struct DropRecordTests {
         var decorated = release
         decorated.hasDecoratedPicture = true
         #expect(try Set(object(decorated).keys) == Set(object(release).keys).union(["hasDecoratedPicture"]))
+        var across = release
+        (across.hasHandles, across.goesToOtherList) = (true, true)
+        #expect(try Set(object(across).keys) == Set(object(release).keys).union(["hasHandles", "goesToOtherList"]))
+        #expect(across.text == release.text + ", dragged by a handle, each drop to the other list")
         let change = LateChange(from: 1, to: 2, source: .elsewhere, coveringAppNames: [])
         #expect(try Set(object(change).keys) == ["from", "to", "source", "above"])
         let file = MeasureRun.File(summary: DropSummary([], conditions: release, workWithoutLibraryMs: []), movesWithoutLibraryMs: [], libraryRestoreWorkMs: 1, lateChanges: [], drops: [])
