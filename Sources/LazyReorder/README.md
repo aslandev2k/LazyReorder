@@ -1074,6 +1074,19 @@ struct PressedRow: View {
   that is cancelled.
 - A hold that opens a group of 500 rows takes about 24 ms in one turn of the main thread, 16 of them SwiftUI's own.
 
+## Where this folder comes from
+
+This is [LazyReorder](https://github.com/aslandev2k/LazyReorder), free and open to everyone. If this folder is all you have of it,
+you find there:
+
+- [New versions](https://github.com/aslandev2k/LazyReorder/releases), with what changed in each. No update reaches a folder that
+  was copied into an app.
+- [Five example pages](https://github.com/aslandev2k/LazyReorder#examples), each a whole screen of an app, to read and copy from.
+- [The place to say](https://github.com/aslandev2k/LazyReorder/issues/new) that something is wrong or missing, or that your app
+  uses it.
+
+If it saved you time, [give it a star](https://github.com/aslandev2k/LazyReorder): that is how other developers find it.
+
 ## License
 
 MIT License

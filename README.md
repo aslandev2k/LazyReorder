@@ -129,9 +129,6 @@ struct ItemList: View {
   [the picture and the pulse](Sources/LazyReorder/README.md#the-picture-and-the-pulse) and [the look of a drag](Sources/LazyReorder/README.md#the-look-of-a-drag)
 - [Good to know](Sources/LazyReorder/README.md#good-to-know), and [what it does not do](Sources/LazyReorder/README.md#what-it-does-not-do), with what is not right yet
 
-If LazyReorder saved you time, [a star](https://github.com/aslandev2k/LazyReorder) helps other developers find it.
-Using it in an app? [Open an issue](https://github.com/aslandev2k/LazyReorder/issues/new) and I will list it here.
-
 ## Examples
 
 Five pages, each a whole screen of an app, in a package of their own in `Examples/` that takes the library as any app
@@ -201,6 +198,14 @@ Archive/make.sh 1.0.0
 
 It makes `.build/LazyReorder-1.0.0.zip`, the library alone as it is at the tag `1.0.0`. Name a folder after the version to
 put it elsewhere.
+
+## Give it a star
+
+LazyReorder is free and open to everyone. If it saved you time, [give it a star](https://github.com/aslandev2k/LazyReorder):
+that is how other developers find it.
+
+- **Using it in an app?** [Tell me](https://github.com/aslandev2k/LazyReorder/issues/new), and I will list your app here.
+- **Something wrong or missing?** [Open an issue](https://github.com/aslandev2k/LazyReorder/issues/new).
 
 ## License
 
