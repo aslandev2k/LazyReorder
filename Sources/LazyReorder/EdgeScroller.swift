@@ -1,11 +1,10 @@
 import AppKit
 
-/// Scrolls the list under the pointer while an item is held near its top or bottom edge.
+/// Scrolls the list under the pointer while an item is held near its top or bottom edge, in a horizontal list its left or
+/// right one.
 ///
 /// It asks the window which view is under the pointer and takes the scroll view around it, as AppKit
 /// tells it for any view. Where there is none, nothing scrolls by itself and all else works.
-///
-/// A list that runs sideways is not scrolled yet.
 final class EdgeScroller: NSObject {
     /// Covers the container. All points and areas here are counted from its top left corner, in list space: see
     /// `ListDirection`. So what is read of the overlay and of a scroll view is turned, and so is a point the window is
@@ -290,20 +289,23 @@ final class EdgeScroller: NSObject {
         idleSteps = remaining > 0 ? 0 : idleSteps + 1
         let points = speedRule.step(at: pointer, in: viewport, seconds: seconds, pixel: pixelHeight)
         guard points != 0, remaining > 0 else { return }
-        let clip = listUnderPointer.contentView
-        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + max(-remaining, min(remaining, points))))
-        listUnderPointer.reflectScrolledClipView(clip)
+        scroll(listUnderPointer, by: max(-remaining, min(remaining, points)))
     }
 
     private var pixelHeight: CGFloat { 1 / max(1, overlay?.window?.backingScaleFactor ?? 1) }
 
     /// How many points the list can still scroll. 0: less than half a pixel.
     private func remainingScroll(in list: NSScrollView, isUp: Bool) -> CGFloat {
-        guard listDirection == .downward else { return 0 }
-        let clip = list.contentView, now = clip.bounds, far = list.documentView?.frame.height ?? 0
-        let end = clip.constrainBoundsRect(now.offsetBy(dx: 0, dy: isUp ? -far : far)).minY
-        let remaining = isUp ? now.minY - end : end - now.minY
+        let far = contentHeight(of: list)
+        // Below 0 where the list stands past that end: nothing is left there.
+        let remaining = reachableDistance(isUp ? -far : far, in: list) * (isUp ? -1 : 1)
         return remaining > pixelHeight / 2 ? remaining : 0
+    }
+
+    /// How far a list goes when it is to be scrolled by so far: not past its start or end.
+    private func reachableDistance(_ distance: CGFloat, in list: NSScrollView) -> CGFloat {
+        let clip = list.contentView, now = listDirection.toListSpace(clip.bounds)
+        return listDirection.toListSpace(clip.constrainBoundsRect(listDirection.fromListSpace(now.offsetBy(dx: 0, dy: distance)))).minY - now.minY
     }
 
     /// Where the rows of a list say that it is seen: not under a toolbar, and without its margins.
@@ -350,12 +352,13 @@ final class EdgeScroller: NSObject {
     /// The list of a drop.
     struct ScrolledList {
         fileprivate let scrollView: NSScrollView
+        fileprivate let listDirection: ListDirection
         /// Where it was scrolled to as this was asked.
         let initialOffset: CGFloat
         /// Where it is seen, without its margins.
         let viewport: CGRect
         /// Where it is scrolled to now.
-        var currentOffset: CGFloat { scrollView.contentView.bounds.minY }
+        var currentOffset: CGFloat { listDirection.toListSpace(scrollView.contentView.bounds).minY }
     }
 
     /// The list under the pointer with where it is scrolled to: what is asked later is told from here.
@@ -363,15 +366,15 @@ final class EdgeScroller: NSObject {
 
     /// `nil`: it is not in the window any more.
     func scrolledList(of list: NSScrollView) -> ScrolledList? {
-        viewport(of: list).map { ScrolledList(scrollView: list, initialOffset: list.contentView.bounds.minY, viewport: $0) }
+        viewport(of: list).map { ScrolledList(scrollView: list, listDirection: listDirection, initialOffset: listDirection.toListSpace(list.contentView.bounds).minY, viewport: $0) }
     }
 
     /// Scrolls the list of a drop by about so far, to a whole pixel and not past its start or end. No row need be built
     /// there.
     /// - Returns: whether it scrolled.
     @discardableResult func scroll(_ list: ScrolledList, by distance: CGFloat) -> Bool {
-        let clip = list.scrollView.contentView, points = (distance / pixelHeight).rounded() * pixelHeight
-        return scroll(list.scrollView, by: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: points)).minY - clip.bounds.minY)
+        let points = (distance / pixelHeight).rounded() * pixelHeight
+        return scroll(list.scrollView, by: reachableDistance(points, in: list.scrollView))
     }
 
     /// Which end of all it holds the list of a drop stands at: -1 its start, 1 its end. `nil`: neither.
@@ -413,12 +416,12 @@ final class EdgeScroller: NSObject {
         guard let whole = viewport(of: list.scrollView), let all = viewportWithMargins(of: list.scrollView) else { return false }
         let headings = headings().filter { $0.frame != own }
         let viewport = HeadingCover.areaBelowHeadings(whole, of: whole, under: headings), seen = HeadingCover.areaBelowHeadings(all, of: whole, under: headings)
-        let distance = LandingScroll.scrollDistance(item: item, viewport: viewport, viewportWithMargins: seen, expectedTop: expectedTop), clip = list.scrollView.contentView
+        let distance = LandingScroll.scrollDistance(item: item, viewport: viewport, viewportWithMargins: seen, expectedTop: expectedTop)
         // Nearly every drop: the list is not even asked where it ends.
         guard distance != 0 else { return false }
         // Whole pixels, the further ones.
         let points = (distance / pixelHeight).rounded(.awayFromZero) * pixelHeight
-        let end = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: points)).minY - clip.bounds.minY
+        let end = reachableDistance(points, in: list.scrollView)
         // Never the other way round, when the list stands past its end as it is.
         return scroll(list.scrollView, by: min(max(end, min(points, 0)), max(points, 0)))
     }
@@ -432,9 +435,9 @@ final class EdgeScroller: NSObject {
     }
 
     @discardableResult private func scroll(_ list: NSScrollView, by distance: CGFloat) -> Bool {
-        guard listDirection == .downward, abs(distance) > pixelHeight / 2 else { return false }
+        guard abs(distance) > pixelHeight / 2 else { return false }
         let clip = list.contentView
-        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + distance))
+        clip.scroll(to: listDirection.fromListSpace(listDirection.toListSpace(clip.bounds).offsetBy(dx: 0, dy: distance)).origin)
         list.reflectScrolledClipView(clip)
         return true
     }

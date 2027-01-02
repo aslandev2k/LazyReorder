@@ -295,17 +295,16 @@ extension HiddenWindowListTests {
             #expect(list.nextItemIDs == [4])
         }
 
-        /// After a drop the library shows a row that is out of sight by scrolling. A horizontal list is not scrolled yet,
-        /// and above all not up or down.
-        @Test func aHorizontalListIsNotScrolledUpOrDown() async throws {
+        /// After a drop the library shows a row that is out of sight by scrolling.
+        @Test func aHorizontalListIsScrolledAcrossAndNeverUpOrDown() async throws {
             let list = try await MouseDrivenCardList()
             defer { list.close() }
-            try await list.hold(at: CGPoint(x: 295, y: 240))
+            try await list.hold(at: CGPoint(x: 150, y: 240))
             let edges = try #require(list.state.overlay?.edgeScroller)
-            #expect(!edges.isRunning)
             // In list space: 100 points to the right of what is seen.
             edges.scrollToShow(CGRect(x: 150, y: 320, width: 100, height: 80), in: try #require(edges.scrolledList))
-            #expect(list.window.scrollView?.contentView.bounds.origin == .zero)
+            #expect(list.window.scrollView?.contentView.bounds.origin == CGPoint(x: 100, y: 0))
+            try await list.release(at: CGPoint(x: 150, y: 240))
         }
 
         /// Cards of many heights stand around one middle, as a `LazyHStack` puts them.

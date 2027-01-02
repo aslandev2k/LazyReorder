@@ -2083,8 +2083,6 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         to wanted: Int, of count: Int, steps: Int, in scrolledList: EdgeScroller.ScrolledList, viewport: CGRect, _ overlay: DragOverlayView, _ content: NSView,
         nearest: (Int) -> (place: Int, frame: CGRect)?, until isThere: () -> Bool
     ) -> Bool {
-        // A list that runs sideways is not scrolled yet: looking for a row would find nothing until the time is up.
-        guard listDirection == .downward else { return isThere() }
         let began = CACurrentMediaTime()
         let isDown = CGFloat(wanted) / CGFloat(max(count, 1)) * overlay.edgeScroller.contentHeight(of: scrolledList) > scrolledList.currentOffset + viewport.height / 2
         var step = LostPlaceSearch(isDown: isDown, maximumSeconds: searchTime, maximumSteps: steps), moved = true

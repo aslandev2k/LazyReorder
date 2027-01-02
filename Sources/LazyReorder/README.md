@@ -991,8 +991,7 @@ Not in the first version: grids, iOS and dragging several items at once. The lib
 nothing by keyboard or VoiceOver: your app can, see [Without dragging](#without-dragging).
 It also saves nothing and keeps nothing for the next start of your app, see [Saving the new order](#saving-the-new-order).
 
-A horizontal list (`listAxis: .horizontal`) does not scroll by itself yet, neither at its edges nor after a drop, and is
-not made for text that runs from right to left yet.
+A horizontal list (`listAxis: .horizontal`) is not made for text that runs from right to left yet.
 
 What a list has to keep to:
 

@@ -17,9 +17,10 @@ About 1 minute. Rules that need no list on screen, and this map.
 
 ### horizontal
 
-About 1 minute. A list from left to right: its line, picture, pulse, clicks, locks, handle and cancel.
+About 1 minute. A list from left to right: its line, picture, pulse, clicks, locks, handle and cancel, and its
+scrolling at the edges and after a drop.
 
-    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/)'
+    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/|HorizontalScrollingTests/)'
 
 ### press
 
