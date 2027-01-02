@@ -364,6 +364,9 @@ final class EdgeScroller: NSObject {
     /// Where a list that runs from right to left is seen, from where its rows say it is. When all it holds is narrower
     /// than it, SwiftUI (macOS 27) tells them a place further right, by the room that is left, and keeps that room in the
     /// inset of the list at its left: so the end at the right is the scroll view's, and the width the rows'.
+    ///
+    /// As the window changes its width, rows can say the new width a turn before AppKit gives it to the scroll view: what
+    /// they say is then taken as it is.
     /// - Parameter told: in the points of the container, as drawn.
     /// - Returns: `told` where the scroll view is not found.
     func viewport(told: CGRect) -> CGRect {
@@ -374,14 +377,33 @@ final class EdgeScroller: NSObject {
         while let one = next, !overlay.isDescendant(of: one) {
             let all = overlay.convert(one.contentView.bounds, from: one.contentView), covered = one.contentInsets
             let right = all.maxX - covered.right
-            if abs(all.minY + covered.top - told.minY) <= 1, abs(all.height - covered.top - covered.bottom - told.height) <= 1,
-               told.minX < right - 1, told.minX > right - told.width - 1 {
-                toldWidths[ObjectIdentifier(one)] = told.width
-                return CGRect(x: right - told.width, y: told.minY, width: told.width, height: told.height)
+            if abs(all.minY + covered.top - told.minY) <= 1, abs(all.height - covered.top - covered.bottom - told.height) <= 1, told.minX < right - 1 {
+                // Wider than the scroll view is yet, or further left than it reaches: it gets that width a turn later.
+                // Until then, and after it, what AppKit says of it counts, not a width that was said before.
+                let isToBeWider = told.width > all.width + 1, isToBeNarrower = told.minX <= right - told.width - 0.25
+                toldWidths[ObjectIdentifier(one)] = isToBeWider || isToBeNarrower ? nil : told.width
+                if isToBeWider { return told }
+                if !isToBeNarrower { return CGRect(x: right - told.width, y: told.minY, width: told.width, height: told.height) }
+                keepAtStart(one)
             }
             next = one.enclosingScrollView
         }
         return told
+    }
+
+    /// SwiftUI (macOS 27) leaves a list from right to left that stood at its start where it was as it gets narrower, out of
+    /// sight of that start, and says its rows are where they would be at the start, without the library too. So it is
+    /// scrolled there, a turn later, when it has its new width.
+    private func keepAtStart(_ list: NSScrollView) {
+        let clip = list.contentView, before = clip.bounds
+        guard let contentWidth = list.documentView?.frame.width, abs(before.maxX - contentWidth - list.contentInsets.right) < 0.25 else { return }
+        Task {
+            // Not one that is not narrower after all, or that has been scrolled since.
+            // A window that is dragged narrower gets so a point at a time, or half of one.
+            guard clip.bounds.width < before.width - 0.25, abs(clip.bounds.minX - before.minX) < 0.25 else { return }
+            clip.scroll(to: CGPoint(x: before.maxX - clip.bounds.width, y: clip.bounds.minY))
+            list.reflectScrolledClipView(clip)
+        }
     }
 
     /// The same with its margins.

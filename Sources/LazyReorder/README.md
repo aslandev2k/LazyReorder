@@ -204,6 +204,27 @@ of a vertical list, this is what differs:
   one a height.
 - The wheel and the trackpad scroll it as they do without this library.
 
+### In the layouts of your app
+
+- Cards of different heights can be aligned at the top, in the middle or at the bottom. The line is as high as the card it
+  is at, and an item is dropped above and below a low card too: all of the height of the list counts.
+- A `LazyHStack` with no height of its own takes it from its first card, with this library as without it. Where the cards
+  differ, give the list a height.
+- Where text runs from right to left and a window gets narrower, SwiftUI (macOS 27) leaves a list that stood at its
+  start out of sight of it. The library scrolls it back to its start, also while nothing is held.
+- A strip that does not scroll, such as an `HStack` of tabs, works too, with the line and the drop and no scrolling. With
+  no `ScrollView` around it, all of its container counts for it, what lies below it as well. So give it a container of its
+  own, or one with lists that run the other way: beside a horizontal list that scrolls, an item held over that list can
+  land in the strip. There, put the strip in a `ScrollView(.horizontal)`.
+- A tab that is a `Button` can't be dragged: use `onTapGesture`.
+- The space of an empty group in such a strip is as high as the container offers. Give the strip a height, or a view of
+  its own for the empty group (`empty:`).
+- An app may show the same items downward in a narrow window and across in a wide one, with `if` and `else`, a container
+  in each branch or `AnyLayout`. Change `listAxis:` in the same update as the layout. An item that is held at that moment
+  is let go with no move. Where the list stands after the change is up to your app.
+- Do not choose between the two with `ViewThatFits`: it builds both, and a row can then show what the other one draws.
+  Choose by the width, which `onGeometryChange` tells.
+
 ### Vertical and horizontal lists together
 
 One container can hold lists of both kinds, such as a tray of cards above a list of rows. A `LazyHStack` or a

@@ -383,6 +383,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     @ObservationIgnored var hasWarnedOfMissingHeading = false
     /// Whether the app was told that its items stand side by side in a list that is to run downward.
     @ObservationIgnored private(set) var hasWarnedOfItemsSideBySide = false
+    /// The look for such items that is still to come.
+    @ObservationIgnored private(set) var itemsSideBySideCheck: Task<Void, Never>?
     @ObservationIgnored private weak var lastPlacedRecord: Record?
     #endif
 
@@ -932,17 +934,34 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
 
     #if DEBUG
     /// Two rows of one list side by side while that list is to run downward: its axis was left out. One item looks the
-    /// same both ways. Only looks at the row that was told before this one. Side by side is level at the top, in the
-    /// middle or at the bottom, as a `LazyHStack` can set them.
+    /// same both ways. Only looks at the row that was told before this one, and once more a while later: as a list changes
+    /// from across to downward, its cards are told where they still stand, side by side.
     private func warnIfItemsStandSideBySide(_ record: Record) {
         defer { lastPlacedRecord = record }
-        guard !hasWarnedOfItemsSideBySide, let row = record.row, row.list.listDirection == .downward, let last = lastPlacedRecord, last !== record,
-              !last.isFrameOutdated, let other = last.row, other.group == row.group, other.list.isSameList(as: row.list),
-              abs(other.frame.minY - row.frame.minY) < 0.5 || abs(other.frame.midY - row.frame.midY) < 0.5 || abs(other.frame.maxY - row.frame.maxY) < 0.5,
-              other.frame.maxX <= row.frame.minX + 0.5 || row.frame.maxX <= other.frame.minX + 0.5
-        else { return }
+        guard !hasWarnedOfItemsSideBySide, itemsSideBySideCheck == nil, let last = lastPlacedRecord, standSideBySide(last, record) else { return }
+        itemsSideBySideCheck = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.groupWarningDelay)) != nil else { return }
+            self?.warnIfItemsStillStandSideBySide()
+        }
+    }
+
+    /// Of all the rows that are there by now: the two that were seen side by side may be gone.
+    private func warnIfItemsStillStandSideBySide() {
+        itemsSideBySideCheck = nil
+        let records = Array(rowRecords.values)
+        guard records.contains(where: { one in records.contains { standSideBySide(one, $0) } }) else { return }
         hasWarnedOfItemsSideBySide = true
         print("LazyReorder: the items of a list stand side by side, as in a LazyHStack. Give lazyReorderContainer listAxis: .horizontal, or put lazyReorderListAxis(.horizontal) on the scroll view of this list, or an item lands in another place than the line shows.")
+    }
+
+    /// Side by side is level at the top, in the middle or at the bottom, as a `LazyHStack` can set them.
+    private func standSideBySide(_ one: Record, _ other: Record) -> Bool {
+        guard one !== other, !one.isFrameOutdated, !other.isFrameOutdated, let oneRow = one.row, let otherRow = other.row,
+              otherRow.list.listDirection == .downward, oneRow.group == otherRow.group, oneRow.list.isSameList(as: otherRow.list)
+        else { return false }
+        let first = oneRow.frame, second = otherRow.frame
+        return (abs(first.minY - second.minY) < 0.5 || abs(first.midY - second.midY) < 0.5 || abs(first.maxY - second.maxY) < 0.5)
+            && (first.maxX <= second.minX + 0.5 || second.maxX <= first.minX + 0.5)
     }
     #endif
 

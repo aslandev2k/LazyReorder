@@ -19,9 +19,10 @@ About 1 minute. Rules that need no list on screen, and this map.
 
 About 1 minute. A list from left to right: its line, picture, pulse, clicks, locks, handle and cancel, its
 scrolling at the edges and after a drop, its groups and empty groups, several of them in one container, and its
-headings: pinned ones, closed groups and the pulse around a heading. Also lists that run both ways in one container.
+headings: pinned ones, closed groups and the pulse around a heading. Also lists that run both ways in one container, and
+the layouts apps put a horizontal list in, also one that turns into a vertical one.
 
-    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/|HorizontalScrollingTests/|HorizontalGroupsTests/|HorizontalHeadingsTests/|HorizontalRightToLeftTests/|MixedListAxesTests/)'
+    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/|HorizontalScrollingTests/|HorizontalGroupsTests/|HorizontalHeadingsTests/|HorizontalRightToLeftTests/|MixedListAxesTests/|HorizontalLayoutTests/|HorizontalAxisSwitchTests/)'
 
 ### press
 

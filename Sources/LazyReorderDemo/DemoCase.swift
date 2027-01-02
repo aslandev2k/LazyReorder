@@ -44,6 +44,8 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var hasReactions = false
     /// The line is a view of the app's own, with a dot.
     var hasOwnLine = false
+    /// A horizontal list in a wide window that runs downward in a narrow one, with no headings.
+    var turnsWhenNarrow = false
 }
 
 /// Something that happens to the list while an item is held.
@@ -397,6 +399,13 @@ extension DemoCase {
                 standards: ["2.2", "2.6", "2.7"], issue: 78, worksWithSystem: false,
                 // As wide as the heading: from right to left SwiftUI gets lost among views of different widths.
                 lists: .one(rows(0..<100) { _ in DemoGroup.headingWidth }), look: DemoLook(listAxis: .horizontal, isRightToLeft: true, hasSecondList: false)
+            ),
+            DemoCase(
+                id: "horizontal-narrow-window", title: "Cards that turn into rows",
+                toTry: "Drag cards. Make the window narrow, so that they turn into rows, and drag them again. Then make it wide again.",
+                toExpect: "A row of cards in a wide window, a list of rows in a narrow one. The items can be dragged after each change, and the line is where they land.",
+                standards: ["2.2", "2.6", "3.1"], issue: 86, worksWithSystem: false,
+                lists: .one(rows(0..<30, height: cardWidth)), look: DemoLook(listAxis: .horizontal, hasSecondList: false, turnsWhenNarrow: true)
             ),
         ]),
     ]

@@ -61,6 +61,7 @@ struct DemoCasesTests {
             8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 43: ["own-look"], 44: ["decorated-picture"], 45: ["told-of-the-drag"], 47: ["menu"], 50: ["reactions"], 52: ["rules-of-the-app"],
             78: ["horizontal-short-and-long", "horizontal-ten-thousand", "horizontal-headings", "horizontal-widths", "horizontal-right-to-left"],
             82: ["tray-and-list"],
+            86: ["horizontal-narrow-window"],
         ])
     }
 
@@ -303,7 +304,7 @@ extension MainThreadTests {
                 try await RunApp.wait("the rows of \(demoCase.id) are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= min(demoCase.lists.itemCount, 5) }
                 try await settle()
                 // Item 0, over the lower half of Item 1 when there is one.
-                let heading = demoCase.look.hasTray ? 0 : DemoGroup.headingLength(along: demoCase.look.listAxis)
+                let heading = demoCase.look.hasTray || demoCase.look.turnsWhenNarrow ? 0 : DemoGroup.headingLength(along: demoCase.look.listAxis)
                 let start = heading + 10, items = demoCase.lists.firstList[0].items
                 let end = items.count > 1 ? heading + items[0].height + items[1].height * 0.75 : start + 20
                 try await mouse(.leftMouseDown, start)

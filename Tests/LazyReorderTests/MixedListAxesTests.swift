@@ -362,6 +362,7 @@ extension HiddenWindowListTests {
             picture = try page.firstPictureAfterRelease(at: CGPoint(x: 80, y: 60))
             #expect(page.order == [[2, 1, 3], [11, 12, 13]] && page.columns(of: .red, atHeight: 60, of: picture) == Array(68..<128))
             #expect(page.rows(of: .red, atX: 280, of: picture).isEmpty)
+            await page.state.itemsSideBySideCheck?.value
             #expect(!page.state.hasWarnedOfOtherRowType && !page.state.hasWarnedOfItemsSideBySide)
         }
 

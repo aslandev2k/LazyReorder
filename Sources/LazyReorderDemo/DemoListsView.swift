@@ -5,12 +5,16 @@ import SwiftUI
 /// list of rows.
 struct DemoListsView: View {
     let model: DemoModel
+    @State private var isNarrow = false
+
+    /// Of the case, but downward where the case turns its list and there is little room.
+    private var listAxis: Axis { model.look.turnsWhenNarrow && isNarrow ? .vertical : model.look.listAxis }
 
     var body: some View {
         Group {
             if model.look.hasTray {
                 VStack(spacing: 0) { trayAndList }
-            } else if model.look.listAxis == .vertical {
+            } else if listAxis == .vertical {
                 HStack(spacing: 0) { lists }
             } else {
                 VStack(spacing: 0) {
@@ -19,7 +23,7 @@ struct DemoListsView: View {
                 }
             }
         }
-        .modifier(LibraryReorder(model: model, groups: (model.firstList + model.secondList).map(\.id)))
+        .modifier(LibraryReorder(model: model, groups: (model.firstList + model.secondList).map(\.id), listAxis: listAxis))
         // Each left out where the case has no look of its own, with no branch: that would give the lists a new identity.
         .lazyReorderStyle(
             dropLineColor: model.look.hasOwnLook ? .orange : nil, dropLineThickness: model.look.hasOwnLook ? 5 : nil,
@@ -34,6 +38,8 @@ struct DemoListsView: View {
         .environment(model)
         // Around the library, which goes by the direction of the text around it.
         .transformEnvironment(\.layoutDirection) { if model.look.isRightToLeft { $0 = .rightToLeft } }
+        // The axis of the list and the container's change with this one value, so in one update.
+        .onGeometryChange(for: Bool.self) { $0.size.width < 600 } action: { if model.look.turnsWhenNarrow { isNarrow = $0 } }
     }
 
     /// The tray says its axis itself: the container's is that of the list below it.
@@ -45,7 +51,7 @@ struct DemoListsView: View {
     }
 
     @ViewBuilder private var lists: some View {
-        DemoListView(model: model, groups: model.firstList)
+        DemoListView(model: model, groups: model.firstList, hasHeadings: !model.look.turnsWhenNarrow, ownListAxis: listAxis)
         if model.look.hasSecondList {
             Divider()
             DemoListView(model: model, groups: model.secondList, hasHeadings: model.look.hasSecondHeadings)
@@ -479,28 +485,29 @@ struct DemoMoveMenu: View {
 private struct LibraryReorder: ViewModifier {
     let model: DemoModel
     let groups: [DemoGroup.ID]
+    let listAxis: Axis
 
     func body(content: Content) -> some View {
         if model.provider == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.look.hasDecoratedPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { _, rowPicture in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { _, rowPicture in
                     // The rows are partly clear: with a background the shadow falls from the row and not from its letters.
                     rowPicture.background(.background).shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
                 }
             } else if model.look.hasOwnLine {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note, dropLine: { line in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note, dropLine: { line in
                     Rectangle().frame(width: line.length, height: 2).overlay(alignment: .leading) { Circle().frame(width: 8, height: 8) }
                         .foregroundStyle(.tint)
                 })
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note)
             }
         } else {
             content

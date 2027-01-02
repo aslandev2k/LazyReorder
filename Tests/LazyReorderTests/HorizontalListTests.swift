@@ -316,6 +316,8 @@ extension HiddenWindowListTests {
         func theAppIsToldWhenItsItemsStandSideBySideAndListAxisWasLeftOut(listAxis: Axis, hasCardsOfManyHeights: Bool) async throws {
             let list = try await MouseDrivenCardList(listAxis: listAxis, hasCardsOfManyHeights: hasCardsOfManyHeights)
             defer { list.close() }
+            // It is said a while after the cards were seen so.
+            await list.state.itemsSideBySideCheck?.value
             #expect(list.state.hasWarnedOfItemsSideBySide == (listAxis == .vertical))
         }
 
@@ -324,7 +326,7 @@ extension HiddenWindowListTests {
             defer { list.close() }
             list.scroll(to: 3_000)
             list.waitUntilStill()
-            #expect(!list.state.hasWarnedOfItemsSideBySide)
+            #expect(list.state.itemsSideBySideCheck == nil && !list.state.hasWarnedOfItemsSideBySide)
         }
 
         @Test func aListThatChangesItsAxisLetsGoOfTheHeldCard() async throws {
