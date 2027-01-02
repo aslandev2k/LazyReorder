@@ -240,7 +240,8 @@ extension DragState {
         case heading(GroupID)
     }
 
-    /// The lists as they stood when a drag ended that closes a group, or that drops on a heading.
+    /// The lists as they stood when a drag ended that closes a group, that drops on a heading, or that makes a list lose its
+    /// place where its row of the place can not say where it was.
     struct ListsAtRelease {
         /// Each with what was seen in it, the nearest to the pointer first, and a group that closes in it.
         var lists: [(list: EdgeScroller.ScrolledList, seen: [(anchor: Anchor, y: CGFloat)], closing: GroupID?)] = []
@@ -248,19 +249,38 @@ extension DragState {
         var openedGroups: [GroupID] = []
         /// Whether the drop is on a heading.
         var isDropOnHeading = false
+        /// Whether the lists of the move are to be put back, see `captureListsAtRelease(dropOn:)`.
+        var putsBackListsThatLoseTheirPlace = false
         /// The list under the pointer.
         var dropList: EdgeScroller.ScrolledList?
     }
 
     /// Right before the drag is over.
-    /// - Returns: `nil` when nothing closes and no heading is dropped on: then the lists are not looked at.
+    ///
+    /// Where the items of a list from right to left change and what it holds differs in width, SwiftUI (macOS 27) shows its
+    /// start again. A drop between two rows of one list is put right by the row of its place, see `scrollToDroppedItem`.
+    /// There is none for an item that goes to another list, into an empty group, or out of a group it was alone in: such
+    /// lists are put back by what was seen at their start.
+    /// - Returns: `nil` when nothing closes, no heading is dropped on and no list from right to left is to be put back so:
+    ///   then the lists are not looked at.
     func captureListsAtRelease(dropOn target: Target?) -> ListsAtRelease? {
         var isDropOnHeading = false
         if case .heading = target { isDropOnHeading = true }
-        guard !groupsOpenedByDrag.isEmpty || isDropOnHeading, let overlay else { return nil }
-        var listsAtRelease = ListsAtRelease(openedGroups: Array(groupsOpenedByDrag.keys), isDropOnHeading: isDropOnHeading, dropList: overlay.edgeScroller.scrolledList)
+        guard let overlay else { return nil }
+        let source = overlay.edgeScroller.listTheItemWasTakenFrom
+        var putsBackLostPlace = false
+        if listDirection == .leftward, let target, let source, let destination = overlay.edgeScroller.currentList {
+            if case .emptyGroup = target { putsBackLostPlace = true }
+            putsBackLostPlace = putsBackLostPlace || source !== destination || heldGroupID.flatMap { items(of: $0)?.count } == 1
+        }
+        guard !groupsOpenedByDrag.isEmpty || isDropOnHeading || putsBackLostPlace else { return nil }
+        var listsAtRelease = ListsAtRelease(
+            openedGroups: Array(groupsOpenedByDrag.keys), isDropOnHeading: isDropOnHeading, putsBackListsThatLoseTheirPlace: putsBackLostPlace,
+            dropList: overlay.edgeScroller.scrolledList
+        )
         var lists: [NSScrollView] = []
-        for list in groupsOpenedByDrag.values.compactMap(\.list) + [overlay.edgeScroller.currentList].compactMap({ $0 }) where !lists.contains(where: { $0 === list }) {
+        let others = [overlay.edgeScroller.currentList, putsBackLostPlace ? source : nil].compactMap { $0 }
+        for list in groupsOpenedByDrag.values.compactMap(\.list) + others where !lists.contains(where: { $0 === list }) {
             lists.append(list)
         }
         let pointer = pointerInListSpace
@@ -279,7 +299,18 @@ extension DragState {
                 seen.append((.heading(group), place.frame))
             }
             // As near, the upper one: the order they are told in does not count.
-            seen.sort { (distance($0.frame), $0.frame.minY) < (distance($1.frame), $1.frame.minY) }
+            // Of a list that loses its place the first thing that is seen: what comes after an item that is taken out or put
+            // in goes on by it, as in a list that stands.
+            if putsBackLostPlace, groupsOpenedByDrag.isEmpty {
+                seen.sort { $0.frame.minY < $1.frame.minY }
+                // The held item was the first one seen: what comes after it takes its place.
+                if list === source, let record = heldItemID.flatMap({ rowRecords[$0] }), !record.isFrameOutdated, let taken = record.row, let first = seen.first,
+                   taken.frame.minY < first.frame.minY {
+                    seen[0].frame.origin.y = taken.frame.minY
+                }
+            } else {
+                seen.sort { (distance($0.frame), $0.frame.minY) < (distance($1.frame), $1.frame.minY) }
+            }
             let closing = seen.lazy.compactMap { one in
                 if case .row(_, let group) = one.anchor, self.groupsOpenedByDrag[group] != nil { group } else { nil }
             }.first ?? groupsOpenedByDrag.first { $0.value.list === list }?.key
@@ -291,12 +322,14 @@ extension DragState {
     /// Right after the groups that were open for the drag are closed, before that is drawn: each list is put where
     /// something that was seen is at the same height again. When all that was seen is gone, the heading of the group that
     /// closed is at the upper edge.
-    /// - Returns: `false` when there is nothing to put back: no group has closed.
+    /// The lists that lose their place for the move are put back also where no group has closed.
+    /// - Returns: `false` when there is nothing to put back.
     func restoreLists(_ listsAtRelease: ListsAtRelease) -> Bool {
         guard let overlay, let content = overlay.window?.contentView else { return false }
         content.layoutSubtreeIfNeeded()
         // One that the app has deleted closes nothing.
-        guard listsAtRelease.openedGroups.contains(where: { groupOrder.contains($0) && shownCount(of: $0) ?? 0 == 0 }) else { return false }
+        guard listsAtRelease.putsBackListsThatLoseTheirPlace || listsAtRelease.openedGroups.contains(where: { groupOrder.contains($0) && shownCount(of: $0) ?? 0 == 0 })
+        else { return false }
         for entry in listsAtRelease.lists {
             guard let viewport = overlay.edgeScroller.viewport(of: entry.list),
                   let (anchor, y) = entry.seen.first(where: { stillExists($0.anchor) }) ?? entry.closing.map({ (Anchor.heading($0), viewport.minY) })
@@ -330,6 +363,9 @@ extension DragState {
         if frame(of: anchor, inListAt: viewport) == nil, !scrollUntilAnchorIsBuilt(anchor, in: scrolledList, viewport, overlay, content) { return }
         // Again: the rows that a step builds may move it.
         for _ in 0..<3 {
+            // From right to left SwiftUI (macOS 27) can show the start again as such a list is scrolled: it is looked for once
+            // more then.
+            if listDirection == .leftward, frame(of: anchor, inListAt: viewport) == nil, !scrollUntilAnchorIsBuilt(anchor, in: scrolledList, viewport, overlay, content) { return }
             guard let frame = frame(of: anchor, inListAt: viewport), overlay.edgeScroller.scroll(scrolledList, by: frame.minY - y) else { return }
             content.layoutSubtreeIfNeeded()
         }
@@ -391,13 +427,18 @@ extension DragState {
 
     /// After a drop that closed a group or was on a heading: the item is seen, or, where its group does not show it,
     /// the heading of that.
-    func showDrop(of item: ItemID, in group: GroupID, _ listsAtRelease: ListsAtRelease) {
+    /// - Parameter expectedRow: where the item's row is when it is not built, beside one that is. `nil`: not known.
+    func showDrop(of item: ItemID, in group: GroupID, _ listsAtRelease: ListsAtRelease, expectedRow: CGRect? = nil) {
         guard let overlay, let content = overlay.window?.contentView, let scrolledList = listsAtRelease.dropList, let viewport = overlay.edgeScroller.viewport(of: scrolledList) else { return }
         let heading = frame(of: .heading(group), inListAt: viewport)
         if !isShowingRows(group) {
             guard let heading else { return scrollAnchor(.heading(group), to: viewport.minY, in: scrolledList, overlay, content) }
             overlay.edgeScroller.scrollToDroppedItem(heading, expectedTop: nil, in: scrolledList, excluding: heading)
         } else {
+            // A search goes further than the least that shows the item, so where its row should be comes first.
+            if frame(of: .row(item, in: group), inListAt: viewport) == nil, let expectedRow, overlay.edgeScroller.scrollToDroppedItem(expectedRow, expectedTop: nil, in: scrolledList) {
+                content.layoutSubtreeIfNeeded()
+            }
             // The app opened it in its move. In a long group the item can be far from the heading it was dropped on.
             if frame(of: .row(item, in: group), inListAt: viewport) == nil, !scrollUntilAnchorIsBuilt(.row(item, in: group), in: scrolledList, viewport, overlay, content) { return }
             if let row = frame(of: .row(item, in: group), inListAt: viewport) { overlay.edgeScroller.scrollToDroppedItem(row, expectedTop: nil, in: scrolledList) }

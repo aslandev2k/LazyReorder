@@ -5,12 +5,13 @@ extension View {
     ///
     /// For a view that is upright in the space: one place is told for each step of a scroll, so it is read once.
     ///
-    /// - Parameter listAxis: the way its list goes. The place is read at the edge at the end of that way, which is the one
-    ///   that moves while the app animates how long the view is.
-    func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, listAxis: Axis = .vertical, _ onChange: @escaping (DrawnPlace) -> Void) -> some View {
+    /// - Parameter listDirection: the way its list goes. The place is read at the edge at the end of that way, which is the
+    ///   one that moves while the app animates how long the view is. From right to left that is the left one, where
+    ///   `.trailing` is in the environment around this view.
+    func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, listDirection: ListDirection = .downward, _ onChange: @escaping (DrawnPlace) -> Void) -> some View {
         withEdgeProbes {
-            Color.clear.overlay(alignment: listAxis == .vertical ? .bottom : .trailing) {
-                DrawnEdge(listAxis: listAxis) { DrawnPlace(edge: $0, along: listAxis, in: .named(space), isInWindow: $0.bounds(of: .named(space)) == nil) } onChange: { onChange($0) }
+            Color.clear.overlay(alignment: listDirection == .downward ? .bottom : .trailing) {
+                DrawnEdge(listDirection: listDirection) { DrawnPlace(edge: $0, along: listDirection, in: .named(space), isInWindow: $0.bounds(of: .named(space)) == nil) } onChange: { onChange($0) }
             }
         }
     }
@@ -18,7 +19,7 @@ extension View {
     /// The same in the window, so also when what is around the view moves it.
     func onDrawnWindowPlaceChange(_ onChange: @escaping (DrawnPlace) -> Void) -> some View {
         withEdgeProbes {
-            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, along: .vertical, in: .global) } onChange: { onChange($0) } }
+            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, along: .downward, in: .global) } onChange: { onChange($0) } }
         }
     }
 
@@ -73,21 +74,26 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
         self.viewport = viewport
     }
 
-    /// - Parameter edge: of the view at its lower edge, or at its trailing one for a horizontal list.
-    fileprivate init(edge: GeometryProxy, along listAxis: Axis, in space: some CoordinateSpaceProtocol, isInWindow: Bool = false) {
+    /// - Parameter edge: of the view at its lower edge, or for a horizontal list at the one where its list goes on.
+    fileprivate init(edge: GeometryProxy, along listDirection: ListDirection, in space: some CoordinateSpaceProtocol, isInWindow: Bool = false) {
         self.isInWindow = isInWindow
         let own = edge.frame(in: .named(DrawnSpace())), end = edge.frame(in: space)
         // The points of the space in one of its own. The view at the edge always has a height.
         let scale = CGSize(width: own.width > 0 ? end.width / own.width : 1, height: own.height > 0 ? end.height / own.height : 1)
-        switch listAxis {
-        case .vertical:
+        switch listDirection {
+        case .downward:
             size = CGSize(width: own.width, height: own.maxY)
             let height = own.maxY * scale.height
             frame = CGRect(x: end.minX, y: end.maxY - height, width: end.width, height: height)
-        case .horizontal:
+        case .rightward:
             size = CGSize(width: own.maxX, height: own.height)
             let width = own.maxX * scale.width
             frame = CGRect(x: end.maxX - width, y: end.minY, width: width, height: end.height)
+        case .leftward:
+            // The view goes on to the right of this edge, up to where its space ends, which is told from here.
+            let right = edge.bounds(of: .named(DrawnSpace()))?.maxX ?? own.width
+            size = CGSize(width: right, height: own.height)
+            frame = CGRect(x: end.minX, y: end.minY, width: right * scale.width, height: end.height)
         }
         // Told in its own points, from its own corner.
         viewport = edge.bounds(of: .scrollView).map {
@@ -121,13 +127,13 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
 
 /// One point at an edge of a view.
 private struct DrawnEdge<Value: Equatable & Sendable>: View {
-    var listAxis = Axis.vertical
+    var listDirection = ListDirection.downward
     let read: @Sendable (GeometryProxy) -> Value
     let onChange: (Value) -> Void
 
     var body: some View {
         Color.clear
-            .frame(width: listAxis == .horizontal ? 1 : nil, height: listAxis == .vertical ? 1 : nil)
+            .frame(width: listDirection == .downward ? nil : 1, height: listDirection == .downward ? 1 : nil)
             .onGeometryChange(for: Value.self, of: read, action: onChange)
             .geometryGroup()
     }

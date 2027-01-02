@@ -16,7 +16,7 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -78,7 +78,7 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -133,7 +133,7 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -207,7 +207,7 @@ extension View {
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -254,7 +254,7 @@ extension View {
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -294,7 +294,7 @@ extension View {
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -325,7 +325,7 @@ extension View {
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
     ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
@@ -355,7 +355,7 @@ extension View {
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
     ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
@@ -388,7 +388,7 @@ extension View {
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
     ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
     ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
-    ///     height of a row holds there for its left side, its right side and its width.
+    ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
     ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
@@ -450,6 +450,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     @GestureState(initialValue: ActivePress(), reset: { activePress, _ in MainActor.assumeIsolated { activePress.end() } }) private var activePress
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.isScrollEnabled) private var isScrollEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
 
     /// A shaky click is less than this, in points.
     private static var minimumDragDistance: CGFloat { 4 }
@@ -486,7 +487,8 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     func body(content: Content) -> some View {
         // Not observed by any view, so it is safe to write here. Before the rows ask.
         let _ = state.updateGroupOrder(groupIDs)
-        let _ = state.updateListDirection(ListDirection(listAxis))
+        let listDirection = ListDirection(listAxis, in: layoutDirection)
+        let _ = state.updateListDirection(listDirection)
         let _ = state.onDragChange = onDragChange
         // Only kept here: a body never asks it, or SwiftUI would watch what it reads.
         let _ = state.updateAllowsMove(allowsMove)
@@ -494,7 +496,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
         content
             .environment(state)
             .environment(state.headings)
-            .environment(\.reorderListAxis, listAxis)
+            .environment(\.reorderListDirection, listDirection)
             // An animation of the app's own must not make a dropped item slide.
             .transaction {
                 guard state.areAnimationsDisabled else { return }
@@ -512,7 +514,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
             .onChange(of: showsDropPulse && !isMotionReduced, initial: true) { state.showsPulse = $1 }
             .onChange(of: isEnabled) { if !$1 { state.cancel() } }
             // What is held was taken from a list that went the other way.
-            .onChange(of: listAxis) { state.cancel() }
+            .onChange(of: listDirection) { state.cancel() }
             .onChange(of: isScrollEnabled, initial: true) { state.isScrollEnabled = $1 }
     }
 

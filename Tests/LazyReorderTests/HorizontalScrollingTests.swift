@@ -5,7 +5,7 @@ import Testing
 
 /// A card as wide as its item is high in a list from top to bottom, and 100 high. It is red where its item is marked, as one
 /// with a field is in the other lists, else white.
-private struct WideCard: View {
+struct WideCard: View {
     let item: Item
     let model: ListModel
 
@@ -15,10 +15,11 @@ private struct WideCard: View {
     }
 }
 
-private struct ScrollingCardList: View {
+struct ScrollingCardList: View {
     let model: ListModel
     let state: DragState<Int, Int>
     var margin: CGFloat = 0
+    var layoutDirection = LayoutDirection.leftToRight
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -34,6 +35,7 @@ private struct ScrollingCardList: View {
             groupIDs: model.groups.map(\.id), listAxis: .horizontal, showsDropPulse: false, move: { model.moves.append($0); model.onMove(model, $0) }, preview: nil, state: state
         ))
         .tint(Color(red: 0, green: 1, blue: 0))
+        .environment(\.layoutDirection, layoutDirection)
     }
 }
 

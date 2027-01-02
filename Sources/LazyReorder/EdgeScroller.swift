@@ -12,6 +12,8 @@ final class EdgeScroller: NSObject {
     private weak var overlay: NSView?
     /// The way the lists go.
     var listDirection = ListDirection.downward
+    /// For lists that run from right to left, see ``viewport(told:)``: how wide each scroll view is seen.
+    private var toldWidths: [ObjectIdentifier: CGFloat] = [:]
     private weak var listUnderPointer: NSScrollView? {
         didSet {
             guard listUnderPointer !== oldValue else { return }
@@ -65,6 +67,9 @@ final class EdgeScroller: NSObject {
     /// The scroll view of the list under the pointer.
     var currentList: NSScrollView? { listUnderPointer }
 
+    /// The scroll view of the list the item was taken from.
+    var listTheItemWasTakenFrom: NSScrollView? { firstList }
+
     /// An item is taken here. The first point of a drag calls it too, if nobody did.
     func findFirstList(at start: CGPoint, viewports: () -> [CGRect]) {
         guard !hasLookedForFirstList else { return }
@@ -113,7 +118,7 @@ final class EdgeScroller: NSObject {
         guard let overlay, let list = isInFirstList ? firstList : listUnderPointer else { return nil }
         let height = contentHeight(of: list), clip = list.contentView
         guard height > 0 else { return nil }
-        return (y - listDirection.toListSpace(overlay.convert(clip.bounds, from: clip)).minY + listDirection.toListSpace(clip.bounds).minY, height)
+        return (y - listDirection.toListSpace(overlay.convert(clip.bounds, from: clip)).minY + listDirection.toListSpace(clip.bounds).minY - start(of: list), height)
     }
 
     /// Where the list under the pointer is seen, with its margins.
@@ -310,7 +315,36 @@ final class EdgeScroller: NSObject {
 
     /// Where the rows of a list say that it is seen: not under a toolbar, and without its margins.
     /// - Returns: `nil` when it is not in the window any more.
-    private func viewport(of list: NSScrollView) -> CGRect? { area(of: list, excluding: list.contentInsets) }
+    private func viewport(of list: NSScrollView) -> CGRect? {
+        guard var area = area(of: list, excluding: list.contentInsets) else { return nil }
+        // From right to left the room a short list leaves is in its inset: how wide it is seen, its rows said.
+        if listDirection == .leftward, let width = toldWidths[ObjectIdentifier(list)] { area.size.height = width }
+        return area
+    }
+
+    /// Where a list that runs from right to left is seen, from where its rows say it is. When all it holds is narrower
+    /// than it, SwiftUI (macOS 27) tells them a place further right, by the room that is left, and keeps that room in the
+    /// inset of the list at its left: so the end at the right is the scroll view's, and the width the rows'.
+    /// - Parameter told: in the points of the container, as drawn.
+    /// - Returns: `told` for any other list, and where the scroll view is not found.
+    func viewport(told: CGRect) -> CGRect {
+        guard listDirection == .leftward else { return told }
+        guard let overlay, let content = overlay.window?.contentView else { return told }
+        // At the left end of what is told lies what the list holds, also where it is told too far right.
+        let hit = content.hitTest(overlay.convert(CGPoint(x: told.minX + 1, y: told.midY), to: content.superview))
+        var next = (hit as? NSScrollView) ?? hit?.enclosingScrollView
+        while let one = next, !overlay.isDescendant(of: one) {
+            let all = overlay.convert(one.contentView.bounds, from: one.contentView), covered = one.contentInsets
+            let right = all.maxX - covered.right
+            if abs(all.minY + covered.top - told.minY) <= 1, abs(all.height - covered.top - covered.bottom - told.height) <= 1,
+               told.minX < right - 1, told.minX > right - told.width - 1 {
+                toldWidths[ObjectIdentifier(one)] = told.width
+                return CGRect(x: right - told.width, y: told.minY, width: told.width, height: told.height)
+            }
+            next = one.enclosingScrollView
+        }
+        return told
+    }
 
     /// The same with its margins.
     private func viewportWithMargins(of list: NSScrollView) -> CGRect? {
@@ -358,7 +392,7 @@ final class EdgeScroller: NSObject {
         /// Where it is seen, without its margins.
         let viewport: CGRect
         /// Where it is scrolled to now.
-        var currentOffset: CGFloat { listDirection.toListSpace(scrollView.contentView.bounds).minY }
+        var currentOffset: CGFloat { EdgeScroller.offset(of: scrollView, listDirection) }
     }
 
     /// The list under the pointer with where it is scrolled to: what is asked later is told from here.
@@ -366,7 +400,7 @@ final class EdgeScroller: NSObject {
 
     /// `nil`: it is not in the window any more.
     func scrolledList(of list: NSScrollView) -> ScrolledList? {
-        viewport(of: list).map { ScrolledList(scrollView: list, listDirection: listDirection, initialOffset: listDirection.toListSpace(list.contentView.bounds).minY, viewport: $0) }
+        viewport(of: list).map { ScrolledList(scrollView: list, listDirection: listDirection, initialOffset: Self.offset(of: list, listDirection), viewport: $0) }
     }
 
     /// Scrolls the list of a drop by about so far, to a whole pixel and not past its start or end. No row need be built
@@ -384,6 +418,19 @@ final class EdgeScroller: NSObject {
 
     /// Where the list of a drop is seen now, without its margins: the app may have put a bar beside it since the release.
     func viewport(of list: ScrolledList) -> CGRect? { viewport(of: list.scrollView) }
+
+    /// Where all a list holds begins, in list space: at 0, but for one that runs from right to left, which begins as far
+    /// below 0 as it is wide.
+    private func start(of list: NSScrollView) -> CGFloat { Self.start(of: list, listDirection) }
+
+    private static func start(of list: NSScrollView, _ listDirection: ListDirection) -> CGFloat {
+        listDirection == .leftward ? -(list.documentView?.frame.width ?? 0) : 0
+    }
+
+    /// How far a list is scrolled from its start.
+    private static func offset(of list: NSScrollView, _ listDirection: ListDirection) -> CGFloat {
+        listDirection.toListSpace(list.contentView.bounds).minY - start(of: list, listDirection)
+    }
 
     /// The height of all the list of a drop holds, as SwiftUI guesses it now.
     func contentHeight(of list: ScrolledList) -> CGFloat { contentHeight(of: list.scrollView) }

@@ -4,16 +4,17 @@ import Testing
 @testable import LazyReorder
 
 /// What the taps on the cards told.
-private final class CardTaps { var ids: [Int] = [] }
+final class CardTaps { var ids: [Int] = [] }
 
-@Observable private final class CardListSettings {
+@Observable final class CardListSettings {
     var listAxis: Axis
+    var layoutDirection = LayoutDirection.leftToRight
     init(_ listAxis: Axis) { self.listAxis = listAxis }
 }
 
 /// A card 100 high, or 60, 80 or 100 high where the cards differ. Item 1 is red, the others are white. Card 2 takes a
 /// double click, the others a click.
-private struct Card: View {
+struct Card: View {
     let item: Item
     let width: CGFloat
     let taps: CardTaps
@@ -31,7 +32,7 @@ private struct Card: View {
     }
 }
 
-private struct CardList: View {
+struct CardList: View {
     let model: ListModel
     let state: DragState<Int, Int>
     let settings: CardListSettings
@@ -54,12 +55,14 @@ private struct CardList: View {
             preview: nil, state: state
         ))
         .tint(Color(red: 0, green: 1, blue: 0))
+        .environment(\.layoutDirection, settings.layoutDirection)
     }
 }
 
-/// A list from left to right in a window of 300 by 400 that lies beside every screen, with mouse events. As it is here by
-/// default its cards are 60 wide with 8 between them, halfway down: card `i` is from `68 * i` on, from 150 to 250 high.
-private struct MouseDrivenCardList {
+/// A horizontal list in a window of 300 by 400 that lies beside every screen, with mouse events. As it is here by default
+/// it runs from left to right, and its cards are 60 wide with 8 between them, halfway down: card `i` is from `68 * i` on,
+/// from 150 to 250 high. From right to left all of that is mirrored.
+struct MouseDrivenCardList {
     let model: ListModel
     let window: MouseDrivenWindow
     let settings: CardListSettings
@@ -68,12 +71,13 @@ private struct MouseDrivenCardList {
 
     init(
         listAxis: Axis = .horizontal, lockedItemID: Int? = nil, cardWidth: CGFloat = 60, spacing: CGFloat = 8, hasHandles: Bool = false, showsDropPulse: Bool = false,
-        hasCardsOfManyHeights: Bool = false, allowsMove: ((Item, LazyReorderMove<Int, Int>) -> Bool)? = nil
+        hasCardsOfManyHeights: Bool = false, allowsMove: ((Item, LazyReorderMove<Int, Int>) -> Bool)? = nil, layoutDirection: LayoutDirection = .leftToRight, cardCount: Int = 40
     ) async throws {
-        let model = ListModel([ItemGroup(id: 0, items: (0..<40).map { Item(id: $0, isLocked: $0 == lockedItemID) })])
+        let model = ListModel([ItemGroup(id: 0, items: (0..<cardCount).map { Item(id: $0, isLocked: $0 == lockedItemID) })])
         let settings = CardListSettings(listAxis), state = DragState<Int, Int>(), taps = self.taps
         self.model = model
         self.settings = settings
+        settings.layoutDirection = layoutDirection
         window = MouseDrivenWindow(state) {
             CardList(
                 model: model, state: state, settings: settings, taps: taps, cardWidth: cardWidth, spacing: spacing, hasHandles: hasHandles, showsDropPulse: showsDropPulse,

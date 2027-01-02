@@ -27,15 +27,15 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
     let content: () -> Content
     @State private var record = EmptyGroupRecord<ItemID, GroupID>()
     @Environment(\.reorderLook) private var look
-    @Environment(\.reorderListAxis) private var listAxis
+    @Environment(\.reorderListDirection) private var listDirection
 
     var body: some View {
         // Not observed by any view, so it is safe to write here.
         let _ = record.look = look
         Group(subviews: content()) { views in
-            if views.isEmpty { ClearSpace(listAxis: listAxis, rowHeight: groupRecord.seenRowHeight) } else { views }
+            if views.isEmpty { ClearSpace(listDirection: listDirection, rowHeight: groupRecord.seenRowHeight) } else { views }
         }
-        .onDrawnPlaceChange(in: ContainerSpace(), listAxis: listAxis) { place in
+        .onDrawnPlaceChange(in: ContainerSpace(), listDirection: listDirection) { place in
             state?.placed(EmptyGroupFrame(group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
         }
         .onAppear {
@@ -51,14 +51,14 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
 /// as high as it is wide in a list that has had none. Rows that take what they are offered are seen no higher than this
 /// space offered them.
 private struct ClearSpace: View {
-    let listAxis: Axis
+    let listDirection: ListDirection
     let rowHeight: SeenRowHeight
 
     /// How far it goes along the list: enough to drop on.
     private let sizeAlongList: CGFloat = 32
 
     var body: some View {
-        if listAxis == .vertical {
+        if listDirection == .downward {
             Color.clear.frame(height: sizeAlongList)
         } else {
             Color.clear.frame(width: sizeAlongList).frame(idealHeight: rowHeight.height ?? sizeAlongList)

@@ -21,7 +21,7 @@ About 1 minute. A list from left to right: its line, picture, pulse, clicks, loc
 scrolling at the edges and after a drop, its groups and empty groups, several of them in one container, and its
 headings: pinned ones, closed groups and the pulse around a heading.
 
-    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/|HorizontalScrollingTests/|HorizontalGroupsTests/|HorizontalHeadingsTests/)'
+    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/|HorizontalScrollingTests/|HorizontalGroupsTests/|HorizontalHeadingsTests/|HorizontalRightToLeftTests/)'
 
 ### press
 

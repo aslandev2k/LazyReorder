@@ -14,7 +14,10 @@ nonisolated enum ListDirection: Equatable, Sendable, CaseIterable {
     /// From right to left: turned so that the list goes on toward greater values, also below 0.
     case leftward
 
-    init(_ listAxis: Axis) { self = listAxis == .vertical ? .downward : .rightward }
+    /// - Parameter layoutDirection: of the text around the container. A vertical list goes downward either way.
+    init(_ listAxis: Axis, in layoutDirection: LayoutDirection = .leftToRight) {
+        self = listAxis == .vertical ? .downward : layoutDirection == .rightToLeft ? .leftward : .rightward
+    }
 
     func toListSpace(_ point: CGPoint) -> CGPoint {
         switch self {
@@ -66,6 +69,6 @@ nonisolated enum ListDirection: Equatable, Sendable, CaseIterable {
 }
 
 extension EnvironmentValues {
-    /// The `listAxis` of the container a view is in.
-    @Entry var reorderListAxis = Axis.vertical
+    /// The way the lists of the container a view is in go.
+    @Entry var reorderListDirection = ListDirection.downward
 }

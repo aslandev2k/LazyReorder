@@ -4,7 +4,7 @@ import Testing
 @testable import LazyReorder
 
 /// What the app of a list says of its groups, and what it is told.
-@Observable private final class HeadingApp {
+@Observable final class HeadingApp {
     /// The groups the app has open. `nil`: no group opts in.
     var openGroupIDs: Set<Int>?
     @ObservationIgnored var opensGroupAfter: Duration?
@@ -28,9 +28,9 @@ import Testing
 
 private let blue = Color(red: 0, green: 0, blue: 1), red = Color(red: 1, green: 0, blue: 0), green = Color(red: 0, green: 1, blue: 0)
 
-/// Lists from left to right, each 120 high, with 20 between them. A heading is a blue column 36 wide that stays at the
-/// left edge, and a card is 40 wide and 100 high, halfway down.
-private struct HeadedCardLists: View {
+/// Horizontal lists, from left to right where nothing else is said, each 120 high, with 20 between them. A heading is a
+/// blue column 36 wide that stays at the edge where its list starts, and a card is 40 wide and 100 high, halfway down.
+struct HeadedCardLists: View {
     let model: ListModel
     let state: DragState<Int, Int>
     let app: HeadingApp
@@ -38,6 +38,7 @@ private struct HeadedCardLists: View {
     let lists: [[Int]]
     let margin: CGFloat
     let showsDropPulse: Bool
+    var layoutDirection = LayoutDirection.leftToRight
 
     var body: some View {
         VStack(spacing: 20) {
@@ -51,6 +52,7 @@ private struct HeadedCardLists: View {
         .lazyReorderHeadingBehavior(opensGroupAfter: app.opensGroupAfter, closesGroup: app.closesGroup)
         .tint(green)
         .environment(\._accessibilityReduceMotion, false)
+        .environment(\.layoutDirection, layoutDirection)
     }
 
     private func list(_ groupIDs: [Int]) -> some View {
@@ -104,18 +106,23 @@ private struct HeadedCardLists: View {
 }
 
 /// Such lists in a window of 300 by 400 that lies beside every screen, with mouse events.
-private struct HeadedBoard {
+struct HeadedBoard {
     let model: ListModel
     let app: HeadingApp
     let window: MouseDrivenWindow
     var state: DragState<Int, Int> { window.state }
+    private let listDirection: ListDirection
 
-    init(_ model: ListModel, app: HeadingApp = HeadingApp(), lists: [[Int]]? = nil, margin: CGFloat = 0, showsDropPulse: Bool = false) async throws {
+    init(
+        _ model: ListModel, app: HeadingApp = HeadingApp(), lists: [[Int]]? = nil, margin: CGFloat = 0, showsDropPulse: Bool = false,
+        layoutDirection: LayoutDirection = .leftToRight
+    ) async throws {
+        listDirection = ListDirection(.horizontal, in: layoutDirection)
         let state = DragState<Int, Int>(), lists = lists ?? [model.groups.map(\.id)]
         self.model = model
         self.app = app
         window = MouseDrivenWindow(state) {
-            HeadedCardLists(model: model, state: state, app: app, lists: lists, margin: margin, showsDropPulse: showsDropPulse)
+            HeadedCardLists(model: model, state: state, app: app, lists: lists, margin: margin, showsDropPulse: showsDropPulse, layoutDirection: layoutDirection)
         }
         try await window.waitUntilStill()
     }
@@ -181,10 +188,10 @@ private struct HeadedBoard {
     }
 
     /// Where a card and a heading stand on screen, as the library knows it.
-    func card(_ id: Int) -> CGRect? { state.rowRecords[id]?.row.map { ListDirection.rightward.fromListSpace($0.frame) } }
+    func card(_ id: Int) -> CGRect? { state.rowRecords[id]?.row.map { listDirection.fromListSpace($0.frame) } }
 
     func heading(_ group: Int) -> CGRect? {
-        state.headings.records.values.first { $0.groupID == group }?.heading.map { ListDirection.rightward.fromListSpace($0.frame) }
+        state.headings.records.values.first { $0.groupID == group }?.heading.map { listDirection.fromListSpace($0.frame) }
     }
 
     func picture() -> NSBitmapImageRep { HiddenWindowList.renderedImage(of: window.host) }

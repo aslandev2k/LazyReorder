@@ -28,7 +28,7 @@ import SwiftUI
 /// reaches no row that lies under it, also where the heading shows nothing, and nothing else that lies behind the rows.
 ///
 /// In a horizontal list a heading is a column, as high as the list offers or as its content, and one that stays in view
-/// does so at the left edge: read "left edge" for "upper edge" here, and "right of it" for "right below it".
+/// does so at the left edge: read "left edge" for "upper edge" here, and "right of it" for "right below it". Where text runs from right to left, left and right change places.
 ///
 /// A heading that is not wrapped is not known: a press or a drop on it means what lies under it.
 public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: View {
@@ -38,7 +38,7 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
     @Environment(HeadingRegistry<GroupID>.self) private var registry: HeadingRegistry<GroupID>?
     @Environment(\.headingSettings) private var settings
     @Environment(\.reorderLook) private var look
-    @Environment(\.reorderListAxis) private var listAxis
+    @Environment(\.reorderListDirection) private var listDirection
 
     /// The heading of one group of a list.
     /// - Parameters:
@@ -73,8 +73,8 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
         let state = LazyReorderHeadingState(status: headed)
         // As one view, also when the app gives two: each would tell of a place of its own.
         VStack(spacing: 0) { content(state) }
-            .background { ClickBarrier() }
-            .onDrawnPlaceChange(in: ContainerSpace(), listAxis: listAxis) { place in
+            .background { ClickBarrier(upperEdgeState: record.upperEdgeState) }
+            .onDrawnPlaceChange(in: ContainerSpace(), listDirection: listDirection) { place in
                 registry?.placed(HeadingFrame(frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
             }
             .onAppear { registry?.appeared(record) }
@@ -95,17 +95,21 @@ extension LazyReorderHeading where GroupID == LazyReorderSingleGroup {
 ///
 /// On at the upper edge of the list, also at its very start: that a row lies under the heading is not known here. Off
 /// further down: no row lies under it there, and the app may have something behind it. In list space, see
-/// ``ListDirection``: in a horizontal list the upper edge is the left one.
+/// ``ListDirection``: in a horizontal list the upper edge is the left one, the right one where text runs from right to left.
 /// A view of its own, so that the app's heading is not evaluated when this changes.
+///
+/// From right to left SwiftUI tells a short list to be seen further right than it is, see ``EdgeScroller/viewport(told:)``:
+/// there it is taken from the place of the heading as the drag has it.
 private struct ClickBarrier: View {
+    let upperEdgeState: UpperEdgeState
     @State private var isAtUpperEdge = false
-    @Environment(\.reorderListAxis) private var listAxis
+    @Environment(\.reorderListDirection) private var listDirection
 
     var body: some View {
-        let direction = ListDirection(listAxis)
+        let direction = listDirection
         Color.clear
             .contentShape(.rect)
-            .allowsHitTesting(isAtUpperEdge)
+            .allowsHitTesting(direction == .leftward ? upperEdgeState.isAtUpperEdge : isAtUpperEdge)
             .onGeometryChange(for: Bool.self) { heading in
                 heading.bounds(of: .scrollView).map {
                     HeadingCover.isAtUpperEdge(direction.toListSpace(CGRect(origin: .zero, size: heading.size)), of: direction.toListSpace($0))
@@ -134,6 +138,17 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
     var heading: HeadingFrame?
     /// As `RowRecord` has it: `heading` is counted from it.
     var frameInWindow: HeadingFrame?
+    let upperEdgeState = UpperEdgeState()
+
+    func updateIsAtUpperEdge() {
+        let isAtUpperEdge = heading.flatMap { place in place.viewport.map { HeadingCover.isAtUpperEdge(place.frame, of: $0) } } ?? false
+        if upperEdgeState.isAtUpperEdge != isAtUpperEdge { upperEdgeState.isAtUpperEdge = isAtUpperEdge }
+    }
+}
+
+/// Whether a heading of a list that runs from right to left stands where one that stays in view does.
+@Observable final class UpperEdgeState {
+    var isAtUpperEdge = false
 }
 
 /// Where the headings tell of themselves. A heading knows no type of item, so it can't ask for the drag itself: the
@@ -214,6 +229,15 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
         record.heading = listDirection.toListSpace(place)
         record.frameInWindow = isInWindow ? place : nil
         didChange?(record)
+        guard listDirection == .leftward else { return }
+        record.updateIsAtUpperEdge()
+        // The first place can be told before the list is on screen, and then where the list is seen is not put right.
+        guard !record.upperEdgeState.isAtUpperEdge else { return }
+        DispatchQueue.main.async { [weak self, weak record] in
+            guard let self, let record else { return }
+            didChange?(record)
+            record.updateIsAtUpperEdge()
+        }
     }
 
     func disappeared(_ record: HeadingRecord<GroupID>) {

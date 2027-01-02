@@ -196,8 +196,9 @@ ScrollView {
   fixed height (32 points while it has seen none), but items that take the height they are offered, such as text that
   wraps, can be pressed flat. Give such a list a height.
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
-  one below, in a horizontal list its left and its right half. A heading that lies over rows is another matter, see
-  below, and so is that of a group that is closed or empty and [takes the item](#closed-and-empty-groups).
+  one below, in a horizontal list its left and its right half, the other way round where text runs from right to left. A
+  heading that lies over rows is another matter, see below, and so is that of a group that is closed or empty and
+  [takes the item](#closed-and-empty-groups).
 - `move.destination.groupID` is the group the item was dropped into, `move.source.groupID` the one it came from.
 
 ## Headings
@@ -256,7 +257,8 @@ ScrollView {
   view a drop on its halves means what is said under [Groups](#groups).
 - All of this holds in a horizontal list, a `LazyHStack`, turned by a quarter. A heading is a column there, as high as
   the list offers or as its content, and one that stays in view stays at the left edge: read "left edge" for "upper edge",
-  "right of it" for "right below it", "near its left side" for "near its top" and "lower" for "narrower".
+  "right of it" for "right below it", "near its left side" for "near its top" and "lower" for "narrower". Where text runs
+  from right to left, "left" and "right" change places there.
 
 ## Closed and empty groups
 
@@ -1025,7 +1027,9 @@ Not in the first version: grids, iOS and dragging several items at once. The lib
 nothing by keyboard or VoiceOver: your app can, see [Without dragging](#without-dragging).
 It also saves nothing and keeps nothing for the next start of your app, see [Saving the new order](#saving-the-new-order).
 
-A horizontal list (`listAxis: .horizontal`) is not made for text that runs from right to left yet.
+A horizontal list (`listAxis: .horizontal`) starts at the right where text runs from right to left. SwiftUI (macOS 27)
+is not steady there with items of different widths: it shows the start of the list again when your app changes the items,
+and it can jump while the list is scrolled. After a drop the library puts the list back.
 
 What a list has to keep to:
 
@@ -1047,6 +1051,8 @@ What a list has to keep to:
 - **`scrollDisabled` after `lazyReorderContainer`.** Directly on the `ScrollView` it is not seen by the library, and the
   list still scrolls at its edges.
 - **`disabled` after `lazyReorderContainer`**, or `isEnabled: false`. Directly on the `ScrollView` it does not stop a drag.
+- **No horizontal list whose text runs another way than around the container.** Set `layoutDirection` around
+  `lazyReorderContainer`, or on a view above it, not on a list inside.
 - **No list, group or row that is turned or mirrored inside the container**, with `rotationEffect` or a negative
   `scaleEffect`. What is inside a row may be, a handle too.
 - **No padding around the stack of a list that may be empty.** With padding only the space of the empty group takes an
@@ -1095,7 +1101,9 @@ struct PressedRow: View {
   the rows after the line stay where they were. Where SwiftUI keeps those before it still instead, the item lands at the
   line, and the list moves by the least that shows it.
 - When rows in any list of the container had different heights since it was shown, a far scroll that your app makes
-  directly in the move, or directly in `onChange` of your data, can be taken back. Queue it in the move instead, with
+  directly in the move, or directly in `onChange` of your data, can be taken back. In a horizontal list from right to left
+  so can a near one, and after a drop into another list, into an empty group, or of the only item of its group any such
+  scroll, whatever the widths. Queue it in the move instead, with
   `DispatchQueue.main.async { proxy.scrollTo(move.itemID) }` or `Task { proxy.scrollTo(move.itemID) }`. The library turns
   animations off until the drop is drawn, so for an animated scroll wait a moment first:
   `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.itemID) } }`.

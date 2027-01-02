@@ -176,7 +176,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
     let canDrag: Bool
     let state: DragState<ItemID, GroupID>?
     @Environment(\.reorderLook) private var look
-    @Environment(\.reorderListAxis) private var listAxis
+    @Environment(\.reorderListDirection) private var listDirection
 
     func body(content: Content) -> some View {
         // A row that is built while its item is held is dimmed in its first frame.
@@ -193,7 +193,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
             .coordinateSpace(.named(RowSpace()))
             // Only a dimmed row asks, so only that one is evaluated when the app says another opacity.
             .opacity(isDimmed ? look?.heldRowOpacityInList ?? 0.4 : 1)
-            .onDrawnPlaceChange(in: ContainerSpace(), listAxis: listAxis) { place in
+            .onDrawnPlaceChange(in: ContainerSpace(), listDirection: listDirection) { place in
                 guard let group = record.groupID else { return }
                 record.size = place.size
                 state?.placed(RowFrame(id: id, group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)

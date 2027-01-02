@@ -723,11 +723,13 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     /// Counts a place that was told in the window from the container, as that is drawn now. Until the container has told
     /// where it is, the place stays as it was told.
     private func convertToContainer(_ record: Record) {
+        defer { correctViewport(of: record) }
         guard let frameInWindow = record.frameInWindow, let row = record.row, let containerPlace else { return }
         record.row = listDirection.toListSpace(RowFrame(id: row.id, group: row.group, frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow)))
     }
 
     private func convertToContainer(_ record: EmptyGroupRecord<ItemID, GroupID>) {
+        defer { correctViewport(of: record) }
         guard let frameInWindow = record.frameInWindow, let emptyGroup = record.emptyGroup, let containerPlace else { return }
         var new = listDirection.toListSpace(EmptyGroupFrame(group: emptyGroup.group, frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow)))
         (new.listContentSize, new.previousHeights) = (emptyGroup.listContentSize, emptyGroup.previousHeights)
@@ -735,8 +737,34 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     }
 
     private func convertToContainer(_ record: HeadingRecord<GroupID>) {
+        defer { correctViewport(of: record) }
         guard let frameInWindow = record.frameInWindow, let containerPlace else { return }
         record.heading = listDirection.toListSpace(HeadingFrame(frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow)))
+    }
+
+    /// SwiftUI tells the rows of a list that runs from right to left where it is seen, and for a short list not where
+    /// that is: see ``EdgeScroller/viewport(told:)``.
+    private func correctViewport(of record: Record) {
+        guard listDirection == .leftward, let row = record.row, let viewport = row.viewport else { return }
+        record.row = RowFrame(id: row.id, group: row.group, frame: row.frame, viewport: corrected(viewport))
+    }
+
+    private func correctViewport(of record: EmptyGroupRecord<ItemID, GroupID>) {
+        guard listDirection == .leftward, let space = record.emptyGroup, let viewport = space.viewport else { return }
+        var new = EmptyGroupFrame(group: space.group, frame: space.frame, viewport: corrected(viewport))
+        (new.listContentSize, new.previousHeights) = (space.listContentSize, space.previousHeights)
+        record.emptyGroup = new
+    }
+
+    private func correctViewport(of record: HeadingRecord<GroupID>) {
+        guard listDirection == .leftward, let heading = record.heading, let viewport = heading.viewport else { return }
+        record.heading = HeadingFrame(frame: heading.frame, viewport: corrected(viewport))
+    }
+
+    /// - Parameter viewport: in list space, as what is given back.
+    private func corrected(_ viewport: CGRect) -> CGRect {
+        guard let edges = overlay?.edgeScroller else { return viewport }
+        return listDirection.toListSpace(edges.viewport(told: listDirection.fromListSpace(viewport)))
     }
 
     /// A heading came, went or moved: it may lie over another part of its list now.
@@ -1134,6 +1162,12 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         // A press that comes before the last release is all done.
         pendingFinish?.run()
         pressNumber += 1
+        // What was told before the list was on screen, or before AppKit had it, may not be right yet.
+        if listDirection == .leftward {
+            for record in rowRecords.values { correctViewport(of: record) }
+            for record in emptyGroups.values { correctViewport(of: record) }
+            for record in headings.records.values { correctViewport(of: record) }
+        }
         let listStart = listDirection.toListSpace(start)
         guard containerBounds?.contains(start) ?? true, overlay?.otherButtonFilter.isAnyDown != true, !isHeading(at: listStart),
               let (id, record) = rowRecords.first(where: { $0.value.row?.isUnder(listStart) == true }) ?? rowInMargin(at: listStart), let row = record.row,
@@ -1648,7 +1682,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
             after.action = { [weak self] in
                 // A drop on a heading where nothing closes leaves the list where it is, as any drop does.
                 if let listsAtRelease, self?.restoreLists(listsAtRelease) == true || listsAtRelease.isDropOnHeading {
-                    self?.showDrop(of: heldItemID, in: made.destination.groupID, listsAtRelease)
+                    let expectedRow = listsAtRelease.putsBackListsThatLoseTheirPlace ? landing.flatMap { self?.estimatedRowFrame($0) } : nil
+                    self?.showDrop(of: heldItemID, in: made.destination.groupID, listsAtRelease, expectedRow: expectedRow)
                 } else if let landing {
                     self?.scrollToDroppedItem(landing)
                 }
@@ -1941,14 +1976,25 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         func now() -> CGRect? { rowRecords[landing.itemID]?.row?.frame ?? estimatedRowFrame(landing) }
         // The app may have put the item somewhere else, or have left it where it was.
         guard let index = currentIndex(of: landing) else { return }
+        // Among rows of one height SwiftUI does not lose the place of a list. From right to left a heading, as wide as it
+        // is, makes it lose it too.
+        let canLosePlace = landing.hasUnevenRows || listDirection == .leftward && !headings.headingFrames.isEmpty
+        // A list from right to left that shows its start again, and stood within a view of it: SwiftUI (macOS 27) lost its
+        // place, see `captureListsAtRelease(dropOn:)`. It goes back by its offset, and the rows up to there are built on
+        // the way, as in a list that kept it. Further on the place is searched below.
+        if listDirection == .leftward, canLosePlace, landing.list.initialOffset > 0.5, landing.list.initialOffset < landing.list.viewport.height,
+           overlay.edgeScroller.end(of: landing.list) == -1, isDropTheOnlyChange(landing) {
+            overlay.edgeScroller.scroll(landing.list, by: landing.list.initialOffset - landing.list.currentOffset)
+            content.layoutSubtreeIfNeeded()
+        }
         // In a list that stands the row of the place is still built, or the item.
         var wasLost = false
-        // Among rows of one height SwiftUI does not lose it, so there a list that shows another part was scrolled by the
-        // app.
-        if case .beside(let place) = landing.target, landing.isFromAbove != nil, landing.hasUnevenRows, rowRecords[place.rowID]?.row == nil, rowRecords[landing.itemID]?.row == nil,
+        // Where the list can not have lost it, one that shows another part was scrolled by the app.
+        if case .beside(let place) = landing.target, landing.isFromAbove != nil, canLosePlace, rowRecords[place.rowID]?.row == nil, rowRecords[landing.itemID]?.row == nil,
            // One that went to its start or end as the move was made is taken for sent there by the app. A jump near the end
-           // of a list can end there too, and is then left.
-           overlay.edgeScroller.end(of: landing.list).map({ $0 == landing.listEnd }) ?? true, isDropTheOnlyChange(landing) {
+           // of a list can end there too, and is then left. From right to left it is to its start that SwiftUI (macOS 27)
+           // jumps when the items of a lazy list with uneven widths change: that one is not left.
+           overlay.edgeScroller.end(of: landing.list).map({ $0 == landing.listEnd || $0 == -1 && listDirection == .leftward }) ?? true, isDropTheOnlyChange(landing) {
             guard restoreLostPlace(landing, to: place, index: index, in: overlay, content) else { return }
             wasLost = true
         }
