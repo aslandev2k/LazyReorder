@@ -191,7 +191,10 @@ ScrollView {
   own. With the same one, or none, only the rows of one of them can be dragged. A debug build says so when it is tried.
 - `empty:` is what a group shows while it has no items. An item can be dropped on it, and its
   background changes then, as wide as the view is. Left out, or with nothing inside, it is a clear
-  space 32 points high.
+  space 32 points high. In a horizontal list that space is 32 points wide and as high as the list offers. A list that
+  takes its height from what it holds takes it from its first view: where that is this space, it is as high as items of a
+  fixed height, but items that take the height they are offered, such as text that wraps, can be pressed flat. Give such
+  a list a height.
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
   one below. A heading that lies over rows is another matter, see below, and so is that of a group that is closed or
   empty and [takes the item](#closed-and-empty-groups).
@@ -664,11 +667,39 @@ struct LitRows: View {
 
 - `row.dropLineEdge` is the edge of the row with the line, `.top` or `.bottom`, and `nil` where the line is not at it.
   It is set exactly while the line stands at this row, also at the item's own place. In a horizontal list it is always
-  `nil`.
+  `nil`: there ask `row.dropLineHorizontalEdge`.
+- `row.dropLineHorizontalEdge` is the same for a horizontal list: `.leading` where the line is before the item,
+  `.trailing` where it is after it, in reading direction. In a vertical list it is always `nil`.
 - `row.isNearestToPointer` says the pointer means a place beside this row, also where the item is refused there and no
   line shows. Only one row is told: the one whose half the pointer is in, or else the nearest of its list.
 - An `overlay` needs `.allowsHitTesting(false)`, or the row takes no click. A `background` is not seen behind a row with a
   fill of its own.
+
+In a horizontal list, a bar at the side of a row where the line is:
+
+```swift
+struct LitCards: View {
+    @State private var items = parts[0].items
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack {
+                LazyReorderForEach(items) { item in
+                    Row(item: item).overlay {
+                        LazyReorderRowReader { row in
+                            Color.clear.overlay(alignment: row.dropLineHorizontalEdge == .trailing ? .trailing : .leading) {
+                                if row.dropLineHorizontalEdge != nil { Color.blue.frame(width: 4) }
+                            }
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, listAxis: .horizontal) { move in move.apply(to: &items) }
+    }
+}
+```
 
 ### A line of your own
 

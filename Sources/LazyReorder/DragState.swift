@@ -16,7 +16,7 @@ enum WaitingChangesPass { case first, second }
     var isDimmed: Bool?
     // Read by the views of the app in the row, and written at most once a frame.
     private(set) var isNearestToPointer = false
-    private(set) var dropLineEdge: VerticalEdge?
+    private(set) var isDropLineAfterItem: Bool?
     private(set) var readerIdentity = 0
     /// Whether a view of the app reads one of the two values, and where that is said.
     @ObservationIgnored private(set) var isRead = false
@@ -77,14 +77,14 @@ enum WaitingChangesPass { case first, second }
     }
 
     /// What the views read from now on.
-    fileprivate func tell(isNearestToPointer: Bool, dropLineEdge: VerticalEdge?) {
+    fileprivate func tell(isNearestToPointer: Bool, isDropLineAfterItem: Bool?) {
         if self.isNearestToPointer != isNearestToPointer {
             if self.isNearestToPointer { hasTakenBack = true }
             self.isNearestToPointer = isNearestToPointer
         }
-        if self.dropLineEdge != dropLineEdge {
-            if self.dropLineEdge != nil { hasTakenBack = true }
-            self.dropLineEdge = dropLineEdge
+        if self.isDropLineAfterItem != isDropLineAfterItem {
+            if self.isDropLineAfterItem != nil { hasTakenBack = true }
+            self.isDropLineAfterItem = isDropLineAfterItem
         }
     }
 
@@ -92,7 +92,7 @@ enum WaitingChangesPass { case first, second }
     /// a new identity.
     fileprivate func takeBack() {
         if hasTakenBack { readerIdentity += 1 }
-        tell(isNearestToPointer: false, dropLineEdge: nil)
+        tell(isNearestToPointer: false, isDropLineAfterItem: nil)
         (hasTakenBack, isListedAsTold) = (false, false)
     }
 
@@ -257,9 +257,10 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     @ObservationIgnored private var placeChangeCount = 0
     /// The group whose heading is under the pointer, also one that takes nothing, as it was last looked for.
     @ObservationIgnored private var headingGroupUnderPointer: GroupID?
-    /// The row the pointer means a place beside, and the edge of it the line is at: none where the item is refused there.
+    /// The row the pointer means a place beside, and whether the line is after its item: `nil` where the item is refused
+    /// there.
     @ObservationIgnored private weak var rowUnderPointer: Record?
-    @ObservationIgnored private var lineEdgeUnderPointer: VerticalEdge?
+    @ObservationIgnored private var isLineAfterItemUnderPointer: Bool?
     /// The row that the views in it were last told of, and all that were told in this drag.
     @ObservationIgnored private weak var toldRow: Record?
     @ObservationIgnored private var toldRows: [WeakRecord] = []
@@ -790,6 +791,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         warnIfItemsStandSideBySide(record)
         #endif
         rowHeights.add(row.frame.height)
+        // In list space the width of a row is its height in a horizontal list.
+        if listDirection != .downward, let width = record.row?.frame.width { record.groupRecord?.seenRowHeight.see(width) }
         // Made ready before it is in view: what is told of the groups until it appears it misses.
         if record.groupUpdateCountWhenBuilt == nil, rowRecords[row.id] !== record { record.groupUpdateCountWhenBuilt = groupUpdateCount }
         if !changedGroups.isEmpty { updateRowsThatChangedGroup() }
@@ -849,6 +852,7 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
 
     /// Rows came, went or moved, also under a pointer that stands still.
     private func listChanged() {
+        if listDirection != .downward { for (group, record) in emptyGroups { sizeClearSpace(of: group, record) } }
         guard heldItemID != nil, isDropFeedbackShown else { return }
         updateDropTarget()
         // Not the pointer but the list may have moved, or be gone, and another one may be there. Rows are told of it
@@ -881,6 +885,16 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         convertToContainer(record)
         record.isFrameOutdated = false
         listChanged()
+    }
+
+    /// The clear space of an empty group in a horizontal list is as high as the first row after the group in its list:
+    /// what that list would take its height from without the space.
+    private func sizeClearSpace(of group: GroupID, _ record: EmptyGroupRecord<ItemID, GroupID>) {
+        guard let space = record.emptyGroup, let index = groupOrder.ids.firstIndex(of: group),
+              let next = groupOrder.ids[(index + 1)...].first(where: { (items(of: $0)?.count ?? 0) > 0 }),
+              let first = items(of: next)?.id(0), let row = rowRecords[first]?.row, LandingScroll.isSameList(row.viewport, space.viewport)
+        else { return }
+        record.groupRecord?.seenRowHeight.see(row.frame.width)
     }
 
     func disappeared(_ group: GroupID, _ record: EmptyGroupRecord<ItemID, GroupID>) {
@@ -1342,15 +1356,14 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
 
     /// Which row is to be told of the place, a frame later.
     private func updateRowUnderPointer(_ underPointer: Target?, takenBy target: Target?) {
-        var row: Record?, lineEdge: VerticalEdge?
+        var row: Record?, isAfter: Bool?
         if case .beside(let place) = underPointer {
             row = rowRecords[place.rowID]
-            // `VerticalEdge` has no word for the sides of an item.
-            if target != nil, listDirection == .downward { lineEdge = place.isAfter ? .bottom : .top }
+            if target != nil { isAfter = place.isAfter }
         }
-        guard rowUnderPointer !== row || lineEdgeUnderPointer != lineEdge else { return }
+        guard rowUnderPointer !== row || isLineAfterItemUnderPointer != isAfter else { return }
         rowUnderPointer = row
-        lineEdgeUnderPointer = lineEdge
+        isLineAfterItemUnderPointer = isAfter
         // With no view in a row that reads, this changes nothing of when the others are told.
         guard headings.reading.isRowRead else { return }
         placeChangeCount += 1
@@ -1481,14 +1494,14 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     private func tellRows() {
         guard headings.reading.isRowRead else { return }
         let row = rowUnderPointer
-        if toldRow !== row { toldRow?.tell(isNearestToPointer: false, dropLineEdge: nil) }
+        if toldRow !== row { toldRow?.tell(isNearestToPointer: false, isDropLineAfterItem: nil) }
         toldRow = row
         guard let row else { return }
         if !row.isListedAsTold {
             row.isListedAsTold = true
             toldRows.append(WeakRecord(value: row))
         }
-        row.tell(isNearestToPointer: true, dropLineEdge: lineEdgeUnderPointer)
+        row.tell(isNearestToPointer: true, isDropLineAfterItem: isLineAfterItemUnderPointer)
     }
 
     /// A row that is gone for good has no view to take anything back from.
@@ -2230,7 +2243,7 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         targetedGroup = TargetedGroup()
         headingGroupUnderPointer = nil
         rowUnderPointer = nil
-        lineEdgeUnderPointer = nil
+        isLineAfterItemUnderPointer = nil
         toldRow = nil
         openedGroupsTakingByHeading = []
         takeBackFromViews()

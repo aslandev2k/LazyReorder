@@ -21,9 +21,6 @@ nonisolated struct EmptyGroupID<GroupID: Hashable & Sendable>: Hashable, Sendabl
 
 /// What an empty group shows. It tells the container where it is, as a row does.
 struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: View {
-    /// High enough to drop on, when the app has nothing to show.
-    static var clearHeight: CGFloat { 32 }
-
     let group: GroupID
     let groupRecord: GroupRecord<ItemID>
     let state: DragState<ItemID, GroupID>?
@@ -36,7 +33,7 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
         // Not observed by any view, so it is safe to write here.
         let _ = record.look = look
         Group(subviews: content()) { views in
-            if views.isEmpty { Color.clear.frame(height: Self.clearHeight) } else { views }
+            if views.isEmpty { ClearSpace(listAxis: listAxis, rowHeight: groupRecord.seenRowHeight) } else { views }
         }
         .onDrawnPlaceChange(in: ContainerSpace(), listAxis: listAxis) { place in
             state?.placed(EmptyGroupFrame(group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
@@ -46,6 +43,26 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
             state?.appeared(group, record)
         }
         .onDisappear { state?.disappeared(group, record) }
+    }
+}
+
+/// Across the list it is as large as the list offers. A `LazyHStack` that takes its height from what it holds offers
+/// none, and takes that height from its first view: as the first one this is as high as a row of the list was seen, and
+/// as high as it is wide in a list that has had none. Rows that take what they are offered are seen no higher than this
+/// space offered them.
+private struct ClearSpace: View {
+    let listAxis: Axis
+    let rowHeight: SeenRowHeight
+
+    /// How far it goes along the list: enough to drop on.
+    private let sizeAlongList: CGFloat = 32
+
+    var body: some View {
+        if listAxis == .vertical {
+            Color.clear.frame(height: sizeAlongList)
+        } else {
+            Color.clear.frame(width: sizeAlongList).frame(idealHeight: rowHeight.height ?? sizeAlongList)
+        }
     }
 }
 

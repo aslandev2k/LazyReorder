@@ -65,7 +65,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///   - empty: what the group shows while it has no items: one view. An item can be dropped on it, and
     ///     its background changes then, as wide as the view is: give it `.frame(maxWidth: .infinity,
     ///     alignment: .leading)` for the full width. Left out, or with nothing inside: a clear space 32
-    ///     points high.
+    ///     points high, in a horizontal list 32 points wide and as high as the list offers.
     public init(
         _ data: Data, in groupID: GroupID, isOpen: Bool? = nil, canDrag: ((Data.Element) -> Bool)? = nil, acceptsDrop: ((Data.Element) -> Bool)? = nil,
         @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }
@@ -147,7 +147,7 @@ extension LazyReorderForEach where GroupID == LazyReorderSingleGroup {
     ///     that control, so a row that is a `Button` as a whole can't be dragged: use `onTapGesture` for a
     ///     row that is clicked.
     ///   - empty: what the list shows while it has no items: one view. Left out, or with nothing
-    ///     inside: a clear space 32 points high.
+    ///     inside: a clear space 32 points high, in a horizontal list 32 points wide and as high as the list offers.
     public init(
         _ data: Data, canDrag: ((Data.Element) -> Bool)? = nil,
         @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }

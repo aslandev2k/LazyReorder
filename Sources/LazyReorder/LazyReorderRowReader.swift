@@ -4,6 +4,8 @@ import SwiftUI
 /// only one of the values is evaluated when that one changes.
 public struct LazyReorderRowState {
     let row: (any EnclosingRow)?
+    /// The way the list of the row goes: the line is beside the row, at an edge of one of the two kinds.
+    let listAxis: Axis
 
     /// The place the pointer means is beside this row: the pointer is in its upper or lower half, in a horizontal list its
     /// left or right one, or nearer to it than to any other row of its list. Also where the item is refused, and there is
@@ -14,10 +16,20 @@ public struct LazyReorderRowState {
     }
 
     /// The edge of this row that has the line where the item would land: `.top` for before the row, `.bottom` for after
-    /// it. `nil` while the line is not at this row, also where the item is refused, and in a horizontal list.
+    /// it. `nil` while the line is not at this row, also where the item is refused, and in a horizontal list, see
+    /// ``dropLineHorizontalEdge``.
     public var dropLineEdge: VerticalEdge? {
         row?.noteRead()
-        return row?.dropLineEdge
+        guard listAxis == .vertical else { return nil }
+        return row?.isDropLineAfterItem.map { $0 ? .bottom : .top }
+    }
+
+    /// The same for a horizontal list: `.leading` for before the row, `.trailing` for after it, in reading direction.
+    /// `nil` while the line is not at this row, also where the item is refused, and in a vertical list.
+    public var dropLineHorizontalEdge: HorizontalEdge? {
+        row?.noteRead()
+        guard listAxis == .horizontal else { return nil }
+        return row?.isDropLineAfterItem.map { $0 ? .trailing : .leading }
     }
 }
 
@@ -41,6 +53,7 @@ public struct LazyReorderRowState {
 public struct LazyReorderRowReader<Content: View>: View {
     private let content: (LazyReorderRowState) -> Content
     @Environment(\.enclosingRow) private var row
+    @Environment(\.reorderListAxis) private var listAxis
 
     /// What the drag does with the row this view is in.
     /// - Parameter content: what shows it. It is evaluated anew when a value it has read changes. Change the paint in it,
@@ -55,23 +68,25 @@ public struct LazyReorderRowReader<Content: View>: View {
         let _ = ReaderOutsideRows.warn(row == nil)
         #endif
         // With another identity nothing of an animation is left.
-        RowReaderContent(row: row, content: content).id(row?.readerIdentity ?? 0)
+        RowReaderContent(row: row, listAxis: listAxis, content: content).id(row?.readerIdentity ?? 0)
     }
 }
 
 /// The only view that reads the values, so only that one is evaluated when they change.
 private struct RowReaderContent<Content: View>: View {
     let row: (any EnclosingRow)?
+    let listAxis: Axis
     let content: (LazyReorderRowState) -> Content
 
-    var body: some View { content(LazyReorderRowState(row: row)) }
+    var body: some View { content(LazyReorderRowState(row: row, listAxis: listAxis)) }
 }
 
 /// What a view inside a row finds of that row, whatever the types of the ids.
 protocol EnclosingRow: AnyObject {
     var handles: RowHandles { get }
     var isNearestToPointer: Bool { get }
-    var dropLineEdge: VerticalEdge? { get }
+    /// Whether the line is after the item of the row, or before it. `nil`: the line is not at this row.
+    var isDropLineAfterItem: Bool? { get }
     /// Counts how often the readers in the row had to be built anew.
     var readerIdentity: Int { get }
     /// A view of the app reads one of the values. Safe to call while views are updated.

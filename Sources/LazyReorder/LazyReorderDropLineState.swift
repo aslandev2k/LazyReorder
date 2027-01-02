@@ -2,7 +2,8 @@ import SwiftUI
 
 /// What your `dropLine:` of `lazyReorderContainer` is told of the line where the item would land.
 public struct LazyReorderDropLineState<GroupID: Hashable & Sendable>: Equatable, Sendable {
-    /// How far the line goes across the row it is at, in points.
+    /// How far the line goes across the row it is at, in points: in a vertical list its width, in a horizontal one its
+    /// height.
     public let length: CGFloat
     /// The group the item would land in.
     public let groupID: GroupID

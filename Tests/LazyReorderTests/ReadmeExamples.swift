@@ -558,6 +558,28 @@ extension Readme {
             }
         }
 
+        struct LitCards: View {
+            @State private var items = parts[0].items
+
+            var body: some View {
+                ScrollView(.horizontal) {
+                    LazyHStack {
+                        LazyReorderForEach(items) { item in
+                            Row(item: item).overlay {
+                                LazyReorderRowReader { row in
+                                    Color.clear.overlay(alignment: row.dropLineHorizontalEdge == .trailing ? .trailing : .leading) {
+                                        if row.dropLineHorizontalEdge != nil { Color.blue.frame(width: 4) }
+                                    }
+                                }
+                                .allowsHitTesting(false)
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, listAxis: .horizontal) { move in move.apply(to: &items) }
+            }
+        }
+
         struct PressedRow: View {
             let item: Item
             let open: () -> Void

@@ -58,5 +58,17 @@ final class GroupRecord<ItemID: Hashable> {
     /// Counts the updates of the group.
     var updateCount = 0
 
+    /// In a horizontal list: how high the clear space of the group is where the list takes its height from it.
+    let seenRowHeight = SeenRowHeight()
+
     init(_ items: GroupItems<ItemID>? = nil) { self.items = items }
+}
+
+/// The height of a row as it was last seen. `nil`: none was. Only the clear space of an empty group reads it.
+@Observable final class SeenRowHeight {
+    private(set) var height: CGFloat?
+
+    func see(_ height: CGFloat) {
+        if self.height != height { self.height = height }
+    }
 }

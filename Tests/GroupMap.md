@@ -17,10 +17,10 @@ About 1 minute. Rules that need no list on screen, and this map.
 
 ### horizontal
 
-About 1 minute. A list from left to right: its line, picture, pulse, clicks, locks, handle and cancel, and its
-scrolling at the edges and after a drop.
+About 1 minute. A list from left to right: its line, picture, pulse, clicks, locks, handle and cancel, its
+scrolling at the edges and after a drop, its groups and empty groups, and several of them in one container.
 
-    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/|HorizontalScrollingTests/)'
+    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/|HorizontalScrollingTests/|HorizontalGroupsTests/)'
 
 ### press
 
@@ -156,10 +156,10 @@ an app draws itself.
 | `ListDirection.swift` | rules, horizontal |
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
 | `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift`, `LazyReorderPlace.swift` | rules, groups, two-lists |
-| `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |
+| `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows, horizontal |
 | `HeadingCover.swift`, `LazyReorderHeading.swift` | press, groups, closed-groups, reactions |
 | `ClosedGroups.swift`, `HeadingHold.swift`, `LazyReorderHeadingBehavior.swift` | closed-groups, nothing-lost, reactions |
-| `LazyReorderGroupReader.swift`, `LazyReorderRowReader.swift`, `LazyReorderDropLineState.swift` | reactions |
+| `LazyReorderGroupReader.swift`, `LazyReorderRowReader.swift`, `LazyReorderDropLineState.swift` | reactions, horizontal |
 | `EdgeScrollSpeed.swift` | rules, edge-drops, edge-scroll |
 | `LostPlaceSearch.swift`, `PlaceGuess.swift` | rules, lost-place, lost-place-search, bar-in-move |
 | `GroupItems.swift` | rules, locks, groups, two-lists |

@@ -115,7 +115,7 @@ struct PublicAPITests {
     }
 
     /// Nothing in either README that was not compiled. How far a line stands in does not count.
-    @Test(arguments: [("README.md", 4), ("Sources/LazyReorder/README.md", 30)])
+    @Test(arguments: [("README.md", 4), ("Sources/LazyReorder/README.md", 31)])
     func everyExampleOfTheReadmeIsCompiled(path: String, count: Int) throws {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), root = here.deletingLastPathComponent().deletingLastPathComponent()
         func lines(_ text: String) -> String {
