@@ -312,10 +312,12 @@ struct GroupStateTests {
     /// The rows of a new group may be told of before its id is.
     @Test func aGroupThatIsNamedInTheSameTurnIsNoMistake() async throws {
         list.items([7], in: "d")
+        list.placeRow(7, "d", 300)
         list.state.updateGroupOrder(["a", "b", "c", "d"])
         // Another list, whose new group is never named, is told of it later: so this one has had its turn to be told too.
         let other = List(["a", "b", "c"], a: "a", b: "b", c: "c")
         other.items([7], in: "d")
+        other.placeRow(7, "d", 300)
         try await sleepUntil("the other list is told of its unknown group", interval: .milliseconds(5), snapshot: { other.state.hasWarnedOfUnknownGroup }, condition: { other.state.hasWarnedOfUnknownGroup })
         #expect(!list.state.hasWarnedOfUnknownGroup)
     }

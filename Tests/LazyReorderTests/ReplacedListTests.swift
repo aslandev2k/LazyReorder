@@ -74,6 +74,8 @@ private struct Page: View {
     let groupIDs: GroupIDs
     var isFirstListLocked = false
     var hasListBeside = false
+    /// The ids the container is told of. `nil`: those of the lists that are shown.
+    var givenGroupIDs: [Int]?
 
     var body: some View {
         let list = model.chosenList, groupID = groupIDs == .onePerList ? list : 0
@@ -84,7 +86,7 @@ private struct Page: View {
                 .id(list)
         }
         .modifier(ReorderContainer<Item, Int, EmptyView>(
-            groupIDs: hasListBeside ? [groupBeside, groupID] : [groupID], showsDropPulse: false,
+            groupIDs: givenGroupIDs ?? (hasListBeside ? [groupBeside, groupID] : [groupID]), showsDropPulse: false,
             move: { model.apply($0, groupID: groupID) }, preview: nil, state: state
         ))
         .tint(Color(red: 0, green: 1, blue: 0))
@@ -92,12 +94,25 @@ private struct Page: View {
 }
 
 private func makeWindow(
-    _ model: ChosenList, _ groupIDs: GroupIDs, isFirstListLocked: Bool = false, hasListBeside: Bool = false
+    _ model: ChosenList, _ groupIDs: GroupIDs, isFirstListLocked: Bool = false, hasListBeside: Bool = false, givenGroupIDs: [Int]? = nil
 ) -> HiddenWindowList {
     HiddenWindowList(ListModel([])) { _, state in
-        Page(model: model, state: state, groupIDs: groupIDs, isFirstListLocked: isFirstListLocked, hasListBeside: hasListBeside)
+        Page(
+            model: model, state: state, groupIDs: groupIDs, isFirstListLocked: isFirstListLocked, hasListBeside: hasListBeside,
+            givenGroupIDs: givenGroupIDs
+        )
     }
 }
+
+/// The app is told a while later, or never: that it is not told, this time and half a second more has to show.
+private func isToldOfUnknownGroup(_ state: DragState<Int, Int>) async throws -> Bool {
+    let end = ContinuousClock.now + DragState<Int, Int>.groupWarningDelay + .milliseconds(500)
+    while !state.hasWarnedOfUnknownGroup, .now < end { try await Task.sleep(for: .milliseconds(10)) }
+    return state.hasWarnedOfUnknownGroup
+}
+
+/// What of a group can come into view.
+private enum ViewOfGroup: CaseIterable { case row, emptySpace, heading }
 
 private func letGo(_ list: HiddenWindowList) {
     list.state.cancel()
@@ -218,6 +233,81 @@ extension HiddenWindowListTests {
                 let moved = model.moves.count - movesBefore, ids = model.rows.map(\.id)
                 #expect(moved == 1 && ids == [0], "list \(chosenList): \(ids)")
             }
+        }
+
+        /// The view on its way out tells of its group once more, after the container was given the new ids.
+        @Test(arguments: [false, true]) func aListThatIsReplacedIsNotToldOfAsUnknown(isAnimated: Bool) async throws {
+            let model = ChosenList([items(0..<5), items(100..<103)]), list = makeWindow(model, .onePerList)
+            defer { list.close() }
+            withAnimation(isAnimated ? .linear(duration: 0.2) : nil) { model.choose(1) }
+            list.waitUntilStill(2)
+            try await list.waitForDelayedWork("the rows of the old list are gone") { Set(list.state.rowRecords.keys) == Set(100...102) }
+            let isTold = try await isToldOfUnknownGroup(list.state)
+            #expect(!isTold)
+            // The same wait shows it for a group that stays on screen.
+            let notGiven = makeWindow(model, .onePerList, givenGroupIDs: [])
+            defer { notGiven.close() }
+            #expect(try await isToldOfUnknownGroup(notGiven.state))
+        }
+
+        /// Only the first list is given. The second one is gone again before the app would be told, and comes back later.
+        @Test func aGroupThatComesBackAndIsStillNotGivenIsTold() async throws {
+            let model = ChosenList([items(0..<5), items(100..<103)]), list = makeWindow(model, .onePerList, givenGroupIDs: [0])
+            defer { list.close() }
+            model.choose(1)
+            list.wait("the second list is shown") { Set(list.state.rowRecords.keys) == Set(100...102) }
+            model.choose(0)
+            list.wait("the first list is back") { Set(list.state.rowRecords.keys) == Set(0..<5) }
+            let isToldWhileGone = try await isToldOfUnknownGroup(list.state)
+            #expect(!isToldWhileGone)
+            model.choose(1)
+            list.waitUntilStill()
+            #expect(try await isToldOfUnknownGroup(list.state))
+        }
+
+        /// A lazy stack may read a group well before it shows it, and reads it no more when it does.
+        @Test(arguments: ViewOfGroup.allCases) fileprivate func aGroupThatWasNotGivenIsToldOnceItIsOnScreen(view: ViewOfGroup) async throws {
+            let state = DragState<Int, Int>(), group = GroupRecord<Int>(GroupItems(items(0..<3)))
+            state.updateGroupOrder([0])
+            state.updateItems(group, for: 1)
+            let isToldBeforeItIsShown = try await isToldOfUnknownGroup(state)
+            #expect(!isToldBeforeItIsShown)
+            let frame = CGRect(x: 0, y: 0, width: 300, height: rowHeight)
+            switch view {
+            case .row:
+                let row = RowRecord<Int, Int>()
+                row.moveToGroup(1, group)
+                state.appeared(0, row)
+                state.placed(RowFrame(id: 0, group: 1, frame: frame, viewport: nil), row)
+            case .emptySpace:
+                let space = EmptyGroupRecord<Int, Int>()
+                space.groupRecord = group
+                state.appeared(1, space)
+            case .heading:
+                // Closed, with no row of it: the group is the one its `LazyReorderForEach` told of.
+                let heading = HeadingRecord<Int>()
+                heading.groupID = 1
+                state.headings.appeared(heading)
+            }
+            #expect(try await isToldOfUnknownGroup(state))
+        }
+
+        /// A list whose items change often asks once. Given in between, the group has the whole time again.
+        @Test func oneLookAtATimeIsMadeForAGroup() {
+            var state: DragState<Int, Int>? = DragState()
+            weak let kept = state
+            state?.updateGroupOrder([0])
+            for _ in 0..<5 { state?.updateItems(GroupItems(items(0..<3)), for: 1) }
+            let first = state?.unknownGroupChecks[1]
+            #expect(state?.unknownGroupChecks.count == 1 && first?.isCancelled == false)
+            state?.updateGroupOrder([0, 1])
+            #expect(state?.unknownGroupChecks.isEmpty == true && first?.isCancelled == true)
+            state?.updateGroupOrder([0])
+            state?.updateItems(GroupItems(items(0..<3)), for: 1)
+            #expect(state?.unknownGroupChecks.count == 1)
+            // The one that is still to come does not hold the state.
+            state = nil
+            #expect(kept == nil)
         }
 
         /// Whichever goes first, what is left is a view that is still there, and nothing once all are gone.

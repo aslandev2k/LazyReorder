@@ -183,7 +183,7 @@ extension HiddenWindowListTests {
 
         /// The app is told a while later, or never: that it is not told, this time and half a second more has to show.
         private func isTold(_ state: DragState<Int, Int>) async throws -> Bool {
-            let end = ContinuousClock.now + DragState<Int, Int>.sharedGroupWarningDelay + .milliseconds(500)
+            let end = ContinuousClock.now + DragState<Int, Int>.groupWarningDelay + .milliseconds(500)
             while !state.hasWarnedOfSharedGroup, .now < end { try await Task.sleep(for: .milliseconds(10)) }
             return state.hasWarnedOfSharedGroup
         }

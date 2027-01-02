@@ -349,6 +349,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     @ObservationIgnored private(set) var countedGroupCount = 0
     /// Whether the app was told of a group that is shown but was not given.
     @ObservationIgnored private(set) var hasWarnedOfUnknownGroup = false
+    /// The looks for such a group that are still to come, one at most for each.
+    @ObservationIgnored private(set) var unknownGroupChecks: [GroupID: Task<Void, Never>] = [:]
     /// Whether the app was told of a row that came into a group with rows of another type.
     @ObservationIgnored private(set) var hasWarnedOfOtherRowType = false
     /// Whether the app was told of two `LazyReorderForEach` with one group.
@@ -379,14 +381,27 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         // A view may read about this group, which was not known until now, or what takes the item for it has changed.
         if heldItemID != nil, headings.reading.isRead { scheduleDragChange() }
         #if DEBUG
-        // Later: the container may be told of a new group after its rows are.
-        if !groupOrder.contains(id), !hasWarnedOfUnknownGroup { Task { warnIfUnknownGroup(id) } }
+        warnLaterIfUnknownGroup(id)
         #endif
     }
 
     #if DEBUG
+    /// Looked at later: the container may be told of a new group after its rows are, and a view on its way out tells of
+    /// its group after the container was given others.
+    private func warnLaterIfUnknownGroup(_ id: GroupID) {
+        guard !hasWarnedOfUnknownGroup, !groupOrder.contains(id), unknownGroupChecks[id] == nil else { return }
+        unknownGroupChecks[id] = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.groupWarningDelay)) != nil else { return }
+            self?.warnIfUnknownGroup(id)
+        }
+    }
+
+    /// Only of a group that is on screen by then. One that comes into view later is looked at again.
     private func warnIfUnknownGroup(_ id: GroupID) {
-        guard !groupOrder.contains(id), !hasWarnedOfUnknownGroup else { return }
+        unknownGroupChecks[id] = nil
+        let isOnScreen = rowRecords.values.contains { $0.row?.group == id } || emptyGroups[id] != nil
+            || headings.records.values.contains { $0.groupID == id }
+        guard isOnScreen, !groupOrder.contains(id), !hasWarnedOfUnknownGroup else { return }
         hasWarnedOfUnknownGroup = true
         print("LazyReorder: the group \(id) is in the list, but not among the ids given to lazyReorderContainer(for:in:), so its rows can't be dragged and it takes none.")
     }
@@ -398,6 +413,10 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     func updateGroupOrder(_ ids: [GroupID]) {
         guard ids != groupOrder.ids else { return }
         groupOrder = GroupOrder(ids)
+        #if DEBUG
+        // One that is given now has the whole time again, should it be left out later.
+        for id in ids { unknownGroupChecks.removeValue(forKey: id)?.cancel() }
+        #endif
         // What the app deleted is not kept alive here. One that comes back is told of by its rows, or by its empty
         // space: when they appear, or now if they never went.
         groupRecords = groupRecords.filter { groupOrder.contains($0.key) }
@@ -451,9 +470,9 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     #endif
 
     #if DEBUG
-    /// How long two views of rows with one group are there before the app is told: while it changes from one list to another
-    /// with an animation, both are for a moment.
-    static var sharedGroupWarningDelay: Duration { .seconds(1) }
+    /// How long what is wrong with a group has to stay so before the app is told: while it changes from one list to another
+    /// with an animation, the views of both are there for a moment.
+    static var groupWarningDelay: Duration { .seconds(1) }
 
     /// Two `LazyReorderForEach` with one group: only what the last one tells is known, so the rows of the other can't be
     /// dragged, nothing can be dropped beside them, and what is dropped on its empty space goes to the last one. Looked
@@ -462,7 +481,7 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     private func warnIfShared(_ isShared: @escaping (DragState) -> Bool) {
         guard !hasWarnedOfSharedGroup, isShared(self) else { return }
         Task { [weak self] in
-            try? await Task.sleep(for: Self.sharedGroupWarningDelay)
+            try? await Task.sleep(for: Self.groupWarningDelay)
             guard let self, !hasWarnedOfSharedGroup, isShared(self) else { return }
             hasWarnedOfSharedGroup = true
             print("LazyReorder: two LazyReorderForEach in one container have the same group, or both have none, so only the rows of one of them can be dragged. Give each a group of its own, and all of them to lazyReorderContainer(for:in:).")
@@ -682,7 +701,13 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     /// A heading came, went or moved: it may lie over another part of its list now.
     private func headingChanged(_ record: HeadingRecord<GroupID>) {
         convertToContainer(record)
-        if let group = record.groupID { registerAgain(group, headings.statusByGroup[group]?.groupRecord as? GroupRecord<ItemID>) }
+        if let group = record.groupID {
+            registerAgain(group, headings.statusByGroup[group]?.groupRecord as? GroupRecord<ItemID>)
+            #if DEBUG
+            // A heading alone is no mistake: only of a group that a `LazyReorderForEach` told of.
+            if groupRecords[group] != nil { warnLaterIfUnknownGroup(group) }
+            #endif
+        }
         for id in pulses.keys { movePulse(of: id) }
         moveHeadingPulse()
         listChanged()
@@ -696,7 +721,12 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         if let readyAt = record.groupUpdateCountWhenBuilt, readyAt != groupUpdateCount { record.needsGroupCheck = true }
         record.groupUpdateCountWhenBuilt = nil
         if record.needsGroupCheck { hasRowsToCheck = true }
-        if let group = record.groupID { registerAgain(group, record.groupRecord) }
+        if let group = record.groupID {
+            registerAgain(group, record.groupRecord)
+            #if DEBUG
+            warnLaterIfUnknownGroup(group)
+            #endif
+        }
         updateRowsThatChangedGroup()
         // It may have been told where it is before it appeared, and only counts from now on.
         defer { if record.row != nil { listChanged() } }
@@ -775,6 +805,9 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         emptyGroups[group] = record
         convertToContainer(record)
         registerAgain(group, record.groupRecord)
+        #if DEBUG
+        warnLaterIfUnknownGroup(group)
+        #endif
         if !changedGroups.isEmpty { updateRowsThatChangedGroup() }
         if record.emptyGroup != nil { listChanged() }
     }
