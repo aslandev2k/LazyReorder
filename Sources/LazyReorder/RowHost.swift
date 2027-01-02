@@ -21,6 +21,7 @@ struct RowHost<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable, Row: V
     var body: some View {
         // Not observed by any view, so it is safe to write here.
         let _ = record.content = content
+        let _ = record.groupRecordOfItsView = groupRecord
         let _ = record.hasChangedGroup ? () : record.moveToGroup(group, groupRecord)
         (content.row() ?? row).modifier(ReorderRow(id: id, record: record, canDrag: record.canDragInNewGroup?() ?? canDrag, state: state))
     }

@@ -79,10 +79,10 @@ About 1 minute. Two lists side by side.
 
 ### moving-rows
 
-About 1 minute. Rows or the whole container that move or change their height while an item is held, and one container
-around a split view.
+About 1 minute. Rows or the whole container that move or change their height while an item is held, one container
+around a split view, and a list that is replaced by another one through its id.
 
-    swift test --filter '^LazyReorderTests\..*(HeightTests/|SelectionTests/|MovedContainerTests/|SplitViewTests/)'
+    swift test --filter '^LazyReorderTests\..*(HeightTests/|SelectionTests/|MovedContainerTests/|SplitViewTests/|ReplacedListTests/)'
 
 ### cut-off-rows
 

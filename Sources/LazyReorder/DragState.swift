@@ -33,6 +33,9 @@ enum WaitingChangesPass { case first, second }
     /// The group it is in, with its items, and where it was there when it was last looked for.
     @ObservationIgnored private(set) var groupID: GroupID?
     @ObservationIgnored private(set) var groupRecord: GroupRecord<ItemID>?
+    /// What the view that built the row said of its group. `groupRecord` is another one once the row went to another
+    /// group.
+    @ObservationIgnored weak var groupRecordOfItsView: GroupRecord<ItemID>?
     @ObservationIgnored fileprivate var index: Int?
     /// The `RowContent` of the row.
     @ObservationIgnored var content: AnyObject?
@@ -132,6 +135,39 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     }
 }
 
+/// Rows, or spaces of empty groups, whose place another one of the same item or group has taken while they are still
+/// there. So does a list that is replaced through its id: the view on its way out builds them once more, after the new one,
+/// and goes. Empty nearly always. Weak: one that is never told to have gone is not kept alive.
+struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
+    private struct Displaced { weak var record: Record? }
+    private var records: [Key: [Displaced]] = [:]
+    var isEmpty: Bool { records.isEmpty }
+
+    /// `record` counts from now on, in place of `previous`.
+    mutating func displace(_ previous: Record?, by record: Record, for key: Key) {
+        let displaced = previous === record ? nil : previous
+        guard displaced != nil || !records.isEmpty else { return }
+        remove(record, for: key)
+        guard let displaced else { return }
+        remove(displaced, for: key)
+        records[key, default: []].append(Displaced(record: displaced))
+    }
+
+    /// One that is gone, or that counts again, is none of them any more.
+    mutating func remove(_ record: Record, for key: Key) {
+        guard !records.isEmpty, let left = records[key]?.filter({ $0.record != nil && $0.record !== record }) else { return }
+        records[key] = left.isEmpty ? nil : left
+    }
+
+    /// Of those that are still there, the one that was displaced last: it is taken out.
+    mutating func takeLast(for key: Key) -> Record? {
+        guard !records.isEmpty else { return nil }
+        let last = records[key]?.last { $0.record != nil }?.record
+        if let last { remove(last, for: key) } else { records[key] = nil }
+        return last
+    }
+}
+
 /// Read by the watch of each question to the app. Raised before the next one, it ends that watch.
 @Observable private final class WatchStopper { var stoppedWatchCount = 0 }
 
@@ -204,6 +240,8 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
 
     @ObservationIgnored private(set) var rowRecords: [ItemID: Record] = [:]
     @ObservationIgnored private(set) var emptyGroups: [GroupID: EmptyGroupRecord<ItemID, GroupID>] = [:]
+    @ObservationIgnored private(set) var displacedRows = DisplacedRecords<ItemID, Record>()
+    @ObservationIgnored private(set) var displacedEmptyGroups = DisplacedRecords<GroupID, EmptyGroupRecord<ItemID, GroupID>>()
     /// Where the headings tell of themselves.
     @ObservationIgnored let headings = HeadingRegistry<GroupID>()
     /// The groups the held item has opened.
@@ -651,6 +689,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     }
 
     func appeared(_ id: ItemID, _ record: Record) {
+        displacedRows.displace(rowRecords[id], by: record, for: id)
         rowRecords[id] = record
         // The container may have moved while the row was out of view, and SwiftUI may tell it nothing now.
         convertToContainer(record)
@@ -683,16 +722,37 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     }
 
     func disappeared(_ id: ItemID, _ record: Record) {
-        // An item that went to another group may have its new row before the old one is gone.
-        if rowRecords[id] === record { rowRecords[id] = nil }
-        if !pulses.isEmpty { movePulse(of: id) }
         // It misses what happens until it comes back, also when its list moves in the window.
         record.needsGroupCheck = true
         record.isFrameOutdated = true
+        // An item that went to another group may have its new row before the old one is gone.
+        if rowRecords[id] === record {
+            rowRecords[id] = nil
+            // One that it had displaced is still there: it counts again, as one that comes back.
+            if let displaced = displacedRows.takeLast(for: id) {
+                // Before it is looked where its item is.
+                restoreGroupRecord(displaced.groupRecordOfItsView, insteadOf: record.groupRecordOfItsView)
+                displaced.needsGroupCheck = true
+                appeared(id, displaced)
+            }
+        } else {
+            displacedRows.remove(record, for: id)
+            restoreGroupRecord(rowRecords[id]?.groupRecordOfItsView, insteadOf: record.groupRecordOfItsView)
+        }
+        if !pulses.isEmpty { movePulse(of: id) }
         // The record keeps its frame: a row that comes back to the same place is not told of it again.
         // Scrolled away an item is still held. Deleted it is not.
         if heldItemID == id { letGoIfDeleted() }
         listChanged()
+    }
+
+    /// A view that is on its way out may have told of a group last, with what its parent had handed to it, such as a
+    /// lock. As one of its rows or spaces goes while one of another view of the group stays, what that one said counts.
+    private func restoreGroupRecord(_ staying: GroupRecord<ItemID>?, insteadOf leaving: GroupRecord<ItemID>?) {
+        guard let staying, let leaving, staying !== leaving, staying.groupID == leaving.groupID,
+              let group = leaving.groupID?.base as? GroupID, groupRecords[group] === leaving
+        else { return }
+        updateItems(staying, for: group)
     }
 
     /// Rows came, went or moved, also under a pointer that stands still.
@@ -711,6 +771,7 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     }
 
     func appeared(_ group: GroupID, _ record: EmptyGroupRecord<ItemID, GroupID>) {
+        displacedEmptyGroups.displace(emptyGroups[group], by: record, for: group)
         emptyGroups[group] = record
         convertToContainer(record)
         registerAgain(group, record.groupRecord)
@@ -727,8 +788,18 @@ private final class DropAnswer<ItemID: Hashable & Sendable, GroupID: Hashable & 
     }
 
     func disappeared(_ group: GroupID, _ record: EmptyGroupRecord<ItemID, GroupID>) {
-        if emptyGroups[group] === record { emptyGroups[group] = nil }
         record.isFrameOutdated = true
+        // As for a row.
+        if emptyGroups[group] === record {
+            emptyGroups[group] = nil
+            if let displaced = displacedEmptyGroups.takeLast(for: group) {
+                restoreGroupRecord(displaced.groupRecord, insteadOf: record.groupRecord)
+                appeared(group, displaced)
+            }
+        } else {
+            displacedEmptyGroups.remove(record, for: group)
+            restoreGroupRecord(emptyGroups[group]?.groupRecord, insteadOf: record.groupRecord)
+        }
         if !changedGroups.isEmpty { updateRowsThatChangedGroup() }
         listChanged()
     }
