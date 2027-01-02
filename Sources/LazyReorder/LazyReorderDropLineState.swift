@@ -66,7 +66,7 @@ private struct AppDropLineContent<ItemID: Hashable & Sendable, GroupID: Hashable
 }
 
 /// Puts the app's line where the library's would be drawn: it is offered the length and the thickness of that one, and
-/// stands at its start, halfway up.
+/// stands at its start, halfway up. In a horizontal list that start is its top, and it stands halfway across.
 private struct StandAtLine<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: ViewModifier {
     let state: DragState<ItemID, GroupID>
     let direction: LayoutDirection
@@ -75,7 +75,7 @@ private struct StandAtLine<ItemID: Hashable & Sendable, GroupID: Hashable & Send
         let line = state.drawnLine ?? .zero
         Color.clear
             .frame(width: line.width, height: line.height)
-            .overlay(alignment: .leading) { content }
+            .overlay(alignment: state.listDirection == .downward ? .leading : .top) { content }
             .environment(\.layoutDirection, direction)
             .offset(x: line.minX, y: line.minY)
     }

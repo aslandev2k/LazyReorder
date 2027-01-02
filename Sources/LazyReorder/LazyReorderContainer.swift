@@ -14,6 +14,9 @@ extension View {
     /// `scaleEffect`. What is inside a row may be, a handle too.
     /// - Parameters:
     ///   - itemType: the type of the items.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -43,7 +46,8 @@ extension View {
     ///   - dropLine: your own view in place of the library's line. It stands where that line would, above the picture, and
     ///     never slides there. It gets a ``LazyReorderDropLineState``: `length`, how far the line goes across its row, and
     ///     `groupID`, the group the item would land in. It is offered the length and the thickness of the library's line and
-    ///     stands at its start, halfway up, so what reaches above or below that, as a dot, lies over the rows. It is there
+    ///     stands at its start, halfway up, in a horizontal list at its top, halfway across. So what reaches beyond that, as
+    ///     a dot, lies over the rows. It is there
     ///     only while a line shows, and is evaluated when the length or the group changes, not when the line only moves.
     ///     `lazyReorderStyle(dropLineColor:)` does not paint it. An `EmptyView`, as here by default, is the library's line.
     ///
@@ -55,7 +59,7 @@ extension View {
     ///     }
     ///     ```
     public func lazyReorderContainer<Item: Identifiable, DropLine: View>(
-        for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
@@ -63,7 +67,7 @@ extension View {
     ) -> some View where Item.ID: Sendable {
         reorderContainer(dropLine: dropLine) { state, appDrawsLine in
             ReorderContainer<Item, LazyReorderSingleGroup, EmptyView>(
-                groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
+                groupIDs: [LazyReorderSingleGroup()], listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
                 state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
             )
         }
@@ -72,6 +76,9 @@ extension View {
     /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, with a picture of your own.
     /// - Parameters:
     ///   - itemType: the type of the items.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -94,7 +101,7 @@ extension View {
     ///   - dropLine: your own view in place of the library's line. It is as in the form without `preview:` for a list
     ///     without groups.
     public func lazyReorderContainer<Item: Identifiable, Preview: View, DropLine: View>(
-        for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
@@ -103,7 +110,7 @@ extension View {
     ) -> some View where Item.ID: Sendable {
         reorderContainer(dropLine: dropLine) { state, appDrawsLine in
             ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
-                groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview,
+                groupIDs: [LazyReorderSingleGroup()], listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview,
                 state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
             )
         }
@@ -124,6 +131,9 @@ extension View {
     /// closure, not in its two values.
     /// - Parameters:
     ///   - itemType: the type of the items.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -143,7 +153,7 @@ extension View {
     ///   - dropLine: your own view in place of the library's line. It is as in the form without `preview:` for a list
     ///     without groups.
     public func lazyReorderContainer<Item: Identifiable, Preview: View, DropLine: View>(
-        for itemType: Item.Type, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, LazyReorderSingleGroup>) -> Void)? = nil,
@@ -152,7 +162,7 @@ extension View {
     ) -> some View where Item.ID: Sendable {
         reorderContainer(dropLine: dropLine) { state, appDrawsLine in
             ReorderContainer<Item, LazyReorderSingleGroup, Preview>(
-                groupIDs: [LazyReorderSingleGroup()], isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
+                groupIDs: [LazyReorderSingleGroup()], listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
                 previewWithRowPicture: preview, state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
             )
         }
@@ -195,6 +205,9 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, empty ones too, as given to
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -224,13 +237,13 @@ extension View {
     ///     not delete it, turn dragging off or open a window in it: each cancels the drag. A move from a menu or a key
     ///     tells nothing.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable>(
-        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, GroupID, EmptyView>(
-            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, onDragChange: onDragChange
+            groupIDs: Array(groupIDs), listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, onDragChange: onDragChange
         ))
     }
 
@@ -239,6 +252,9 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, empty ones too, as given to
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -259,14 +275,14 @@ extension View {
     ///     does not reach it: set it here, or around this view. For the row itself with a look of your own around it, such as
     ///     a shadow, take two values: `{ item, rowPicture in }`.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>(
-        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
         @ViewBuilder preview: @escaping (Item) -> Preview
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, GroupID, Preview>(
-            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview, onDragChange: onDragChange
+            groupIDs: Array(groupIDs), listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview, onDragChange: onDragChange
         ))
     }
 
@@ -276,6 +292,9 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, empty ones too, as given to
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop. It has the accent color, or the one that
@@ -288,14 +307,14 @@ extension View {
     ///   - preview: what follows the pointer, made of the item and of a picture of its row, a ``LazyReorderHeldRowPicture``,
     ///     such as `{ _, rowPicture in rowPicture.shadow(radius: 8) }`. It is as in a list without groups.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>(
-        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
         @ViewBuilder preview: @escaping (Item, LazyReorderHeldRowPicture) -> Preview
     ) -> some View where Item.ID: Sendable {
         modifier(ReorderContainer<Item, GroupID, Preview>(
-            groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, previewWithRowPicture: preview,
+            groupIDs: Array(groupIDs), listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, previewWithRowPicture: preview,
             onDragChange: onDragChange
         ))
     }
@@ -304,6 +323,9 @@ extension View {
     /// - Parameters:
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
     ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
@@ -313,7 +335,7 @@ extension View {
     ///   - dropLine: your own view in place of the library's line. It is as in a list without groups, and
     ///     `line.groupID` has the type of your ids.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, DropLine: View>(
-        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
@@ -321,7 +343,7 @@ extension View {
     ) -> some View where Item.ID: Sendable {
         reorderContainer(dropLine: dropLine) { state, appDrawsLine in
             ReorderContainer<Item, GroupID, EmptyView>(
-                groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
+                groupIDs: Array(groupIDs), listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil,
                 state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
             )
         }
@@ -331,6 +353,9 @@ extension View {
     /// - Parameters:
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
     ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
@@ -341,7 +366,7 @@ extension View {
     ///   - dropLine: your own view in place of the library's line. It is as in a list without groups, and
     ///     `line.groupID` has the type of your ids.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View, DropLine: View>(
-        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
@@ -350,7 +375,7 @@ extension View {
     ) -> some View where Item.ID: Sendable {
         reorderContainer(dropLine: dropLine) { state, appDrawsLine in
             ReorderContainer<Item, GroupID, Preview>(
-                groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview,
+                groupIDs: Array(groupIDs), listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: preview,
                 state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
             )
         }
@@ -361,6 +386,9 @@ extension View {
     /// - Parameters:
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
+    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
+    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///     height of a row holds there for its left side, its right side and its width.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
     ///   - move: called once for each drop that changes the order. It is as in the form without `dropLine:`.
@@ -371,7 +399,7 @@ extension View {
     ///   - dropLine: your own view in place of the library's line. It is as in a list without groups, and
     ///     `line.groupID` has the type of your ids.
     public func lazyReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View, DropLine: View>(
-        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, isEnabled: Bool = true, showsDropPulse: Bool = true,
+        for itemType: Item.Type, in groupIDs: some RandomAccessCollection<GroupID>, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
@@ -380,7 +408,7 @@ extension View {
     ) -> some View where Item.ID: Sendable {
         reorderContainer(dropLine: dropLine) { state, appDrawsLine in
             ReorderContainer<Item, GroupID, Preview>(
-                groupIDs: Array(groupIDs), isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, previewWithRowPicture: preview,
+                groupIDs: Array(groupIDs), listAxis: listAxis, isEnabled: isEnabled, showsDropPulse: showsDropPulse, move: move, allowsMove: allowsMove, preview: nil, previewWithRowPicture: preview,
                 state: state, onDragChange: onDragChange, appDrawsLine: appDrawsLine
             )
         }
@@ -402,6 +430,7 @@ extension View {
 /// Holds the drag, and draws the picture, the line and the pulse above the list.
 struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Preview: View>: ViewModifier where Item.ID: Sendable {
     let groupIDs: [GroupID]
+    let listAxis: Axis
     let isEnabled: Bool
     let showsDropPulse: Bool
     let move: (LazyReorderMove<Item.ID, GroupID>) -> Void
@@ -427,7 +456,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
 
     /// - Parameter state: a test looks into it. An app never sees it.
     init(
-        groupIDs: [GroupID], isEnabled: Bool = true, showsDropPulse: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
+        groupIDs: [GroupID], listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool, move: @escaping (LazyReorderMove<Item.ID, GroupID>) -> Void,
         allowsMove: ((Item, LazyReorderMove<Item.ID, GroupID>) -> Bool)? = nil,
         preview: ((Item) -> Preview)?, previewWithRowPicture: ((Item, LazyReorderHeldRowPicture) -> Preview)? = nil,
         state: DragState<Item.ID, GroupID> = .init(), onDragChange: ((LazyReorderDrag<Item.ID, GroupID>) -> Void)? = nil,
@@ -436,6 +465,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
         self.appDrawsLine = appDrawsLine
         self.onDragChange = onDragChange
         self.groupIDs = groupIDs
+        self.listAxis = listAxis
         self.isEnabled = isEnabled
         self.showsDropPulse = showsDropPulse
         self.move = move
@@ -456,6 +486,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
     func body(content: Content) -> some View {
         // Not observed by any view, so it is safe to write here. Before the rows ask.
         let _ = state.updateGroupOrder(groupIDs)
+        let _ = state.updateListDirection(ListDirection(listAxis))
         let _ = state.onDragChange = onDragChange
         // Only kept here: a body never asks it, or SwiftUI would watch what it reads.
         let _ = state.updateAllowsMove(allowsMove)
@@ -463,6 +494,7 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
         content
             .environment(state)
             .environment(state.headings)
+            .environment(\.reorderListAxis, listAxis)
             // An animation of the app's own must not make a dropped item slide.
             .transaction {
                 guard state.areAnimationsDisabled else { return }
@@ -479,6 +511,8 @@ struct ReorderContainer<Item: Identifiable, GroupID: Hashable & Sendable, Previe
             .overlay { ReorderLayer(state: state, preview: preview, appDrawsLine: appDrawsLine).geometryGroup() }
             .onChange(of: showsDropPulse && !isMotionReduced, initial: true) { state.showsPulse = $1 }
             .onChange(of: isEnabled) { if !$1 { state.cancel() } }
+            // What is held was taken from a list that went the other way.
+            .onChange(of: listAxis) { state.cancel() }
             .onChange(of: isScrollEnabled, initial: true) { state.isScrollEnabled = $1 }
     }
 

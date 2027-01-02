@@ -13,7 +13,13 @@ A new source file needs a row, and a new suite a group: a test fails without.
 
 About 1 minute. Rules that need no list on screen, and this map.
 
-    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollSpeedRuleTests/|GroupItemsTests/|DropTargetTests/|GroupStateTests/|LandingScrollTests/|LocksPublicAPITests/|LostPlaceSearchTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|MovePlaceTests/|MoveWithoutDragTests/|SavingOrderTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsPublicAPITests/|PublicAPITests/|WaitTests/|AllowsMoveTests/|GroupMapTests/)'
+    swift test --filter '^LazyReorderTests\..*(DragStateTests/|EdgeScrollSpeedRuleTests/|GroupItemsTests/|DropTargetTests/|ListDirectionTests/|GroupStateTests/|LandingScrollTests/|LocksPublicAPITests/|LostPlaceSearchTests/|LostPlaceRuleTests/|JumpInMidViewTests/|MoveTests/|MovePlaceTests/|MoveWithoutDragTests/|SavingOrderTests/|DropPlaceTests/|DrawnPlacePointTests/|PlaceGuessTests/|PressPathTests/|PressWatchTests/|LayerPictureTests/|TwoListsRuleTests/|TwoListsStateTests/|TwoListsPublicAPITests/|PublicAPITests/|WaitTests/|AllowsMoveTests/|GroupMapTests/)'
+
+### horizontal
+
+About 1 minute. A list from left to right: its line, picture, pulse, clicks, locks, handle and cancel.
+
+    swift test --filter '^LazyReorderTests\..*(HorizontalListTests/)'
 
 ### press
 
@@ -145,7 +151,8 @@ an app draws itself.
 | --- | --- |
 | `DragState.swift`, `LazyReorderContainer.swift`, `LazyReorderForEach.swift`, `DragOverlayView.swift`, `EdgeScroller.swift` | by what the change does |
 | `CancelWatch.swift` | cancel |
-| `DrawnPlace.swift` | rules, moving-rows |
+| `DrawnPlace.swift` | rules, moving-rows, horizontal |
+| `ListDirection.swift` | rules, horizontal |
 | `DropPlace.swift` | rules, edge-drops, edge-scroll, groups, two-lists |
 | `BoundItem.swift`, `DropTarget.swift`, `LazyReorderMove.swift`, `LazyReorderPlace.swift` | rules, groups, two-lists |
 | `EmptyGroupView.swift` | rules, groups, two-lists, moving-rows |

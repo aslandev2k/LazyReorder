@@ -154,12 +154,16 @@ final class DragOverlayView: NSView {
     final class Pulse {
         fileprivate let clip: CALayer = StillLayer()
         fileprivate let band: CALayer = StillLayer()
+        /// The way the list of the row goes: the pulse is cut off where that list is scrolled.
+        private let listDirection: ListDirection
+
+        fileprivate init(listDirection: ListDirection) { self.listDirection = listDirection }
 
         /// Puts it where the row stands now. No transaction of its own, as for the held picture: it moves in the same
         /// frame as the row.
         func move(to row: CGRect, in area: CGRect) {
             // A row is often as wide as the list: at its sides there is room only past the list.
-            let seen = area.insetBy(dx: -pulseWidth.last, dy: 0)
+            let seen = listDirection.fromListSpace(listDirection.toListSpace(area).insetBy(dx: -pulseWidth.last, dy: 0))
             if clip.frame != seen { clip.frame = seen }
             band.position = CGPoint(x: row.midX - seen.minX, y: row.midY - seen.minY)
         }
@@ -175,7 +179,8 @@ final class DragOverlayView: NSView {
     /// A band around a row that grows outward and fades away. The window server draws it: the main thread only starts it.
     /// - Parameters:
     ///   - row: where it stands, also the part of it that is not seen. Only the band's round corners touch those of the row.
-    ///   - area: where the list can be seen. The pulse is cut off at its upper and lower edge.
+    ///   - area: where the list can be seen. The pulse is cut off at its upper and lower edge, in a horizontal list at its
+    ///     left and right one.
     ///   - start: when the button went up, in seconds of the media clock.
     ///   - pulseColor: the app's own. `nil`: the accent color.
     ///   - cornerRadius: of the band's inner edge, as far as the row has room for it.
@@ -183,7 +188,7 @@ final class DragOverlayView: NSView {
     @discardableResult
     func startPulse(
         around row: CGRect, in area: CGRect?, since start: CFTimeInterval = CACurrentMediaTime(), color pulseColor: Color? = nil,
-        cornerRadius: CGFloat = DragOverlayView.pulseCornerRadius, onEnd: @escaping (Pulse) -> Void = { _ in }
+        cornerRadius: CGFloat = DragOverlayView.pulseCornerRadius, listDirection: ListDirection = .downward, onEnd: @escaping (Pulse) -> Void = { _ in }
     ) -> Pulse? {
         guard let layer else { return nil }
         let area = area ?? bounds
@@ -192,7 +197,7 @@ final class DragOverlayView: NSView {
         startedPulses.append((row, area, start))
         startedPulseLooks.append((borderColor, corner))
         #endif
-        let width = Self.pulseWidth, shown = Pulse(), clip = shown.clip, band = shown.band
+        let width = Self.pulseWidth, shown = Pulse(listDirection: listDirection), clip = shown.clip, band = shown.band
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shown.move(to: row, in: area)

@@ -4,10 +4,13 @@ extension View {
     /// Tells where this view is drawn, also while the app animates it.
     ///
     /// For a view that is upright in the space: one place is told for each step of a scroll, so it is read once.
-    func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, _ onChange: @escaping (DrawnPlace) -> Void) -> some View {
+    ///
+    /// - Parameter listAxis: the way its list goes. The place is read at the edge at the end of that way, which is the one
+    ///   that moves while the app animates how long the view is.
+    func onDrawnPlaceChange<Space: Hashable & Sendable>(in space: Space, listAxis: Axis = .vertical, _ onChange: @escaping (DrawnPlace) -> Void) -> some View {
         withEdgeProbes {
-            Color.clear.overlay(alignment: .bottom) {
-                DrawnEdge { DrawnPlace(edge: $0, in: .named(space), isInWindow: $0.bounds(of: .named(space)) == nil) } onChange: { onChange($0) }
+            Color.clear.overlay(alignment: listAxis == .vertical ? .bottom : .trailing) {
+                DrawnEdge(listAxis: listAxis) { DrawnPlace(edge: $0, along: listAxis, in: .named(space), isInWindow: $0.bounds(of: .named(space)) == nil) } onChange: { onChange($0) }
             }
         }
     }
@@ -15,7 +18,7 @@ extension View {
     /// The same in the window, so also when what is around the view moves it.
     func onDrawnWindowPlaceChange(_ onChange: @escaping (DrawnPlace) -> Void) -> some View {
         withEdgeProbes {
-            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, in: .global) } onChange: { onChange($0) } }
+            Color.clear.overlay(alignment: .bottom) { DrawnEdge { DrawnPlace(edge: $0, along: .vertical, in: .global) } onChange: { onChange($0) } }
         }
     }
 
@@ -70,15 +73,22 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
         self.viewport = viewport
     }
 
-    /// - Parameter edge: of the view at the lower edge.
-    fileprivate init(edge: GeometryProxy, in space: some CoordinateSpaceProtocol, isInWindow: Bool = false) {
+    /// - Parameter edge: of the view at its lower edge, or at its trailing one for a horizontal list.
+    fileprivate init(edge: GeometryProxy, along listAxis: Axis, in space: some CoordinateSpaceProtocol, isInWindow: Bool = false) {
         self.isInWindow = isInWindow
         let own = edge.frame(in: .named(DrawnSpace())), end = edge.frame(in: space)
         // The points of the space in one of its own. The view at the edge always has a height.
         let scale = CGSize(width: own.width > 0 ? end.width / own.width : 1, height: own.height > 0 ? end.height / own.height : 1)
-        size = CGSize(width: own.width, height: own.maxY)
-        let height = own.maxY * scale.height
-        frame = CGRect(x: end.minX, y: end.maxY - height, width: end.width, height: height)
+        switch listAxis {
+        case .vertical:
+            size = CGSize(width: own.width, height: own.maxY)
+            let height = own.maxY * scale.height
+            frame = CGRect(x: end.minX, y: end.maxY - height, width: end.width, height: height)
+        case .horizontal:
+            size = CGSize(width: own.maxX, height: own.height)
+            let width = own.maxX * scale.width
+            frame = CGRect(x: end.maxX - width, y: end.minY, width: width, height: end.height)
+        }
         // Told in its own points, from its own corner.
         viewport = edge.bounds(of: .scrollView).map {
             CGRect(
@@ -111,12 +121,13 @@ nonisolated struct DrawnPlace: Equatable, Sendable {
 
 /// One point at an edge of a view.
 private struct DrawnEdge<Value: Equatable & Sendable>: View {
+    var listAxis = Axis.vertical
     let read: @Sendable (GeometryProxy) -> Value
     let onChange: (Value) -> Void
 
     var body: some View {
         Color.clear
-            .frame(height: 1)
+            .frame(width: listAxis == .horizontal ? 1 : nil, height: listAxis == .vertical ? 1 : nil)
             .onGeometryChange(for: Value.self, of: read, action: onChange)
             .geometryGroup()
     }

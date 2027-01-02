@@ -606,10 +606,10 @@ extension HiddenWindowListTests {
 }
 
 /// How far a `ManualAnimation` is, from 0 to 1.
-private nonisolated final class AnimationProgress: Sendable { let fraction = Mutex(0.0) }
+nonisolated final class AnimationProgress: Sendable { let fraction = Mutex(0.0) }
 
 /// An animation that stands where the test says, whatever the clock says.
-private nonisolated struct ManualAnimation: CustomAnimation {
+nonisolated struct ManualAnimation: CustomAnimation {
     let progress: AnimationProgress
 
     func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {

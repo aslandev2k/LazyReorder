@@ -103,6 +103,12 @@ each of three runs; the library's part of it is not known.
 - The app can refuse a place for an item, by the item, where it comes from and where it would go. A refused place shows
   no line and no background, and a drop there moves nothing. The item's own place is never refused.
 
+## Horizontal lists
+
+Every line of this file holds for a list that runs from left to right too, read with "left and right" for "top and
+bottom", "width" for "height", "left half" for "upper half" and "right half" for "lower half". Where text runs from right
+to left, the leading half stands for the upper one and the other for the lower one. No limit differs.
+
 ## How it is proven
 
 - Rules that can be decided from plain values (which place, where the line is, how far to scroll) are

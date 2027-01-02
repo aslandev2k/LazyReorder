@@ -663,7 +663,8 @@ struct LitRows: View {
 ```
 
 - `row.dropLineEdge` is the edge of the row with the line, `.top` or `.bottom`, and `nil` where the line is not at it.
-  It is set exactly while the line stands at this row, also at the item's own place.
+  It is set exactly while the line stands at this row, also at the item's own place. In a horizontal list it is always
+  `nil`.
 - `row.isNearestToPointer` says the pointer means a place beside this row, also where the item is refused there and no
   line shows. Only one row is told: the one whose half the pointer is in, or else the nearest of its list.
 - An `overlay` needs `.allowsHitTesting(false)`, or the row takes no click. A `background` is not seen behind a row with a
@@ -699,7 +700,8 @@ struct DottedLine: View {
 ```
 
 - It gets `line.length`, how far the line goes across its row, and `line.groupID`, the group the item would land in. It is
-  offered that length and the thickness of the library's line, and stands at its start, halfway up.
+  offered that length and the thickness of the library's line, and stands at its start, halfway up, in a horizontal list
+  at its top, halfway across.
 - Without `dropLine:` the line is the library's. With it `dropLineColor:` paints nothing: paint your view yourself.
 - It is evaluated when the length or the group changes, not when the line only moves.
 
@@ -985,13 +987,17 @@ field's text is selected then, so the next key replaces it.
 
 ## What it does not do
 
-Not in the first version: horizontal lists, grids, iOS and dragging several items at once. The library itself moves
+Not in the first version: grids, iOS and dragging several items at once. The library itself moves
 nothing by keyboard or VoiceOver: your app can, see [Without dragging](#without-dragging).
 It also saves nothing and keeps nothing for the next start of your app, see [Saving the new order](#saving-the-new-order).
 
+A horizontal list (`listAxis: .horizontal`) does not scroll by itself yet, neither at its edges nor after a drop, and is
+not made for text that runs from right to left yet.
+
 What a list has to keep to:
 
-- **A `LazyVStack` in a `ScrollView`, not a `List`.** In a `List` nothing can be dragged.
+- **A `LazyVStack` in a `ScrollView`, or a `LazyHStack` with `listAxis: .horizontal`, not a `List`.** In a `List`
+  nothing can be dragged.
 - **One `ScrollView` for each list**, and lists that do not overlap, as a drawer over a list would.
 - **One type of view for the rows of all groups.** Put what differs from group to group inside the closure of the row,
   not around the `LazyReorderForEach`.

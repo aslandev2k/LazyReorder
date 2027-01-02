@@ -4,9 +4,15 @@ import AppKit
 ///
 /// It asks the window which view is under the pointer and takes the scroll view around it, as AppKit
 /// tells it for any view. Where there is none, nothing scrolls by itself and all else works.
+///
+/// A list that runs sideways is not scrolled yet.
 final class EdgeScroller: NSObject {
-    /// Covers the container. All points here are counted from its top left corner.
+    /// Covers the container. All points and areas here are counted from its top left corner, in list space: see
+    /// `ListDirection`. So what is read of the overlay and of a scroll view is turned, and so is a point the window is
+    /// asked about.
     private weak var overlay: NSView?
+    /// The way the lists go.
+    var listDirection = ListDirection.downward
     private weak var listUnderPointer: NSScrollView? {
         didSet {
             guard listUnderPointer !== oldValue else { return }
@@ -100,14 +106,15 @@ final class EdgeScroller: NSObject {
 
     /// The size of everything the list under the pointer holds, its paddings too. `nil`: there is no list. SwiftUI
     /// tells a view in a list how much of the list is seen, but not how much it holds.
-    var contentSize: CGSize? { listUnderPointer?.documentView?.frame.size }
+    var contentSize: CGSize? { listUnderPointer?.documentView.map { listDirection.toListSpace($0.frame.size) } }
 
     /// How far a height is below the start of a list, and how high all of that list is. `nil`: there is no list.
     /// - Parameter isInFirstList: in the list the item was taken from, not in the one under the pointer.
     func depth(of y: CGFloat, isInFirstList: Bool) -> (depth: CGFloat, height: CGFloat)? {
-        guard let overlay, let list = isInFirstList ? firstList : listUnderPointer, let height = list.documentView?.frame.height, height > 0 else { return nil }
-        let clip = list.contentView
-        return (y - overlay.convert(clip.bounds, from: clip).minY + clip.bounds.minY, height)
+        guard let overlay, let list = isInFirstList ? firstList : listUnderPointer else { return nil }
+        let height = contentHeight(of: list), clip = list.contentView
+        guard height > 0 else { return nil }
+        return (y - listDirection.toListSpace(overlay.convert(clip.bounds, from: clip)).minY + listDirection.toListSpace(clip.bounds).minY, height)
     }
 
     /// Where the list under the pointer is seen, with its margins.
@@ -292,6 +299,7 @@ final class EdgeScroller: NSObject {
 
     /// How many points the list can still scroll. 0: less than half a pixel.
     private func remainingScroll(in list: NSScrollView, isUp: Bool) -> CGFloat {
+        guard listDirection == .downward else { return 0 }
         let clip = list.contentView, now = clip.bounds, far = list.documentView?.frame.height ?? 0
         let end = clip.constrainBoundsRect(now.offsetBy(dx: 0, dy: isUp ? -far : far)).minY
         let remaining = isUp ? now.minY - end : end - now.minY
@@ -304,26 +312,27 @@ final class EdgeScroller: NSObject {
 
     /// The same with its margins.
     private func viewportWithMargins(of list: NSScrollView) -> CGRect? {
-        overlay.flatMap { area(of: list, excluding: list.safeAreaInsets)?.intersection($0.bounds) }
+        overlay.flatMap { area(of: list, excluding: list.safeAreaInsets)?.intersection(listDirection.toListSpace($0.bounds)) }
     }
 
     private func area(of list: NSScrollView, excluding covered: NSEdgeInsets) -> CGRect? {
         guard let overlay, let window = overlay.window, list.window === window else { return nil }
         let all = overlay.convert(list.contentView.bounds, from: list.contentView)
-        return CGRect(
+        return listDirection.toListSpace(CGRect(
             x: all.minX + covered.left, y: all.minY + covered.top,
             width: max(0, all.width - covered.left - covered.right), height: max(0, all.height - covered.top - covered.bottom)
-        )
+        ))
     }
 
     /// The scroll view under a point that shows what the rows say. A row may have one of its own in it, such
     /// as a text of many lines, and the container may lie in one: neither is the list's.
     private func findList(at point: CGPoint, viewports: [CGRect]) -> NSScrollView? {
-        guard let overlay, overlay.bounds.contains(point), let content = overlay.window?.contentView else { return nil }
+        let shown = listDirection.fromListSpace(point)
+        guard let overlay, overlay.bounds.contains(shown), let content = overlay.window?.contentView else { return nil }
         #if DEBUG
         searchCount += 1
         #endif
-        let hit = content.hitTest(overlay.convert(point, to: content.superview))
+        let hit = content.hitTest(overlay.convert(shown, to: content.superview))
         var next = (hit as? NSScrollView) ?? hit?.enclosingScrollView
         while let one = next, !overlay.isDescendant(of: one) {
             if let viewport = viewport(of: one), viewports.contains(where: { Self.isSameArea($0, viewport) }) { return viewportWithMargins(of: one)?.contains(point) == true ? one : nil }
@@ -374,7 +383,9 @@ final class EdgeScroller: NSObject {
     func viewport(of list: ScrolledList) -> CGRect? { viewport(of: list.scrollView) }
 
     /// The height of all the list of a drop holds, as SwiftUI guesses it now.
-    func contentHeight(of list: ScrolledList) -> CGFloat { list.scrollView.documentView?.frame.height ?? 0 }
+    func contentHeight(of list: ScrolledList) -> CGFloat { contentHeight(of: list.scrollView) }
+
+    private func contentHeight(of list: NSScrollView) -> CGFloat { list.documentView.map { listDirection.toListSpace($0.frame.size).height } ?? 0 }
 
     /// Where the list of a drop can be seen, without its margins and below the headings at its upper edge. Asked for
     /// each time: after a scroll another heading may be there.
@@ -421,7 +432,7 @@ final class EdgeScroller: NSObject {
     }
 
     @discardableResult private func scroll(_ list: NSScrollView, by distance: CGFloat) -> Bool {
-        guard abs(distance) > pixelHeight / 2 else { return false }
+        guard listDirection == .downward, abs(distance) > pixelHeight / 2 else { return false }
         let clip = list.contentView
         clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + distance))
         list.reflectScrolledClipView(clip)

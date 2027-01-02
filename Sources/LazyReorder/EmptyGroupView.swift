@@ -30,6 +30,7 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
     let content: () -> Content
     @State private var record = EmptyGroupRecord<ItemID, GroupID>()
     @Environment(\.reorderLook) private var look
+    @Environment(\.reorderListAxis) private var listAxis
 
     var body: some View {
         // Not observed by any view, so it is safe to write here.
@@ -37,7 +38,7 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
         Group(subviews: content()) { views in
             if views.isEmpty { Color.clear.frame(height: Self.clearHeight) } else { views }
         }
-        .onDrawnPlaceChange(in: ContainerSpace()) { place in
+        .onDrawnPlaceChange(in: ContainerSpace(), listAxis: listAxis) { place in
             state?.placed(EmptyGroupFrame(group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
         }
         .onAppear {

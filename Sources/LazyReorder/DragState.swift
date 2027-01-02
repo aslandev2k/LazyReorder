@@ -26,9 +26,10 @@ enum WaitingChangesPass { case first, second }
     /// Whether it is among the rows that were told something in this drag.
     @ObservationIgnored fileprivate var isListedAsTold = false
 
+    /// In list space, see `ListDirection`.
     @ObservationIgnored var row: RowFrame<ItemID, GroupID>?
-    /// Its place as it was told in the window, in a column of a split view. `row` is counted from it. `nil`: it was told
-    /// in the container.
+    /// Its place as it was told in the window, not in list space, in a column of a split view. `row` is counted from it.
+    /// `nil`: it was told in the container.
     @ObservationIgnored fileprivate var frameInWindow: RowFrame<ItemID, GroupID>?
     /// The group it is in, with its items, and where it was there when it was last looked for.
     @ObservationIgnored private(set) var groupID: GroupID?
@@ -96,8 +97,11 @@ enum WaitingChangesPass { case first, second }
     }
 
     /// Whether a press here may take the item. The row must have told its place.
-    func canStartDrag(at point: CGPoint) -> Bool {
-        guard canDrag, let frame = row?.frame, frame.width > 0, frame.height > 0 else { return false }
+    /// - Parameter point: in list space.
+    func canStartDrag(at point: CGPoint, listDirection: ListDirection = .downward) -> Bool {
+        guard canDrag, let kept = row?.frame, kept.width > 0, kept.height > 0 else { return false }
+        // The handles are told in the points of the row as it is drawn.
+        let frame = listDirection.fromListSpace(kept), point = listDirection.fromListSpace(point)
         return handles.canStartDrag(at: CGPoint(
             x: (point.x - frame.minX) * size.width / frame.width, y: (point.y - frame.minY) * size.height / frame.height
         ))
@@ -190,12 +194,13 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     private(set) var grabPointInPreview: CGPoint?
     /// That point as each row picture of the preview told it, in the order in which they told it first.
     @ObservationIgnored private var grabPointsOfRowPictures: [(pictureID: Namespace.ID, grabPoint: CGPoint)] = []
+    /// In list space: `drawnLine` is the line on screen.
     private(set) var line: CGRect?
     /// What the app's own line is told. Only kept where an app draws one.
     private(set) var dropLineState: LazyReorderDropLineState<GroupID>?
     /// Whether the app draws the line itself.
     @ObservationIgnored var appDrawsLine = false
-    /// The background of the empty group under the pointer. There is never a line too.
+    /// The background of the empty group under the pointer, as it is drawn: not in list space. There is never a line too.
     private(set) var highlight: CGRect?
     /// The look where the line or that background is: of its row, empty group or heading. `nil`: the default.
     private(set) var targetLook: ReorderLook?
@@ -279,13 +284,20 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     /// Whether a row in view may be one that came back, see `RowRecord.needsGroupCheck`.
     @ObservationIgnored private var hasRowsToCheck = false
     @ObservationIgnored private(set) var groupOrder = GroupOrder<GroupID>([])
+    /// The way the lists of the container go.
+    @ObservationIgnored private(set) var listDirection = ListDirection.downward
+    /// As it is told, not in list space.
     @ObservationIgnored var containerBounds: CGRect?
+    var containerBoundsInListSpace: CGRect? { containerBounds.map { listDirection.toListSpace($0) } }
+    /// `pointer` and `pressLocation` are where they are on screen.
+    var pointerInListSpace: CGPoint { listDirection.toListSpace(pointer) }
     /// Where the container is drawn in the window, as it was last told.
     @ObservationIgnored private var containerPlace: DrawnPlace?
     /// The upper left corner of the window on the screen when the pointer was last right, its y downwards.
     @ObservationIgnored private var windowCorner = CGPoint.zero
     @ObservationIgnored weak var overlay: DragOverlayView? {
         didSet {
+            overlay?.edgeScroller.listDirection = listDirection
             overlay?.edgeScroller.didChangeSize = { [weak self] in self?.scheduleDropTargetUpdate(isResized: true) }
             overlay?.edgeScroller.headings = { [weak self] in self?.headings.headingFrames ?? [] }
             // A heading may be held on while the list scrolls, and no group opens then.
@@ -357,6 +369,9 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     @ObservationIgnored private(set) var hasWarnedOfSharedGroup = false
     /// Whether the app was told of a closed group with no heading.
     @ObservationIgnored var hasWarnedOfMissingHeading = false
+    /// Whether the app was told that its items stand side by side in a list that is to run downward.
+    @ObservationIgnored private(set) var hasWarnedOfItemsSideBySide = false
+    @ObservationIgnored private weak var lastPlacedRecord: Record?
     #endif
 
     init() {
@@ -365,6 +380,31 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     }
 
     // MARK: Rows and groups
+
+    /// Which way the lists go. The container says it before a row tells its place. Safe to call while views are updated:
+    /// only what no view observes is written.
+    func updateListDirection(_ direction: ListDirection) {
+        guard direction != listDirection else { return }
+        let last = listDirection
+        listDirection = direction
+        headings.listDirection = direction
+        overlay?.edgeScroller.listDirection = direction
+        rowHeights = RowHeights()
+        // What is known was turned the old way. What still stands where it did is not told again.
+        func turned(_ area: CGRect) -> CGRect { direction.toListSpace(last.fromListSpace(area)) }
+        for record in rowRecords.values {
+            guard let row = record.row else { continue }
+            record.row = RowFrame(id: row.id, group: row.group, frame: turned(row.frame), viewport: row.viewport.map(turned))
+        }
+        for record in emptyGroups.values {
+            guard let space = record.emptyGroup else { continue }
+            record.emptyGroup = EmptyGroupFrame(group: space.group, frame: turned(space.frame), viewport: space.viewport.map(turned))
+        }
+        for record in headings.records.values {
+            guard let heading = record.heading else { continue }
+            record.heading = HeadingFrame(frame: turned(heading.frame), viewport: heading.viewport.map(turned))
+        }
+    }
 
     /// A group is shown for the first time, or its items have changed. Safe to call while views are updated.
     func updateItems(_ items: Items, for id: GroupID) { updateItems(GroupRecord(items), for: id) }
@@ -683,19 +723,19 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     /// where it is, the place stays as it was told.
     private func convertToContainer(_ record: Record) {
         guard let frameInWindow = record.frameInWindow, let row = record.row, let containerPlace else { return }
-        record.row = RowFrame(id: row.id, group: row.group, frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow))
+        record.row = listDirection.toListSpace(RowFrame(id: row.id, group: row.group, frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow)))
     }
 
     private func convertToContainer(_ record: EmptyGroupRecord<ItemID, GroupID>) {
         guard let frameInWindow = record.frameInWindow, let emptyGroup = record.emptyGroup, let containerPlace else { return }
-        var new = EmptyGroupFrame(group: emptyGroup.group, frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow))
+        var new = listDirection.toListSpace(EmptyGroupFrame(group: emptyGroup.group, frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow)))
         (new.listContentSize, new.previousHeights) = (emptyGroup.listContentSize, emptyGroup.previousHeights)
         record.emptyGroup = new
     }
 
     private func convertToContainer(_ record: HeadingRecord<GroupID>) {
         guard let frameInWindow = record.frameInWindow, let containerPlace else { return }
-        record.heading = HeadingFrame(frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow))
+        record.heading = listDirection.toListSpace(HeadingFrame(frame: containerPlace.convertFromWindow(frameInWindow.frame), viewport: frameInWindow.viewport.map(containerPlace.convertFromWindow)))
     }
 
     /// A heading came, went or moved: it may lie over another part of its list now.
@@ -734,15 +774,21 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         if record.isDimmed != true { record.isDimmed = true }
     }
 
-    /// - Parameter isInWindow: whether the row is told in the window, and not in the container.
-    func placed(_ row: RowFrame<ItemID, GroupID>, _ record: Record, isInWindow: Bool = false) {
+    /// - Parameters:
+    ///   - told: as it is drawn, not in list space.
+    ///   - isInWindow: whether the row is told in the window, and not in the container.
+    func placed(_ told: RowFrame<ItemID, GroupID>, _ record: Record, isInWindow: Bool = false) {
         #if DEBUG
         rowFrameUpdateCount += 1
         #endif
+        let row = listDirection.toListSpace(told)
         record.row = row
-        record.frameInWindow = isInWindow ? row : nil
+        record.frameInWindow = isInWindow ? told : nil
         convertToContainer(record)
         record.isFrameOutdated = false
+        #if DEBUG
+        warnIfItemsStandSideBySide(record)
+        #endif
         rowHeights.add(row.frame.height)
         // Made ready before it is in view: what is told of the groups until it appears it misses.
         if record.groupUpdateCountWhenBuilt == nil, rowRecords[row.id] !== record { record.groupUpdateCountWhenBuilt = groupUpdateCount }
@@ -750,6 +796,22 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         if !pulses.isEmpty { movePulse(of: row.id) }
         listChanged()
     }
+
+    #if DEBUG
+    /// Two rows of one list side by side while the lists are to run downward: `listAxis` was left out. One item looks the
+    /// same both ways. Only looks at the row that was told before this one. Side by side is level at the top, in the
+    /// middle or at the bottom, as a `LazyHStack` can set them.
+    private func warnIfItemsStandSideBySide(_ record: Record) {
+        defer { lastPlacedRecord = record }
+        guard listDirection == .downward, !hasWarnedOfItemsSideBySide, let row = record.row, let last = lastPlacedRecord, last !== record,
+              !last.isFrameOutdated, let other = last.row, other.group == row.group, LandingScroll.isSameList(other.viewport, row.viewport),
+              abs(other.frame.minY - row.frame.minY) < 0.5 || abs(other.frame.midY - row.frame.midY) < 0.5 || abs(other.frame.maxY - row.frame.maxY) < 0.5,
+              other.frame.maxX <= row.frame.minX + 0.5 || row.frame.maxX <= other.frame.minX + 0.5
+        else { return }
+        hasWarnedOfItemsSideBySide = true
+        print("LazyReorder: the items of a list stand side by side, as in a LazyHStack. Give lazyReorderContainer listAxis: .horizontal, or an item lands in another place than the line shows.")
+    }
+    #endif
 
     func disappeared(_ id: ItemID, _ record: Record) {
         // It misses what happens until it comes back, also when its list moves in the window.
@@ -812,9 +874,10 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         if record.emptyGroup != nil { listChanged() }
     }
 
-    func placed(_ emptyGroup: EmptyGroupFrame<GroupID>, _ record: EmptyGroupRecord<ItemID, GroupID>, isInWindow: Bool = false) {
+    func placed(_ told: EmptyGroupFrame<GroupID>, _ record: EmptyGroupRecord<ItemID, GroupID>, isInWindow: Bool = false) {
+        let emptyGroup = listDirection.toListSpace(told)
         record.emptyGroup = heldItemID == nil ? emptyGroup : emptyGroup.following(record.emptyGroup)
-        record.frameInWindow = isInWindow ? emptyGroup : nil
+        record.frameInWindow = isInWindow ? told : nil
         convertToContainer(record)
         record.isFrameOutdated = false
         listChanged()
@@ -988,7 +1051,7 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     }
 
     private func findList() {
-        overlay?.edgeScroller.updateList(under: pointer, from: pressLocation, viewports: listViewports)
+        overlay?.edgeScroller.updateList(under: pointerInListSpace, from: listDirection.toListSpace(pressLocation), viewports: listViewports)
     }
 
     /// Where the lists are seen, as their rows and headings say.
@@ -1057,9 +1120,10 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         // A press that comes before the last release is all done.
         pendingFinish?.run()
         pressNumber += 1
-        guard containerBounds?.contains(start) ?? true, overlay?.otherButtonFilter.isAnyDown != true, !isHeading(at: start),
-              let (id, record) = rowRecords.first(where: { $0.value.row?.isUnder(start) == true }) ?? rowInMargin(at: start), let row = record.row,
-              groupOrder.contains(row.group), record.canStartDrag(at: start)
+        let listStart = listDirection.toListSpace(start)
+        guard containerBounds?.contains(start) ?? true, overlay?.otherButtonFilter.isAnyDown != true, !isHeading(at: listStart),
+              let (id, record) = rowRecords.first(where: { $0.value.row?.isUnder(listStart) == true }) ?? rowInMargin(at: listStart), let row = record.row,
+              groupOrder.contains(row.group), record.canStartDrag(at: listStart, listDirection: listDirection)
         else {
             // A press that takes nothing leaves nothing of a list that was looked for.
             overlay?.edgeScroller.stop()
@@ -1068,9 +1132,9 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         #if DEBUG
         warnIfShared(row: id)
         #endif
-        let all = visiblePartWithMargins(of: row, pressedAt: start)
-        // Without what a heading lies over, which would be in the picture.
-        let seen = row.viewport.map { HeadingCover.areaBetweenHeadings(all, around: start.y, of: $0, without: headings.headingFrames) } ?? all
+        let all = visiblePartWithMargins(of: row, pressedAt: listStart)
+        // Without what a heading lies over, which would be in the picture. The picture is of what is drawn.
+        let seen = listDirection.fromListSpace(row.viewport.map { HeadingCover.areaBetweenHeadings(all, around: listStart.y, of: $0, without: headings.headingFrames) } ?? all)
         var rowImage: CGImage?, rowImageSize = seen.size, rowImageScale: CGFloat = 1
         if takesPicture, let overlay {
             let area = overlay.alignedToPixels(seen)
@@ -1083,7 +1147,7 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         }
         let group = items(of: row.group)
         if appDrawsPreview {
-            overlay?.edgeScroller.findFirstList(at: start, viewports: listViewports)
+            overlay?.edgeScroller.findFirstList(at: listStart, viewports: listViewports)
             let guesses = likelyIndexes(of: row, isInFirstList: true)
             heldIndex = group?.index(of: id, near: guesses.first ?? 0, or: guesses)
         }
@@ -1104,9 +1168,9 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
 
     /// What is under the pointer in a group the app named, also one that refuses the held item.
     private var targetUnderPointer: Target? {
-        let edges = overlay?.edgeScroller, size = edges?.contentSize
+        let edges = overlay?.edgeScroller, size = edges?.contentSize, pointer = pointerInListSpace
         let target = targetAtOwnRowInMargin() ?? Target.find(
-            at: edges?.clampedToRows(pointer) ?? pointer, in: containerBounds, viewportWithMargins: edges?.viewportWithMargins, rows: rowRecords.values.compactMap(\.row),
+            at: edges?.clampedToRows(pointer) ?? pointer, in: containerBoundsInListSpace, viewportWithMargins: edges?.viewportWithMargins, rows: rowRecords.values.compactMap(\.row),
             emptyGroups: emptyGroups.values.compactMap(\.emptyGroup).map { $0.withListContentSize(size) }, headings: headings.headingFrames, acceptingHeadings: headingsThatAcceptDrop()
         )
         return target.flatMap { groupOrder.contains($0.group) ? $0 : nil }
@@ -1134,8 +1198,9 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     /// that row, in the margin too, but not on a bar that the list makes room for. Nearer to another row, or to an
     /// empty group, it is as at the edge of the rows between the margins.
     private func targetAtOwnRowInMargin() -> Target? {
+        let pointer = pointerInListSpace
         guard let heldItemID, let row = rowRecords[heldItemID]?.row, let area = row.viewport, !area.contains(pointer),
-              containerBounds?.contains(pointer) ?? true, let edges = overlay?.edgeScroller, edges.isUnderPointer(listAt: area), let seen = edges.viewportWithMargins, seen.contains(pointer),
+              containerBoundsInListSpace?.contains(pointer) ?? true, let edges = overlay?.edgeScroller, edges.isUnderPointer(listAt: area), let seen = edges.viewportWithMargins, seen.contains(pointer),
               !isHeading(at: pointer)
         else { return nil }
         let list = rowRecords.values.compactMap(\.row).filter { $0.viewport == area }
@@ -1239,7 +1304,7 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         }
         if appDrawsLine { updateDropLineState(new) }
         let targeted = targetedGroup(underPointer, takenBy: new)
-        var painted = new?.highlight
+        var painted = (new?.highlight).map { listDirection.fromListSpace($0) }
         if case .heading = new, !targeted.acceptsHeldItem { painted = nil }
         if highlight != painted {
             highlight = painted
@@ -1280,7 +1345,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         var row: Record?, lineEdge: VerticalEdge?
         if case .beside(let place) = underPointer {
             row = rowRecords[place.rowID]
-            if target != nil { lineEdge = place.isAfter ? .bottom : .top }
+            // `VerticalEdge` has no word for the sides of an item.
+            if target != nil, listDirection == .downward { lineEdge = place.isAfter ? .bottom : .top }
         }
         guard rowUnderPointer !== row || lineEdgeUnderPointer != lineEdge else { return }
         rowUnderPointer = row
@@ -1300,7 +1366,7 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
     /// The line as it is drawn: with the app's thickness, and in view. `nil`: there is none.
     var drawnLine: CGRect? {
         line.map {
-            DropPlace<ItemID, GroupID>.drawnLine($0, thickness: targetLook?.dropLineThickness ?? DropPlace<ItemID, GroupID>.lineHeight, keptWithin: visibleYRangeOfLine)
+            listDirection.fromListSpace(DropPlace<ItemID, GroupID>.drawnLine($0, thickness: targetLook?.dropLineThickness ?? DropPlace<ItemID, GroupID>.lineHeight, keptWithin: visibleYRangeOfLine))
         }
     }
 
@@ -1664,8 +1730,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         guard !(area.map(row.frame.intersection) ?? row.frame).isEmpty else { return }
         endPulse(of: item)
         let band = overlay?.startPulse(
-            around: row.frame, in: area ?? containerBounds, since: release,
-            color: record.look?.dropPulseColor, cornerRadius: record.look?.dropPulseCornerRadius ?? DragOverlayView.pulseCornerRadius
+            around: listDirection.fromListSpace(row.frame), in: (area ?? containerBoundsInListSpace).map { listDirection.fromListSpace($0) }, since: release,
+            color: record.look?.dropPulseColor, cornerRadius: record.look?.dropPulseCornerRadius ?? DragOverlayView.pulseCornerRadius, listDirection: listDirection
         ) { [weak self] band in
             // By then there may be another one of the same item.
             if self?.pulses[item]?.band === band { self?.pulses[item] = nil }
@@ -1686,8 +1752,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
               abs(row.frame.width - last.frame.width) < 0.5, abs(row.frame.height - last.frame.height) < 0.5
         else { return endPulse(of: item) }
         // Also when the row stands: a heading may have come over it.
-        guard let area = row.viewport.map({ pulseArea(of: $0, margins: margins) }) ?? containerBounds ?? overlay?.bounds else { return }
-        band.move(to: row.frame, in: area)
+        guard let area = row.viewport.map({ pulseArea(of: $0, margins: margins) }) ?? containerBoundsInListSpace ?? overlay.map({ listDirection.toListSpace($0.bounds) }) else { return }
+        band.move(to: listDirection.fromListSpace(row.frame), in: listDirection.fromListSpace(area))
         // With the size it started with, so that many small changes add up.
         pulses[item]?.row = RowFrame(id: item, group: row.group, frame: CGRect(origin: row.frame.origin, size: last.frame.size), viewport: row.viewport)
     }
@@ -2017,6 +2083,8 @@ struct DisplacedRecords<Key: Hashable, Record: AnyObject> {
         to wanted: Int, of count: Int, steps: Int, in scrolledList: EdgeScroller.ScrolledList, viewport: CGRect, _ overlay: DragOverlayView, _ content: NSView,
         nearest: (Int) -> (place: Int, frame: CGRect)?, until isThere: () -> Bool
     ) -> Bool {
+        // A list that runs sideways is not scrolled yet: looking for a row would find nothing until the time is up.
+        guard listDirection == .downward else { return isThere() }
         let began = CACurrentMediaTime()
         let isDown = CGFloat(wanted) / CGFloat(max(count, 1)) * overlay.edgeScroller.contentHeight(of: scrolledList) > scrolledList.currentOffset + viewport.height / 2
         var step = LostPlaceSearch(isDown: isDown, maximumSeconds: searchTime, maximumSteps: steps), moved = true

@@ -131,6 +131,7 @@ extension DragState {
         var group: GroupID?, area = CGRect.zero
         if case .heading(let one, let seen) = target { (group, area) = (one, seen) }
         // Only on the heading itself, not where it is merely the nearest.
+        let pointer = pointerInListSpace
         trackHoldOnHeading(group.flatMap { area.contains(overlay?.edgeScroller.clampedToRows(pointer) ?? pointer) ? $0 : nil })
         if !groupsOpenedByDrag.isEmpty { closeGroupsThePointerLeft(underPointer) }
     }
@@ -170,7 +171,7 @@ extension DragState {
 
     /// Closes the groups that close before the drag is over, as their settings say.
     private func closeGroupsThePointerLeft(_ target: Target?) {
-        let point = overlay?.edgeScroller.clampedToRows(pointer) ?? pointer
+        let point = overlay?.edgeScroller.clampedToRows(pointerInListSpace) ?? pointerInListSpace
         for (group, one) in groupsOpenedByDrag {
             let when = headings.status(of: group).settings.closesGroup
             guard when != .whenDragEnds else { continue }
@@ -262,6 +263,7 @@ extension DragState {
         for list in groupsOpenedByDrag.values.compactMap(\.list) + [overlay.edgeScroller.currentList].compactMap({ $0 }) where !lists.contains(where: { $0 === list }) {
             lists.append(list)
         }
+        let pointer = pointerInListSpace
         func distance(_ frame: CGRect) -> CGFloat { max(frame.minY - pointer.y, pointer.y - frame.maxY, 0) }
         for list in lists {
             guard let scrolledList = overlay.edgeScroller.scrolledList(of: list) else { continue }
@@ -420,10 +422,10 @@ extension DragState {
                 scrolledList.flatMap { self.overlay?.edgeScroller.margins(for: area, in: $0, across: place.frame, viewports: self.listViewports()) }
             } ?? EdgeScroller.Margins()
             endHeadingPulse()
-            let look = headings.status(of: group).look
+            let look = headings.status(of: group).look, direction = listDirection
             let band = overlay?.startPulse(
-                around: place.frame, in: pulseArea(of: place, margins: margins), since: release,
-                color: look?.dropPulseColor, cornerRadius: look?.dropPulseCornerRadius ?? DragOverlayView.pulseCornerRadius
+                around: direction.fromListSpace(place.frame), in: pulseArea(of: place, margins: margins).map { direction.fromListSpace($0) }, since: release,
+                color: look?.dropPulseColor, cornerRadius: look?.dropPulseCornerRadius ?? DragOverlayView.pulseCornerRadius, listDirection: direction
             ) { [weak self] band in
                 if self?.headingPulse?.band === band { self?.headingPulse = nil }
             }
@@ -433,7 +435,7 @@ extension DragState {
 
     /// Not over another heading that lies at the upper edge.
     private func pulseArea(of place: HeadingFrame, margins: EdgeScroller.Margins) -> CGRect? {
-        guard let viewport = place.viewport else { return containerBounds }
+        guard let viewport = place.viewport else { return containerBoundsInListSpace }
         return HeadingCover.areaBelowHeadings(margins.around(viewport), of: viewport, under: headings.headingFrames.filter { $0 != place })
     }
 
@@ -442,9 +444,9 @@ extension DragState {
         guard let (band, record, group, size, margins) = headingPulse else { return }
         guard headings.records[ObjectIdentifier(record)] === record, record.groupID == group, let place = record.heading,
               abs(place.frame.width - size.width) < 0.5, abs(place.frame.height - size.height) < 0.5,
-              let area = pulseArea(of: place, margins: margins) ?? overlay?.bounds
+              let area = pulseArea(of: place, margins: margins) ?? overlay.map({ listDirection.toListSpace($0.bounds) })
         else { return endHeadingPulse() }
-        band.move(to: place.frame, in: area)
+        band.move(to: listDirection.fromListSpace(place.frame), in: listDirection.fromListSpace(area))
     }
 
     func endHeadingPulse() {

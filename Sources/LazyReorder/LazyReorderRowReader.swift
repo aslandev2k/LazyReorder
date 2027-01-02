@@ -5,15 +5,16 @@ import SwiftUI
 public struct LazyReorderRowState {
     let row: (any EnclosingRow)?
 
-    /// The place the pointer means is beside this row: the pointer is in its upper or lower half, or nearer to it than to
-    /// any other row of its list. Also where the item is refused, and there is no line then. `false` while nothing is held.
+    /// The place the pointer means is beside this row: the pointer is in its upper or lower half, in a horizontal list its
+    /// left or right one, or nearer to it than to any other row of its list. Also where the item is refused, and there is
+    /// no line then. `false` while nothing is held.
     public var isNearestToPointer: Bool {
         row?.noteRead()
         return row?.isNearestToPointer == true
     }
 
     /// The edge of this row that has the line where the item would land: `.top` for before the row, `.bottom` for after
-    /// it. `nil` while the line is not at this row, also where the item is refused.
+    /// it. `nil` while the line is not at this row, also where the item is refused, and in a horizontal list.
     public var dropLineEdge: VerticalEdge? {
         row?.noteRead()
         return row?.dropLineEdge

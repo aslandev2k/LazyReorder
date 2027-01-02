@@ -724,3 +724,17 @@ extension Readme {
         }
     }
 }
+
+/// A list that runs from left to right, as an app writes it. Not in the READMEs.
+struct HorizontalListExample: View {
+    @State private var items = (1...100).map { Readme.Item(id: $0, title: "Item \($0)") }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 8) {
+                LazyReorderForEach(items) { item in Text(item.title).padding(8) }
+            }
+        }
+        .lazyReorderContainer(for: Readme.Item.self, listAxis: .horizontal) { move in move.apply(to: &items) }
+    }
+}

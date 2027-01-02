@@ -3,7 +3,8 @@ import SwiftUI
 /// The rows of a lazy list that can be dragged to another place.
 ///
 /// Use it in place of `ForEach`, inside a `LazyVStack` in a `ScrollView`, and put
-/// `lazyReorderContainer(for:isEnabled:showsDropPulse:move:)` around the scroll view:
+/// `lazyReorderContainer(for:isEnabled:showsDropPulse:move:)` around the scroll view. In a `LazyHStack` in a
+/// `ScrollView(.horizontal)` it is the same, with `listAxis: .horizontal` there.
 ///
 /// ```swift
 /// ScrollView {
@@ -175,6 +176,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
     let canDrag: Bool
     let state: DragState<ItemID, GroupID>?
     @Environment(\.reorderLook) private var look
+    @Environment(\.reorderListAxis) private var listAxis
 
     func body(content: Content) -> some View {
         // A row that is built while its item is held is dimmed in its first frame.
@@ -191,7 +193,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
             .coordinateSpace(.named(RowSpace()))
             // Only a dimmed row asks, so only that one is evaluated when the app says another opacity.
             .opacity(isDimmed ? look?.heldRowOpacityInList ?? 0.4 : 1)
-            .onDrawnPlaceChange(in: ContainerSpace()) { place in
+            .onDrawnPlaceChange(in: ContainerSpace(), listAxis: listAxis) { place in
                 guard let group = record.groupID else { return }
                 record.size = place.size
                 state?.placed(RowFrame(id: id, group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)

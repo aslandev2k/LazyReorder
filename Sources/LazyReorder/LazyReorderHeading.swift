@@ -35,6 +35,7 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
     @Environment(HeadingRegistry<GroupID>.self) private var registry: HeadingRegistry<GroupID>?
     @Environment(\.headingSettings) private var settings
     @Environment(\.reorderLook) private var look
+    @Environment(\.reorderListAxis) private var listAxis
 
     /// The heading of one group of a list.
     /// - Parameters:
@@ -70,7 +71,7 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
         // As one view, also when the app gives two: each would tell of a place of its own.
         VStack(spacing: 0) { content(state) }
             .background { ClickBarrier() }
-            .onDrawnPlaceChange(in: ContainerSpace()) { place in
+            .onDrawnPlaceChange(in: ContainerSpace(), listAxis: listAxis) { place in
                 registry?.placed(HeadingFrame(frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
             }
             .onAppear { registry?.appeared(record) }
@@ -121,6 +122,7 @@ private enum MissingContainerOfHeading {
 final class HeadingRecord<GroupID: Hashable & Sendable> {
     /// The group it heads, as it was last evaluated: in sections by their place it may be another one.
     var groupID: GroupID?
+    /// In list space.
     var heading: HeadingFrame?
     /// As `RowRecord` has it: `heading` is counted from it.
     var frameInWindow: HeadingFrame?
@@ -138,6 +140,8 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
     @ObservationIgnored private var readers: [ObjectIdentifier: (record: Weak<GroupReaderRecord>, group: GroupID)] = [:]
     /// Told when a heading came, went or moved.
     @ObservationIgnored var didChange: ((HeadingRecord<GroupID>) -> Void)?
+    /// The way the lists go, as the drag has it. The headings are kept in list space.
+    @ObservationIgnored var listDirection = ListDirection.downward
 
     /// Of the headings that are built. Only those in or near the visible area are.
     var headingFrames: [HeadingFrame] { records.values.compactMap(\.heading) }
@@ -199,7 +203,7 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
 
     /// - Parameter isInWindow: whether the heading is told in the window, and not in the container.
     func placed(_ place: HeadingFrame, _ record: HeadingRecord<GroupID>, isInWindow: Bool) {
-        record.heading = place
+        record.heading = listDirection.toListSpace(place)
         record.frameInWindow = isInWindow ? place : nil
         didChange?(record)
     }

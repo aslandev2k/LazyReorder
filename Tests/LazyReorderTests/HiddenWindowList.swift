@@ -324,12 +324,15 @@ final class HiddenWindowList {
     }
 
     /// What is shown now, one pixel for a point.
-    func renderedImage() -> NSBitmapImageRep {
+    func renderedImage() -> NSBitmapImageRep { Self.renderedImage(of: view) }
+
+    /// Also for a list of this size in another window.
+    static func renderedImage(of view: NSView) -> NSBitmapImageRep {
         let picture = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(Self.size.width), pixelsHigh: Int(Self.size.height), bitsPerSample: 8, samplesPerPixel: 4,
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         )!
-        picture.size = Self.size
+        picture.size = size
         view.cacheDisplay(in: view.bounds, to: picture)
         return picture
     }
@@ -339,13 +342,15 @@ final class HiddenWindowList {
     /// The colors of one column of the picture, from the top.
     func colors(inPixelColumn x: Int, of picture: NSBitmapImageRep? = nil) -> [PixelColor] {
         let picture = picture ?? self.renderedImage()
-        return (0..<picture.pixelsHigh).map { y in
-            guard let color = picture.colorAt(x: x, y: y) else { return .other }
-            let (r, g, b, a) = (color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent)
-            if g > 0.7, r < 0.6, b < 0.6, a > 0.7 { return .green }
-            if r > 0.7, g < 0.4, b < 0.4 { return a > 0.8 ? .red : a > 0.3 ? .dimmedRed : .other }
-            return .other
-        }
+        return (0..<picture.pixelsHigh).map { Self.color(x: x, y: $0, of: picture) }
+    }
+
+    static func color(x: Int, y: Int, of picture: NSBitmapImageRep) -> PixelColor {
+        guard let color = picture.colorAt(x: x, y: y) else { return .other }
+        let (r, g, b, a) = (color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent)
+        if g > 0.7, r < 0.6, b < 0.6, a > 0.7 { return .green }
+        if r > 0.7, g < 0.4, b < 0.4 { return a > 0.8 ? .red : a > 0.3 ? .dimmedRed : .other }
+        return .other
     }
 
     /// First and last row of pixels with a color.
