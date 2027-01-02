@@ -611,6 +611,34 @@ extension Readme {
             }
         }
 
+        struct TrayAboveList: View {
+            @State private var columns = parts
+
+            var body: some View {
+                VStack {
+                    ScrollView(.horizontal) {
+                        LazyHStack {
+                            LazyReorderForEach(columns[0].items, in: columns[0].id) { item in
+                                Row(item: item)
+                            }
+                        }
+                    }
+                    .frame(height: 80)
+                    .lazyReorderListAxis(.horizontal)
+                    ScrollView {
+                        LazyVStack {
+                            LazyReorderForEach(columns[1].items, in: columns[1].id) { item in
+                                Row(item: item)
+                            }
+                        }
+                    }
+                }
+                .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+                    move.apply(to: &columns, items: \.items)
+                }
+            }
+        }
+
         struct DottedLine: View {
             @State private var columns = parts
 

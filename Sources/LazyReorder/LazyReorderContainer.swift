@@ -14,8 +14,8 @@ extension View {
     /// `scaleEffect`. What is inside a row may be, a handle too.
     /// - Parameters:
     ///   - itemType: the type of the items.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
@@ -78,8 +78,8 @@ extension View {
     /// Lets the user drag the rows of a ``LazyReorderForEach`` in this view, with a picture of your own.
     /// - Parameters:
     ///   - itemType: the type of the items.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
@@ -133,8 +133,8 @@ extension View {
     /// closure, not in its two values.
     /// - Parameters:
     ///   - itemType: the type of the items.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
@@ -207,8 +207,8 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, empty ones too, as given to
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
@@ -254,8 +254,8 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, empty ones too, as given to
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
@@ -294,8 +294,8 @@ extension View {
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, empty ones too, as given to
     ///     ``LazyReorderForEach``. A group that is not among them takes no item and gives none away.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now. Turned off, clicks and menus still work, and an
     ///     item that is held is let go, with no move.
@@ -325,8 +325,8 @@ extension View {
     /// - Parameters:
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
@@ -355,8 +355,8 @@ extension View {
     /// - Parameters:
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.
@@ -388,8 +388,8 @@ extension View {
     /// - Parameters:
     ///   - itemType: the type of the items.
     ///   - groupIDs: the ids of all groups in the order they are shown, as in the form without `preview:`.
-    ///   - listAxis: the way the items go. `.vertical`, as here by default: a `LazyVStack` in a `ScrollView`.
-    ///     `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
+    ///   - listAxis: the way the items go, in every list that says nothing else with `lazyReorderListAxis`. `.vertical`,
+    ///     as here by default: a `LazyVStack` in a `ScrollView`. `.horizontal`: a `LazyHStack` in a `ScrollView(.horizontal)`. What is said here of the top, the bottom and the
     ///     height of a row holds there for its left side, its right side and its width, and the other way round where text runs from right to left.
     ///   - isEnabled: whether items can be dragged now.
     ///   - showsDropPulse: whether a band pulses once around the item on a drop.

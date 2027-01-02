@@ -12,6 +12,7 @@ extension CheckRun {
         try await checkHorizontalCutOffCards()
         try await checkHorizontalGroups()
         try await checkHorizontalTwoLists()
+        try await checkTrayAndList()
         try await checkHorizontalCancel()
         try await checkHorizontalWheel()
     }
@@ -363,6 +364,47 @@ extension CheckRun {
             "every frame for half a second shows the card in the other list and nowhere else", !frames.isEmpty && wrong == nil,
             seen: wrong.map { $0.map(words).joined(separator: "; ") } ?? "\(frames.isEmpty ? "no" : "every") frame", wanted: "\(String(describing: place)) in the second list"
         )
+    }
+
+    // MARK: A tray above a list
+
+    /// One container with a row of cards above a vertical list.
+    func checkTrayAndList() async throws {
+        let lists = DemoLists(
+            firstList: DemoGroup.sample(items: 6, groups: 1, heights: .same),
+            secondList: DemoGroup.sample(items: 20, groups: 1, heights: .same, firstID: 100_000)
+        )
+        let look = DemoLook(hasTray: true, hasPulse: false)
+        let list = try await show(lists, marked: 1, look: look), mouse = list.mouse, model = list.model
+        let cards = lists.firstList[0].items, rows = lists.secondList[0].items
+        // The tray, a line between the two, then the list.
+        let listStart = DemoItem.cardHeight + 1, rowHeight = rows[0].height, cardWidth = cards[0].cardWidth
+        let card = CGPoint(x: 1.5 * cardWidth, y: Self.firstListMiddle)
+        // The upper half of the third row, and the left half of the third card once the second one is gone.
+        let inList = CGPoint(x: list.sampledX, y: listStart + 2 * rowHeight + 10), inTray = CGPoint(x: 2 * cardWidth + 8, y: Self.firstListMiddle)
+
+        model.movesSinceReset = []
+        try await mouse.pressAndDrag(from: card, to: inList)
+        let line = listStart + 2 * rowHeight
+        let (held, _) = try await list.snapshot { $0.line != nil }
+        check("over the list below the tray the line lies between two rows", held.line.map { abs($0 - line) <= 1.5 } == true, seen: words(held), wanted: "a line at \(line)")
+        func told() -> String { "told \(model.movesSinceReset.count) times, before \(model.movesSinceReset.first?.before ?? -1)" }
+        _ = try await mouse.release(at: inList)
+        try await check(
+            "a card of the tray goes into the list, before the row the line was at", within: 2, wanted: "once, before \(rows[2].id)",
+            { model.movesSinceReset.count == 1 && model.movesSinceReset.first?.before == rows[2].id }, seen: told
+        )
+
+        // The second row of the list, which stayed where it was.
+        model.movesSinceReset = []
+        try await mouse.pressAndDrag(from: CGPoint(x: list.sampledX, y: listStart + 1.5 * rowHeight), to: inTray)
+        _ = try await mouse.release(at: inTray)
+        try await check(
+            "and a row of the list into the tray, before the card it was let go on", within: 2, wanted: "once, before \(cards[3].id)",
+            { model.movesSinceReset.count == 1 && model.movesSinceReset.first?.before == cards[3].id }, seen: told
+        )
+        let inTrayNow = model.firstList[0].items.map(\.id)
+        check("the row is a card of the tray then", inTrayNow.firstIndex(of: rows[1].id) == 2 && inTrayNow.count == cards.count, seen: "\(inTrayNow)", wanted: "third in the tray")
     }
 
     // MARK: What cancels a drag

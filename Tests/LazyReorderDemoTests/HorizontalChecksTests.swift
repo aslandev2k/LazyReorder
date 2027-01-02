@@ -14,8 +14,9 @@ extension MainThreadTests {
             try await run.checkHorizontalCutOffCards()
             try await run.checkHorizontalGroups()
             try await run.checkHorizontalTwoLists()
+            try await run.checkTrayAndList()
             try await run.checkHorizontalCancel()
-            #expect(run.lines.count == 55 && run.lines.allSatisfy { $0.hasPrefix("PASS") }, "\(run.lines.count):\n\(run.lines.joined(separator: "\n"))")
+            #expect(run.lines.count == 59 && run.lines.allSatisfy { $0.hasPrefix("PASS") }, "\(run.lines.count):\n\(run.lines.joined(separator: "\n"))")
         }
     }
 }

@@ -70,12 +70,13 @@ public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: V
         let _ = headed?.settings = settings
         let _ = headed?.look = look
         let _ = headed?.hasHeading = true
+        let _ = registry?.updateListDirection(listDirection, of: record)
         let state = LazyReorderHeadingState(status: headed)
         // As one view, also when the app gives two: each would tell of a place of its own.
         VStack(spacing: 0) { content(state) }
             .background { ClickBarrier(upperEdgeState: record.upperEdgeState) }
             .onDrawnPlaceChange(in: ContainerSpace(), listDirection: listDirection) { place in
-                registry?.placed(HeadingFrame(frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
+                registry?.placed(HeadingFrame(frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow, listDirection: listDirection)
             }
             .onAppear { registry?.appeared(record) }
             .onDisappear { registry?.disappeared(record) }
@@ -163,10 +164,11 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
     @ObservationIgnored private var readers: [ObjectIdentifier: (record: Weak<GroupReaderRecord>, group: GroupID)] = [:]
     /// Told when a heading came, went or moved.
     @ObservationIgnored var didChange: ((HeadingRecord<GroupID>) -> Void)?
-    /// The way the lists go, as the drag has it. The headings are kept in list space.
-    @ObservationIgnored var listDirection = ListDirection.downward
+    /// Told when a heading that was told of goes another way now, see `updateListDirection(_:of:)`.
+    @ObservationIgnored var didTurn: ((ListDirection) -> Void)?
 
-    /// Of the headings that are built. Only those in or near the visible area are.
+    /// Of the headings that are built. Only those in or near the visible area are. Each is kept in the list space of its
+    /// list.
     var headingFrames: [HeadingFrame] { records.values.compactMap(\.heading) }
 
     func status(of id: GroupID) -> GroupDragStatus {
@@ -224,8 +226,19 @@ final class HeadingRecord<GroupID: Hashable & Sendable> {
         if reading.isRead { reading.noteRead() }
     }
 
-    /// - Parameter isInWindow: whether the heading is told in the window, and not in the container.
-    func placed(_ place: HeadingFrame, _ record: HeadingRecord<GroupID>, isInWindow: Bool) {
+    /// A heading says which way its list goes: SwiftUI does not tell a place again that has not moved, so what is kept
+    /// of one that goes another way now is turned here, as for a row. Safe to call while views are updated.
+    func updateListDirection(_ direction: ListDirection, of record: HeadingRecord<GroupID>) {
+        guard let heading = record.heading, heading.list.listDirection != direction else { return }
+        let frame = direction.toListSpace(heading.list.listDirection.fromListSpace(heading.frame))
+        record.heading = HeadingFrame(frame: frame, list: heading.list.turned(to: direction))
+        didTurn?(direction)
+    }
+
+    /// - Parameters:
+    ///   - isInWindow: whether the heading is told in the window, and not in the container.
+    ///   - listDirection: the way its list goes.
+    func placed(_ place: HeadingFrame, _ record: HeadingRecord<GroupID>, isInWindow: Bool, listDirection: ListDirection = .downward) {
         record.heading = listDirection.toListSpace(place)
         record.frameInWindow = isInWindow ? place : nil
         didChange?(record)

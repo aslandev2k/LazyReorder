@@ -3,8 +3,21 @@ import CoreGraphics
 /// Where a heading that is built now stands, in points of the container.
 nonisolated struct HeadingFrame: Equatable, Sendable {
     let frame: CGRect
+    /// The list of the heading. `frame` is in its list space.
+    let list: ListArea
+
     /// The part of the container in which its list can be seen. `nil`: the list does not scroll.
-    let viewport: CGRect?
+    var viewport: CGRect? { list.viewport }
+
+    /// Of a list that runs downward, or as it is told, before it is turned into the list space of its list.
+    init(frame: CGRect, viewport: CGRect?) {
+        self.init(frame: frame, list: ListArea(viewport: viewport))
+    }
+
+    init(frame: CGRect, list: ListArea) {
+        self.frame = frame
+        self.list = list
+    }
 
     /// The part of the heading that can be seen.
     var visiblePart: CGRect { viewport.map(frame.intersection) ?? frame }
@@ -15,7 +28,8 @@ nonisolated struct HeadingFrame: Equatable, Sendable {
 /// While the next one pushes it out, the lowest such edge counts.
 ///
 /// A plain rule: it is told where things stand and knows no list. Where the list is seen says which one is meant, and
-/// that is never changed for a heading: a row and a heading are in one list when they say the same.
+/// that is never changed for a heading: a row and a heading are in one list when they say the same. It is given the
+/// headings of one list direction only: in another list space the same rectangle is another place.
 nonisolated enum HeadingCover {
     /// Whether a heading stands where one that stays in view does: at the upper edge of what is seen of its list, or above it.
     static func isAtUpperEdge(_ heading: CGRect, of viewport: CGRect) -> Bool { heading.minY <= viewport.minY + 1 }

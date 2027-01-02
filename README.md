@@ -17,7 +17,7 @@ an item lands. [Which one to take](#lazyreorder-or-swiftuis-own) is below.
 - Drops with no wait: the first frame the app draws after the release has the item in its new place, and nothing slides.
 - Shows where the item would land with a line. No other item moves while one is held, but as a group opens or closes
   for the drag.
-- Moves items between groups of a list, and between lists of a window that run the same way, empty ones too.
+- Moves items between groups of a list, and between lists of a window, a vertical and a horizontal one too, empty ones too.
 - Refuses a place by [a rule of your app](Sources/LazyReorder/README.md#what-may-go-where): by the item, where it comes from and where it would go.
 - Takes an item into a closed or empty group by its heading, and opens a group the item is held on.
 - Takes items of any height, or of any width in a horizontal list, also when a height or width changes on screen or while an item is held.
@@ -160,8 +160,9 @@ swift run LazyReorderDemo
 ```
 
 The sidebar has a case for each thing that can be tried by hand: long lists, very different heights,
-empty and closed groups, two lists, locked items and more, and horizontal lists under a heading of their own. Each one
-says what to try and what to expect, and shows the moves the app was told of. Command-R puts it back as it was at the start.
+empty and closed groups, two lists, locked items and more, a tray of cards above a list, and horizontal lists under a
+heading of their own. Each one says what to try and what to expect, and shows the moves the app was told of. Command-R
+puts it back as it was at the start.
 
 Every case is dragged with the library. The picker below the lists changes to SwiftUI's own
 `reorderable()`, where that can do the same, to compare the two. In the first case, turn on Record to see what each

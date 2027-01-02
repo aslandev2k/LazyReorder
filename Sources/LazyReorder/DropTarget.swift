@@ -4,12 +4,28 @@ import CoreGraphics
 nonisolated struct EmptyGroupFrame<GroupID: Hashable & Sendable>: Equatable, Sendable {
     let group: GroupID
     let frame: CGRect
-    /// The part of the container in which the list can be seen. `nil`: the list does not scroll.
-    let viewport: CGRect?
+    /// The list of the space. `frame` is in its list space.
+    let list: ListArea
     /// The size of everything the list holds. `nil`: not known.
     var listContentSize: CGSize?
     /// The heights it had until now that the size of the list may still be from: it follows later in the same turn.
     var previousHeights: ClosedRange<CGFloat>?
+
+    /// The part of the container in which the list can be seen. `nil`: the list does not scroll.
+    var viewport: CGRect? { list.viewport }
+
+    /// Of a list that runs downward, or as it is told, before it is turned into the list space of its list.
+    init(group: GroupID, frame: CGRect, viewport: CGRect?, listContentSize: CGSize? = nil) {
+        self.init(group: group, frame: frame, list: ListArea(viewport: viewport), listContentSize: listContentSize)
+    }
+
+    init(group: GroupID, frame: CGRect, list: ListArea, listContentSize: CGSize? = nil, previousHeights: ClosedRange<CGFloat>? = nil) {
+        self.group = group
+        self.frame = frame
+        self.list = list
+        self.listContentSize = listContentSize
+        self.previousHeights = previousHeights
+    }
 
     /// The same place, told after another one that the list may not have followed yet.
     func following(_ last: Self?) -> Self {

@@ -1,13 +1,16 @@
 import LazyReorder
 import SwiftUI
 
-/// The first list beside the second one. Two horizontal lists are one above the other.
+/// The first list beside the second one. Two horizontal lists are one above the other, and so are a tray of cards and a
+/// list of rows.
 struct DemoListsView: View {
     let model: DemoModel
 
     var body: some View {
         Group {
-            if model.look.listAxis == .vertical {
+            if model.look.hasTray {
+                VStack(spacing: 0) { trayAndList }
+            } else if model.look.listAxis == .vertical {
                 HStack(spacing: 0) { lists }
             } else {
                 VStack(spacing: 0) {
@@ -31,6 +34,14 @@ struct DemoListsView: View {
         .environment(model)
         // Around the library, which goes by the direction of the text around it.
         .transformEnvironment(\.layoutDirection) { if model.look.isRightToLeft { $0 = .rightToLeft } }
+    }
+
+    /// The tray says its axis itself: the container's is that of the list below it.
+    @ViewBuilder private var trayAndList: some View {
+        DemoListView(model: model, groups: model.firstList, hasHeadings: false, ownListAxis: .horizontal)
+            .lazyReorderListAxis(.horizontal)
+        Divider()
+        DemoListView(model: model, groups: model.secondList, hasHeadings: false)
     }
 
     @ViewBuilder private var lists: some View {
@@ -59,12 +70,16 @@ struct DemoListView: View {
     let model: DemoModel
     let groups: [DemoGroup]
     var hasHeadings = true
+    /// `nil`: the one of the case.
+    var ownListAxis: Axis?
+
+    private var listAxis: Axis { ownListAxis ?? model.look.listAxis }
 
     private var pinnedViews: PinnedScrollableViews { model.look.hasPinnedHeadings ? .sectionHeaders : [] }
 
     var body: some View {
         Group {
-            if model.look.listAxis == .vertical {
+            if listAxis == .vertical {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: pinnedViews) { groupViews }
                 }
@@ -86,7 +101,7 @@ struct DemoListView: View {
         ForEach(groups) { group in
             if model.look.hasPinnedHeadings {
                 Section {
-                    DemoGroupRows(model: model, group: group)
+                    DemoGroupRows(model: model, group: group, listAxis: listAxis)
                 } header: {
                     // Over the rows, so it hides them.
                     // A vertical list keeps its heading here as it was: `--scroll` measures it.
@@ -98,7 +113,7 @@ struct DemoListView: View {
                 }
             } else {
                 if model.look.foldsGroups { FoldingHeading(model: model, group: group) } else if hasHeadings { heading(group) }
-                DemoGroupRows(model: model, group: group)
+                DemoGroupRows(model: model, group: group, listAxis: listAxis)
             }
         }
     }
@@ -216,6 +231,7 @@ private struct FoldingHeading: View {
 private struct DemoGroupRows: View {
     let model: DemoModel
     let group: DemoGroup
+    let listAxis: Axis
 
     var body: some View {
         if model.provider == .library {
@@ -245,7 +261,7 @@ private struct DemoGroupRows: View {
 
     private func row(_ item: DemoItem) -> DemoRow {
         DemoRow(
-            item: item, look: model.look.rows, listAxis: model.look.listAxis, isInLibraryList: model.provider == .library, mark: item.id == model.markedItem ? model.mark : nil, built: model.built,
+            item: item, look: model.look.rows, listAxis: listAxis, isInLibraryList: model.provider == .library, mark: item.id == model.markedItem ? model.mark : nil, built: model.built,
             reactions: model.look.hasReactions && model.provider == .library ? model.reactions : nil
         )
     }

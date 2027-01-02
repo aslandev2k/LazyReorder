@@ -204,6 +204,52 @@ of a vertical list, this is what differs:
   one a height.
 - The wheel and the trackpad scroll it as they do without this library.
 
+### Vertical and horizontal lists together
+
+One container can hold lists of both kinds, such as a tray of cards above a list of rows. A `LazyHStack` or a
+`LazyVStack` that goes another way than the `listAxis:` of the container says so with `lazyReorderListAxis` on its
+`ScrollView`:
+
+```swift
+struct TrayAboveList: View {
+    @State private var columns = parts
+
+    var body: some View {
+        VStack {
+            ScrollView(.horizontal) {
+                LazyHStack {
+                    LazyReorderForEach(columns[0].items, in: columns[0].id) { item in
+                        Row(item: item)
+                    }
+                }
+            }
+            .frame(height: 80)
+            .lazyReorderListAxis(.horizontal)
+            ScrollView {
+                LazyVStack {
+                    LazyReorderForEach(columns[1].items, in: columns[1].id) { item in
+                        Row(item: item)
+                    }
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, in: columns.map(\.id)) { move in
+            move.apply(to: &columns, items: \.items)
+        }
+    }
+}
+```
+
+- Put it on the `ScrollView` of one list, never on one group of it. Outside a container it does nothing.
+- Items move between such lists as between any two, into an empty list, an empty group, or a closed one by its heading.
+  The line, the halves of a row, the scrolling at the edges and the place after a drop go by the list the pointer is
+  over, whatever list the item was taken from.
+- A row reads `row.dropLineEdge` in a vertical list and `row.dropLineHorizontalEdge` in a horizontal one; the other is
+  `nil`. A [`dropLine:` of your own](#a-line-of-your-own) is asked in both: `line.length` is how far it goes across the
+  list, so choose an upright or a flat one by `line.groupID`.
+- Where text runs from right to left, the horizontal lists start at the right; the vertical ones stand as they are.
+- A list whose axis changes while an item is held, as when a window gets narrow, lets go of it with no move.
+
 ## Groups
 
 A list with groups says which one each row is in, and which groups there are:
@@ -867,7 +913,7 @@ struct ColumnMark: View {
 | `.targetChanged` | it is over another group or over none, or whether it is taken there has changed |
 | `.dropped` | `move` was just called, and `drag.completedMove` is what it was given, also when your app left its data as they were |
 | `.droppedWithoutMove` | it was let go over a group and nothing moves: in its own place, or where it is not taken |
-| `.cancelled` | Esc, a drop outside all groups, the window or the app lost the keyboard, the list or the item went away or the item was locked, dragging was turned off, or `listAxis` or the text direction of a horizontal list changed |
+| `.cancelled` | Esc, a drop outside all groups, the window or the app lost the keyboard, the list or the item went away or the item was locked, dragging was turned off, or the axis of a list or the text direction of a horizontal one changed |
 
 ```swift
 struct DragStatus {
@@ -1064,10 +1110,9 @@ field's text is selected then, so the next key replaces it.
 
 ## What it does not do
 
-Not in the first version: grids, iOS and dragging several items at once. Nor a vertical and a horizontal list in one
-container: `listAxis` is one for all of its lists. A page that scrolls up and down around horizontal lists does not
-scroll by itself while an item is held. The library itself moves nothing by keyboard or VoiceOver: your app can, see
-[Without dragging](#without-dragging).
+Not in the first version: grids, iOS and dragging several items at once. A page that scrolls up and down around
+horizontal lists does not scroll by itself while an item is held. The library itself moves nothing by keyboard or
+VoiceOver: your app can, see [Without dragging](#without-dragging).
 It also saves nothing and keeps nothing for the next start of your app, see [Saving the new order](#saving-the-new-order).
 
 A horizontal list (`listAxis: .horizontal`) starts at the right where text runs from right to left. SwiftUI (macOS 27)
@@ -1080,8 +1125,8 @@ What a list has to keep to:
 - **A `LazyVStack` in a `ScrollView`, or a `LazyHStack` with `listAxis: .horizontal`, not a `List`.** In a `List`
   nothing can be dragged.
 - **One `ScrollView` for each list**, and lists that do not overlap, as a drawer over a list would.
-- **One type of view for the rows of all groups.** Put what differs from group to group inside the closure of the row,
-  not around the `LazyReorderForEach`.
+- **One type of view for the rows of all groups of a list.** Put what differs from group to group inside the closure of
+  the row, not around the `LazyReorderForEach`. A vertical and a horizontal list may each have a view of their own.
 - **No `Button` as a whole row or as a handle.** A drag that starts on a button or a text field belongs to that control,
   whatever its `ButtonStyle`. Use `onTapGesture` for a row that is clicked.
 - **No `DragGesture` on a whole row**, not to note a press with `minimumDistance: 0` either, and not with
@@ -1148,10 +1193,10 @@ struct PressedRow: View {
   SwiftUI does not lose its place each time, so one drop can end in two ways. Where the place was lost and then found,
   the rows after the line stay where they were. Where SwiftUI keeps those before it still instead, the item lands at the
   line, and the list moves by the least that shows it.
-- When rows in any list of the container had different heights, in a horizontal list widths, since it was shown, a far
-  scroll that your app makes directly in the move, or directly in `onChange` of your data, can be taken back. In a
-  horizontal list from right to left so can a near one, and after a drop into another list, into an empty group, or of the only item of its group any such
-  scroll, whatever the widths. Queue it in the move instead, with
+- When rows in lists of the container that go the same way had different heights, in horizontal lists widths, since the
+  container was shown, a far scroll that your app makes directly in the move, or directly in `onChange` of your data, can
+  be taken back. In a horizontal list from right to left so can a near one, and after a drop into another list, into an
+  empty group, or of the only item of its group any such scroll, whatever the widths. Queue it in the move instead, with
   `DispatchQueue.main.async { proxy.scrollTo(move.itemID) }` or `Task { proxy.scrollTo(move.itemID) }`. The library turns
   animations off until the drop is drawn, so for an animated scroll wait a moment first:
   `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.itemID) } }`.

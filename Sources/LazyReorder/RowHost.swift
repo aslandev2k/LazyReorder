@@ -48,6 +48,8 @@ final class GroupRecord<ItemID: Hashable> {
     var groupID: AnyHashable?
     /// Whether the app has the group open. `nil`: it did not opt in.
     var isOpen: Bool?
+    /// The way the list of the group goes, as its view was last evaluated. `nil`: it has none.
+    var listDirection: ListDirection?
     /// Gives a row that came from another group its content: a `RowContent`, the item, and its place in this group.
     /// - Returns: `false` when the rows of this group are of another type.
     var showContent: ((AnyObject, ItemID, Int) -> Bool)?

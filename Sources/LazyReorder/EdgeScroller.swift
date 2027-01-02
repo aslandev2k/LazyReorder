@@ -5,13 +5,16 @@ import AppKit
 ///
 /// It asks the window which view is under the pointer and takes the scroll view around it, as AppKit
 /// tells it for any view. Where there is none, nothing scrolls by itself and all else works.
+///
+/// Each list may go its own way, so a scroll view is known with the way of the list it was matched with.
 final class EdgeScroller: NSObject {
-    /// Covers the container. All points and areas here are counted from its top left corner, in list space: see
-    /// `ListDirection`. So what is read of the overlay and of a scroll view is turned, and so is a point the window is
-    /// asked about.
+    /// A scroll view of a list, and the way that list goes.
+    typealias List = (scrollView: NSScrollView, listDirection: ListDirection)
+
+    /// Covers the container. All points and areas here are counted from its top left corner. Where a list is asked about,
+    /// they are in the list space of that list, see `ListDirection`: so what is read of the overlay and of a scroll view
+    /// is turned. The pointer is told as it is drawn, and so is a point the window is asked about.
     private weak var overlay: NSView?
-    /// The way the lists go.
-    var listDirection = ListDirection.downward
     /// For lists that run from right to left, see ``viewport(told:)``: how wide each scroll view is seen.
     private var toldWidths: [ObjectIdentifier: CGFloat] = [:]
     private weak var listUnderPointer: NSScrollView? {
@@ -36,11 +39,15 @@ final class EdgeScroller: NSObject {
     var didChangeSize: (() -> Void)?
     /// Told when the list has stopped scrolling by itself.
     var didStopScrolling: (() -> Void)?
-    /// Where the headings of all lists stand now: what lies under one is not seen after a drop.
-    var headings: () -> [HeadingFrame] = { [] }
+    /// Where the headings of the lists of one way stand now: what lies under one is not seen after a drop.
+    var headings: (ListDirection) -> [HeadingFrame] = { _ in [] }
+    /// The way of `listUnderPointer`, and of `firstList`.
+    private var directionUnderPointer = ListDirection.downward
+    private var directionOfFirstList = ListDirection.downward
     /// The list the item was taken from. It is looked for once in each drag, with the first point.
     private weak var firstList: NSScrollView?
     private var hasLookedForFirstList = false
+    /// As it is drawn, not in list space.
     private var pointer: CGPoint?
     /// Whether the pointer is in the margin of the list, beside the viewport its rows report.
     private var isInMargin = false
@@ -65,64 +72,84 @@ final class EdgeScroller: NSObject {
     var isRunning: Bool { displayLink != nil }
 
     /// The scroll view of the list under the pointer.
-    var currentList: NSScrollView? { listUnderPointer }
+    var currentList: List? { listUnderPointer.map { ($0, directionUnderPointer) } }
 
     /// The scroll view of the list the item was taken from.
-    var listTheItemWasTakenFrom: NSScrollView? { firstList }
+    var listTheItemWasTakenFrom: List? { firstList.map { ($0, directionOfFirstList) } }
 
     /// An item is taken here. The first point of a drag calls it too, if nobody did.
-    func findFirstList(at start: CGPoint, viewports: () -> [CGRect]) {
+    /// - Parameters:
+    ///   - start: as it is drawn.
+    ///   - lists: where the lists are seen, as their rows say.
+    func findFirstList(at start: CGPoint, lists: () -> [ListArea]) {
         guard !hasLookedForFirstList else { return }
         hasLookedForFirstList = true
-        listUnderPointer = findList(at: start, viewports: viewports())
-        firstList = listUnderPointer
+        setListUnderPointer(findList(at: start, lists: lists()))
+        (firstList, directionOfFirstList) = (listUnderPointer, directionUnderPointer)
         // A press there is not a list that is lost.
-        isInMargin = listUnderPointer.flatMap(viewport)?.contains(start) == false
+        isInMargin = isInViewport(start) == false
     }
 
     /// An item is held at this point now. Call `listChanged()` after it.
     /// - Parameters:
+    ///   - point: as it is drawn.
     ///   - start: where it was taken.
-    ///   - viewports: where the lists are seen, as their rows say.
-    func updateList(under point: CGPoint, from start: CGPoint, viewports: () -> [CGRect]) {
-        findFirstList(at: start, viewports: viewports)
+    ///   - lists: where the lists are seen, as their rows say.
+    func updateList(under point: CGPoint, from start: CGPoint, lists: () -> [ListArea]) {
+        findFirstList(at: start, lists: lists)
         pointer = point
-        if isPointerOutsideList { listUnderPointer = findList(at: point, viewports: viewports()) }
-        isInMargin = listUnderPointer.flatMap(viewport)?.contains(point) == false
+        if isPointerOutsideList { setListUnderPointer(findList(at: point, lists: lists())) }
+        isInMargin = isInViewport(point) == false
+    }
+
+    private func setListUnderPointer(_ list: List?) {
+        directionUnderPointer = list?.listDirection ?? .downward
+        listUnderPointer = list?.scrollView
+    }
+
+    /// Whether a point, as it is drawn, is in the viewport of the list under the pointer. `nil`: there is no list.
+    private func isInViewport(_ point: CGPoint) -> Bool? {
+        listUnderPointer.flatMap { viewport(of: $0, directionUnderPointer) }?.contains(directionUnderPointer.toListSpace(point))
     }
 
     /// Whether the pointer is not over the list that is known, if there is one: it may have gone, or have moved away.
     var isPointerOutsideList: Bool {
         guard let pointer else { return false }
-        guard let listUnderPointer else { return true }
-        return viewport(of: listUnderPointer)?.contains(pointer) != true && !(isInMargin && viewportWithMargins(of: listUnderPointer)?.contains(pointer) == true)
+        guard listUnderPointer != nil else { return true }
+        return isInViewport(pointer) != true && !(isInMargin && viewportWithMargins?.contains(directionUnderPointer.toListSpace(pointer)) == true)
     }
+
+    /// Whether the list under the pointer goes this way. What is asked of it in a list space is only so for its own: after
+    /// the pointer has gone to a list of another way, the last one may still be known.
+    func isListUnderPointer(going listDirection: ListDirection) -> Bool { directionUnderPointer == listDirection }
 
     /// The same point, or the nearest one beside the rows when it is in the margin of the list: rows are
     /// seen there too, but do not say so.
+    /// - Parameter point: in the list space of the list under the pointer, as what is given back.
     func clampedToRows(_ point: CGPoint) -> CGPoint {
-        guard let listUnderPointer, let viewport = viewport(of: listUnderPointer), !viewport.isEmpty, viewportWithMargins(of: listUnderPointer)?.contains(point) == true else { return point }
+        guard let listUnderPointer, let viewport = viewport(of: listUnderPointer, directionUnderPointer), !viewport.isEmpty, viewportWithMargins?.contains(point) == true else { return point }
         return CGPoint(x: min(max(point.x, viewport.minX), viewport.maxX - 0.5), y: min(max(point.y, viewport.minY), viewport.maxY - 0.5))
     }
 
     /// Whether the list under the pointer is the one the item was taken from.
     var isInFirstList: Bool { listUnderPointer != nil && listUnderPointer === firstList }
 
-    /// The size of everything the list under the pointer holds, its paddings too. `nil`: there is no list. SwiftUI
-    /// tells a view in a list how much of the list is seen, but not how much it holds.
-    var contentSize: CGSize? { listUnderPointer?.documentView.map { listDirection.toListSpace($0.frame.size) } }
+    /// The size of everything the list under the pointer holds, its paddings too, in its list space. `nil`: there is no
+    /// list. SwiftUI tells a view in a list how much of the list is seen, but not how much it holds.
+    var contentSize: CGSize? { listUnderPointer?.documentView.map { directionUnderPointer.toListSpace($0.frame.size) } }
 
     /// How far a height is below the start of a list, and how high all of that list is. `nil`: there is no list.
     /// - Parameter isInFirstList: in the list the item was taken from, not in the one under the pointer.
     func depth(of y: CGFloat, isInFirstList: Bool) -> (depth: CGFloat, height: CGFloat)? {
         guard let overlay, let list = isInFirstList ? firstList : listUnderPointer else { return nil }
-        let height = contentHeight(of: list), clip = list.contentView
+        let listDirection = isInFirstList ? directionOfFirstList : directionUnderPointer
+        let height = contentHeight(of: list, listDirection), clip = list.contentView
         guard height > 0 else { return nil }
-        return (y - listDirection.toListSpace(overlay.convert(clip.bounds, from: clip)).minY + listDirection.toListSpace(clip.bounds).minY - start(of: list), height)
+        return (y - listDirection.toListSpace(overlay.convert(clip.bounds, from: clip)).minY + listDirection.toListSpace(clip.bounds).minY - Self.start(of: list, listDirection), height)
     }
 
     /// Where the list under the pointer is seen, with its margins.
-    var viewportWithMargins: CGRect? { listUnderPointer.flatMap(viewportWithMargins) }
+    var viewportWithMargins: CGRect? { listUnderPointer.flatMap { viewportWithMargins(of: $0, directionUnderPointer) } }
 
     /// How far a list is seen above and below where its rows say: in its margins, as far as nothing lies over them.
     struct Margins {
@@ -132,8 +159,11 @@ final class EdgeScroller: NSObject {
         func around(_ area: CGRect) -> CGRect { CGRect(x: area.minX, y: area.minY - above, width: area.width, height: area.height + above + below) }
     }
 
-    /// Whether a row that says its list is seen here is in the list under the pointer.
-    func isUnderPointer(listAt area: CGRect) -> Bool { listUnderPointer.flatMap(viewport).map { Self.isSameArea($0, area) } == true }
+    /// Whether a row of this list is in the list under the pointer.
+    func isUnderPointer(list area: ListArea) -> Bool {
+        guard let viewport = area.viewport, isListUnderPointer(going: area.listDirection) else { return false }
+        return listUnderPointer.flatMap { self.viewport(of: $0, area.listDirection) }.map { Self.isSameArea($0, viewport) } == true
+    }
 
     /// The margins of the list of a drop that the pulse around its item's row reaches into, as far as nothing lies over
     /// them. One it does not reach into counts as none, so that nothing is asked about it.
@@ -141,11 +171,12 @@ final class EdgeScroller: NSObject {
     ///   - area: where a row says that its list is seen.
     ///   - list: the list of the drop.
     ///   - row: that row, across which it is looked.
-    ///   - viewports: where the lists are seen, as their rows say.
+    ///   - viewports: where the lists of that way are seen, as their rows say.
     /// - Returns: `nil` when that list is not the row's.
     func margins(for area: CGRect, in list: ScrolledList, across row: CGRect, viewports: [CGRect]) -> Margins? {
-        guard let viewport = viewport(of: list.scrollView), Self.isSameArea(area, viewport), let all = viewportWithMargins(of: list.scrollView) else { return nil }
-        let isSeen = topmostCheck(list.scrollView, across: row, in: viewport, viewports: viewports), band = row.insetBy(dx: 0, dy: -DragOverlayView.pulseWidth.last)
+        let listDirection = list.listDirection
+        guard let viewport = viewport(of: list.scrollView, listDirection), Self.isSameArea(area, viewport), let all = viewportWithMargins(of: list.scrollView, listDirection) else { return nil }
+        let isSeen = topmostCheck((list.scrollView, listDirection), across: row, in: viewport, viewports: viewports), band = row.insetBy(dx: 0, dy: -DragOverlayView.pulseWidth.last)
         return Margins(
             above: band.minY < viewport.minY ? viewport.minY - Self.reach(from: viewport.minY, to: min(all.minY, viewport.minY), isSeen: isSeen) : 0,
             below: band.maxY > viewport.maxY ? Self.reach(from: viewport.maxY, to: max(all.maxY, viewport.maxY), isSeen: isSeen) - viewport.maxY : 0
@@ -158,17 +189,17 @@ final class EdgeScroller: NSObject {
     /// for a row between the margins.
     /// - Parameters:
     ///   - area: where the row says that its list is seen.
-    ///   - viewports: where the lists are seen, as their rows say.
+    ///   - viewports: where the lists of that way are seen, as their rows say.
     /// - Returns: `nil` when the list under the pointer is not the row's, the point is not on what is seen of it, or the
     ///   row reaches into no margin, as one that is only cut off in a list with none: then nothing is asked of the window.
     func visiblePart(of row: CGRect, around point: CGPoint, in area: CGRect, viewports: [CGRect]) -> CGRect? {
-        guard let listUnderPointer, let viewport = viewport(of: listUnderPointer), Self.isSameArea(area, viewport), let all = viewportWithMargins(of: listUnderPointer) else { return nil }
+        guard let list = currentList, let viewport = viewport(of: list.scrollView, list.listDirection), Self.isSameArea(area, viewport), let all = viewportWithMargins else { return nil }
         let top = max(row.minY, all.minY), bottom = min(row.maxY, all.maxY)
         guard top <= point.y, point.y <= bottom, top < viewport.minY - 0.5 || bottom > viewport.maxY + 0.5 else { return nil }
         let height = top...bottom, between = viewport.minY...viewport.maxY
         // Decided once, where it was pressed: all across, or under the point alone.
-        let across = topmostCheck(listUnderPointer, across: row, in: viewport, viewports: viewports)
-        let isSeen = across(point.y) ? across : { self.findList(at: CGPoint(x: point.x, y: $0), viewports: viewports) === listUnderPointer }
+        let across = topmostCheck(list, across: row, in: viewport, viewports: viewports)
+        let isSeen = across(point.y) ? across : { self.isOnTop(list, at: CGPoint(x: point.x, y: $0), viewports: viewports) }
         // At the point's own height it is not asked again.
         guard let part = Self.visiblePart(of: height, around: point.y, between: between, isSeen: { $0 == point.y || isSeen($0) }) else { return nil }
         // Across it is as its row says: rows lie between the margins at the sides.
@@ -180,13 +211,19 @@ final class EdgeScroller: NSObject {
     /// its right, in steps of at most 24 points, at no more than 24 places, so in wider steps across a wide row, and no
     /// further than the first where something else is on top. So what is narrower than a step can be missed, and what is
     /// lower than 8 points between the heights that ``reach(from:to:isSeen:)`` looks at, more in a margin over 128 points.
-    private func topmostCheck(_ list: NSScrollView, across row: CGRect, in viewport: CGRect, viewports: [CGRect]) -> (CGFloat) -> Bool {
+    private func topmostCheck(_ list: List, across row: CGRect, in viewport: CGRect, viewports: [CGRect]) -> (CGFloat) -> Bool {
         let left = max(row.minX, viewport.minX), right = min(row.maxX, viewport.maxX), inside = min(16, max(0, right - left) / 4)
         let first = left + inside, length = max(0, right - left - 2 * inside)
         let steps = max(1, min(23, Int((length / 24).rounded(.up))))
         return { y in
-            (0...steps).allSatisfy { self.findList(at: CGPoint(x: first + length * CGFloat($0) / CGFloat(steps), y: y), viewports: viewports) === list }
+            (0...steps).allSatisfy { self.isOnTop(list, at: CGPoint(x: first + length * CGFloat($0) / CGFloat(steps), y: y), viewports: viewports) }
         }
+    }
+
+    /// - Parameter point: in the list space of that list, as `viewports` are.
+    private func isOnTop(_ list: List, at point: CGPoint, viewports: [CGRect]) -> Bool {
+        let lists = viewports.map { ListArea(viewport: $0, listDirection: list.listDirection) }
+        return findList(at: list.listDirection.fromListSpace(point), lists: lists)?.scrollView === list.scrollView
     }
 
     /// The part of a row that is seen around one height of it. Between the margins of its list all of it is. In a margin it
@@ -251,9 +288,9 @@ final class EdgeScroller: NSObject {
 
     /// The pointer stands still, but the list may have more to scroll than before.
     func listChanged() {
-        guard displayLink == nil, !isScrollingDisabled, let overlay, let pointer, let listUnderPointer, let viewport = viewport(of: listUnderPointer) else { return }
-        let pull = EdgeScrollSpeed.pull(at: clampedToRows(pointer), in: viewport)
-        guard pull != 0, remainingScroll(in: listUnderPointer, isUp: pull < 0) > 0 else { return }
+        guard displayLink == nil, !isScrollingDisabled, let overlay, let pointer, let listUnderPointer, let viewport = viewport(of: listUnderPointer, directionUnderPointer) else { return }
+        let pull = EdgeScrollSpeed.pull(at: clampedToRows(directionUnderPointer.toListSpace(pointer)), in: viewport)
+        guard pull != 0, remainingScroll(in: listUnderPointer, directionUnderPointer, isUp: pull < 0) > 0 else { return }
         let link = overlay.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         self.displayLink = link
@@ -288,35 +325,37 @@ final class EdgeScroller: NSObject {
     /// One step, for one frame.
     /// - Parameter seconds: since the last one.
     func step(seconds: Double) {
-        guard let held = pointer, !isScrollingDisabled, let listUnderPointer, let viewport = viewport(of: listUnderPointer) else { return stopScrolling() }
-        let pointer = clampedToRows(held), pull = EdgeScrollSpeed.pull(at: pointer, in: viewport), remaining = remainingScroll(in: listUnderPointer, isUp: pull < 0)
+        let listDirection = directionUnderPointer
+        guard let held = pointer, !isScrollingDisabled, let listUnderPointer, let viewport = viewport(of: listUnderPointer, listDirection) else { return stopScrolling() }
+        let pointer = clampedToRows(listDirection.toListSpace(held)), pull = EdgeScrollSpeed.pull(at: pointer, in: viewport)
+        let remaining = remainingScroll(in: listUnderPointer, listDirection, isUp: pull < 0)
         guard pull != 0, idleSteps < Self.maximumIdleSteps else { return stopScrolling() }
         idleSteps = remaining > 0 ? 0 : idleSteps + 1
         let points = speedRule.step(at: pointer, in: viewport, seconds: seconds, pixel: pixelHeight)
         guard points != 0, remaining > 0 else { return }
-        scroll(listUnderPointer, by: max(-remaining, min(remaining, points)))
+        scroll(listUnderPointer, listDirection, by: max(-remaining, min(remaining, points)))
     }
 
     private var pixelHeight: CGFloat { 1 / max(1, overlay?.window?.backingScaleFactor ?? 1) }
 
     /// How many points the list can still scroll. 0: less than half a pixel.
-    private func remainingScroll(in list: NSScrollView, isUp: Bool) -> CGFloat {
-        let far = contentHeight(of: list)
+    private func remainingScroll(in list: NSScrollView, _ listDirection: ListDirection, isUp: Bool) -> CGFloat {
+        let far = contentHeight(of: list, listDirection)
         // Below 0 where the list stands past that end: nothing is left there.
-        let remaining = reachableDistance(isUp ? -far : far, in: list) * (isUp ? -1 : 1)
+        let remaining = reachableDistance(isUp ? -far : far, in: list, listDirection) * (isUp ? -1 : 1)
         return remaining > pixelHeight / 2 ? remaining : 0
     }
 
     /// How far a list goes when it is to be scrolled by so far: not past its start or end.
-    private func reachableDistance(_ distance: CGFloat, in list: NSScrollView) -> CGFloat {
+    private func reachableDistance(_ distance: CGFloat, in list: NSScrollView, _ listDirection: ListDirection) -> CGFloat {
         let clip = list.contentView, now = listDirection.toListSpace(clip.bounds)
         return listDirection.toListSpace(clip.constrainBoundsRect(listDirection.fromListSpace(now.offsetBy(dx: 0, dy: distance)))).minY - now.minY
     }
 
     /// Where the rows of a list say that it is seen: not under a toolbar, and without its margins.
     /// - Returns: `nil` when it is not in the window any more.
-    private func viewport(of list: NSScrollView) -> CGRect? {
-        guard var area = area(of: list, excluding: list.contentInsets) else { return nil }
+    private func viewport(of list: NSScrollView, _ listDirection: ListDirection) -> CGRect? {
+        guard var area = area(of: list, listDirection, excluding: list.contentInsets) else { return nil }
         // From right to left the room a short list leaves is in its inset: how wide it is seen, its rows said.
         if listDirection == .leftward, let width = toldWidths[ObjectIdentifier(list)] { area.size.height = width }
         return area
@@ -326,9 +365,8 @@ final class EdgeScroller: NSObject {
     /// than it, SwiftUI (macOS 27) tells them a place further right, by the room that is left, and keeps that room in the
     /// inset of the list at its left: so the end at the right is the scroll view's, and the width the rows'.
     /// - Parameter told: in the points of the container, as drawn.
-    /// - Returns: `told` for any other list, and where the scroll view is not found.
+    /// - Returns: `told` where the scroll view is not found.
     func viewport(told: CGRect) -> CGRect {
-        guard listDirection == .leftward else { return told }
         guard let overlay, let content = overlay.window?.contentView else { return told }
         // At the left end of what is told lies what the list holds, also where it is told too far right.
         let hit = content.hitTest(overlay.convert(CGPoint(x: told.minX + 1, y: told.midY), to: content.superview))
@@ -347,11 +385,11 @@ final class EdgeScroller: NSObject {
     }
 
     /// The same with its margins.
-    private func viewportWithMargins(of list: NSScrollView) -> CGRect? {
-        overlay.flatMap { area(of: list, excluding: list.safeAreaInsets)?.intersection(listDirection.toListSpace($0.bounds)) }
+    private func viewportWithMargins(of list: NSScrollView, _ listDirection: ListDirection) -> CGRect? {
+        overlay.flatMap { area(of: list, listDirection, excluding: list.safeAreaInsets)?.intersection(listDirection.toListSpace($0.bounds)) }
     }
 
-    private func area(of list: NSScrollView, excluding covered: NSEdgeInsets) -> CGRect? {
+    private func area(of list: NSScrollView, _ listDirection: ListDirection, excluding covered: NSEdgeInsets) -> CGRect? {
         guard let overlay, let window = overlay.window, list.window === window else { return nil }
         let all = overlay.convert(list.contentView.bounds, from: list.contentView)
         return listDirection.toListSpace(CGRect(
@@ -360,18 +398,28 @@ final class EdgeScroller: NSObject {
         ))
     }
 
-    /// The scroll view under a point that shows what the rows say. A row may have one of its own in it, such
+    /// The scroll view under a point that shows what the rows of a list say. A row may have one of its own in it, such
     /// as a text of many lines, and the container may lie in one: neither is the list's.
-    private func findList(at point: CGPoint, viewports: [CGRect]) -> NSScrollView? {
-        let shown = listDirection.fromListSpace(point)
-        guard let overlay, overlay.bounds.contains(shown), let content = overlay.window?.contentView else { return nil }
+    /// - Parameter point: as it is drawn.
+    private func findList(at point: CGPoint, lists: [ListArea]) -> List? {
+        guard let overlay, overlay.bounds.contains(point), let content = overlay.window?.contentView else { return nil }
         #if DEBUG
         searchCount += 1
         #endif
-        let hit = content.hitTest(overlay.convert(shown, to: content.superview))
+        let hit = content.hitTest(overlay.convert(point, to: content.superview))
         var next = (hit as? NSScrollView) ?? hit?.enclosingScrollView
         while let one = next, !overlay.isDescendant(of: one) {
-            if let viewport = viewport(of: one), viewports.contains(where: { Self.isSameArea($0, viewport) }) { return viewportWithMargins(of: one)?.contains(point) == true ? one : nil }
+            // There is one area for each built row: where the scroll view is seen is turned once for each way.
+            var seen: [ListDirection: CGRect] = [:]
+            let match = lists.first { list in
+                let listDirection = list.listDirection
+                guard let area = list.viewport, let viewport = seen[listDirection] ?? viewport(of: one, listDirection) else { return false }
+                seen[listDirection] = viewport
+                return Self.isSameArea(area, viewport)
+            }
+            if let listDirection = match?.listDirection {
+                return viewportWithMargins(of: one, listDirection)?.contains(listDirection.toListSpace(point)) == true ? (one, listDirection) : nil
+            }
             next = one.enclosingScrollView
         }
         return nil
@@ -386,21 +434,25 @@ final class EdgeScroller: NSObject {
     /// The list of a drop.
     struct ScrolledList {
         fileprivate let scrollView: NSScrollView
-        fileprivate let listDirection: ListDirection
+        /// The way the list goes.
+        let listDirection: ListDirection
         /// Where it was scrolled to as this was asked.
         let initialOffset: CGFloat
         /// Where it is seen, without its margins.
         let viewport: CGRect
         /// Where it is scrolled to now.
         var currentOffset: CGFloat { EdgeScroller.offset(of: scrollView, listDirection) }
+        /// As the rows and headings of the list say which they are of.
+        var list: ListArea { ListArea(viewport: viewport, listDirection: listDirection) }
     }
 
     /// The list under the pointer with where it is scrolled to: what is asked later is told from here.
-    var scrolledList: ScrolledList? { listUnderPointer.flatMap(scrolledList(of:)) }
+    var scrolledList: ScrolledList? { currentList.flatMap(scrolledList(of:)) }
 
     /// `nil`: it is not in the window any more.
-    func scrolledList(of list: NSScrollView) -> ScrolledList? {
-        viewport(of: list).map { ScrolledList(scrollView: list, listDirection: listDirection, initialOffset: Self.offset(of: list, listDirection), viewport: $0) }
+    func scrolledList(of list: List) -> ScrolledList? {
+        let (scrollView, listDirection) = list
+        return viewport(of: scrollView, listDirection).map { ScrolledList(scrollView: scrollView, listDirection: listDirection, initialOffset: Self.offset(of: scrollView, listDirection), viewport: $0) }
     }
 
     /// Scrolls the list of a drop by about so far, to a whole pixel and not past its start or end. No row need be built
@@ -408,21 +460,19 @@ final class EdgeScroller: NSObject {
     /// - Returns: whether it scrolled.
     @discardableResult func scroll(_ list: ScrolledList, by distance: CGFloat) -> Bool {
         let points = (distance / pixelHeight).rounded() * pixelHeight
-        return scroll(list.scrollView, by: reachableDistance(points, in: list.scrollView))
+        return scroll(list.scrollView, list.listDirection, by: reachableDistance(points, in: list.scrollView, list.listDirection))
     }
 
     /// Which end of all it holds the list of a drop stands at: -1 its start, 1 its end. `nil`: neither.
     func end(of list: ScrolledList) -> Int? {
-        remainingScroll(in: list.scrollView, isUp: true) <= 1 ? -1 : remainingScroll(in: list.scrollView, isUp: false) <= 1 ? 1 : nil
+        remainingScroll(in: list.scrollView, list.listDirection, isUp: true) <= 1 ? -1 : remainingScroll(in: list.scrollView, list.listDirection, isUp: false) <= 1 ? 1 : nil
     }
 
     /// Where the list of a drop is seen now, without its margins: the app may have put a bar beside it since the release.
-    func viewport(of list: ScrolledList) -> CGRect? { viewport(of: list.scrollView) }
+    func viewport(of list: ScrolledList) -> CGRect? { viewport(of: list.scrollView, list.listDirection) }
 
     /// Where all a list holds begins, in list space: at 0, but for one that runs from right to left, which begins as far
     /// below 0 as it is wide.
-    private func start(of list: NSScrollView) -> CGFloat { Self.start(of: list, listDirection) }
-
     private static func start(of list: NSScrollView, _ listDirection: ListDirection) -> CGFloat {
         listDirection == .leftward ? -(list.documentView?.frame.width ?? 0) : 0
     }
@@ -433,13 +483,15 @@ final class EdgeScroller: NSObject {
     }
 
     /// The height of all the list of a drop holds, as SwiftUI guesses it now.
-    func contentHeight(of list: ScrolledList) -> CGFloat { contentHeight(of: list.scrollView) }
+    func contentHeight(of list: ScrolledList) -> CGFloat { contentHeight(of: list.scrollView, list.listDirection) }
 
-    private func contentHeight(of list: NSScrollView) -> CGFloat { list.documentView.map { listDirection.toListSpace($0.frame.size).height } ?? 0 }
+    private func contentHeight(of list: NSScrollView, _ listDirection: ListDirection) -> CGFloat { list.documentView.map { listDirection.toListSpace($0.frame.size).height } ?? 0 }
 
     /// Where the list of a drop can be seen, without its margins and below the headings at its upper edge. Asked for
     /// each time: after a scroll another heading may be there.
-    private func viewportBelowHeadings(of list: NSScrollView) -> CGRect? { viewport(of: list).map { HeadingCover.areaBelowHeadings($0, of: $0, under: headings()) } }
+    private func viewportBelowHeadings(of list: ScrolledList) -> CGRect? {
+        viewport(of: list).map { HeadingCover.areaBelowHeadings($0, of: $0, under: headings(list.listDirection)) }
+    }
 
     /// Scrolls back toward where the list stood, by the least that shows a row.
     /// - Parameters:
@@ -447,41 +499,41 @@ final class EdgeScroller: NSObject {
     ///   - line: where a row of that height would end (down), or any row start (up), if the list stood as before. Never
     ///     further than that: a row that is there was not shifted.
     func undoShift(of row: CGRect, height: CGFloat, in list: ScrolledList, isDown: Bool, line: CGFloat) {
-        guard let viewport = viewportBelowHeadings(of: list.scrollView) else { return }
+        guard let viewport = viewportBelowHeadings(of: list) else { return }
         // Whole pixels, so that the rows stay as sharp as they are.
         func whole(_ distance: CGFloat) -> CGFloat { max(0, (distance / pixelHeight).rounded(.up) * pixelHeight) }
         let distance = isDown
             ? min(whole(row.maxY - viewport.maxY), max(0, row.minY + height - line))
             : -min(whole(viewport.minY - row.minY), max(0, line - row.minY))
-        scroll(list.scrollView, by: distance)
+        scroll(list.scrollView, list.listDirection, by: distance)
     }
 
     /// Scrolls so that the item of a drop is seen, as ``LandingScroll`` says, and not past the start or end of the list.
     /// - Parameter own: what is shown, when it is a heading: it does not lie over itself.
     /// - Returns: whether it scrolled.
     @discardableResult func scrollToDroppedItem(_ item: CGRect, expectedTop: CGFloat?, in list: ScrolledList, excluding own: CGRect? = nil) -> Bool {
-        guard let whole = viewport(of: list.scrollView), let all = viewportWithMargins(of: list.scrollView) else { return false }
-        let headings = headings().filter { $0.frame != own }
+        guard let whole = viewport(of: list), let all = viewportWithMargins(of: list.scrollView, list.listDirection) else { return false }
+        let headings = headings(list.listDirection).filter { $0.frame != own }
         let viewport = HeadingCover.areaBelowHeadings(whole, of: whole, under: headings), seen = HeadingCover.areaBelowHeadings(all, of: whole, under: headings)
         let distance = LandingScroll.scrollDistance(item: item, viewport: viewport, viewportWithMargins: seen, expectedTop: expectedTop)
         // Nearly every drop: the list is not even asked where it ends.
         guard distance != 0 else { return false }
         // Whole pixels, the further ones.
         let points = (distance / pixelHeight).rounded(.awayFromZero) * pixelHeight
-        let end = reachableDistance(points, in: list.scrollView)
+        let end = reachableDistance(points, in: list.scrollView, list.listDirection)
         // Never the other way round, when the list stands past its end as it is.
-        return scroll(list.scrollView, by: min(max(end, min(points, 0)), max(points, 0)))
+        return scroll(list.scrollView, list.listDirection, by: min(max(end, min(points, 0)), max(points, 0)))
     }
 
     /// Scrolls by the least that shows all of a row, or the start of one that is higher than the list.
     func scrollToShow(_ row: CGRect, in list: ScrolledList) {
-        guard let viewport = viewportBelowHeadings(of: list.scrollView) else { return }
+        guard let viewport = viewportBelowHeadings(of: list) else { return }
         let above = row.minY - viewport.minY, below = row.maxY - viewport.maxY
-        if above < 0 { scroll(list.scrollView, by: (above / pixelHeight).rounded(.down) * pixelHeight) }
-        else if below > 0 { scroll(list.scrollView, by: (min(above, below) / pixelHeight).rounded(.up) * pixelHeight) }
+        if above < 0 { scroll(list.scrollView, list.listDirection, by: (above / pixelHeight).rounded(.down) * pixelHeight) }
+        else if below > 0 { scroll(list.scrollView, list.listDirection, by: (min(above, below) / pixelHeight).rounded(.up) * pixelHeight) }
     }
 
-    @discardableResult private func scroll(_ list: NSScrollView, by distance: CGFloat) -> Bool {
+    @discardableResult private func scroll(_ list: NSScrollView, _ listDirection: ListDirection, by distance: CGFloat) -> Bool {
         guard abs(distance) > pixelHeight / 2 else { return false }
         let clip = list.contentView
         clip.scroll(to: listDirection.fromListSpace(listDirection.toListSpace(clip.bounds).offsetBy(dx: 0, dy: distance)).origin)

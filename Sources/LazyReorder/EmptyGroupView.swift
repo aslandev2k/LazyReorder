@@ -32,11 +32,12 @@ struct EmptyGroupView<Content: View, ItemID: Hashable & Sendable, GroupID: Hasha
     var body: some View {
         // Not observed by any view, so it is safe to write here.
         let _ = record.look = look
+        let _ = state?.updateListDirection(listDirection, of: record)
         Group(subviews: content()) { views in
             if views.isEmpty { ClearSpace(listDirection: listDirection, rowHeight: groupRecord.seenRowHeight) } else { views }
         }
         .onDrawnPlaceChange(in: ContainerSpace(), listDirection: listDirection) { place in
-            state?.placed(EmptyGroupFrame(group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
+            state?.placed(EmptyGroupFrame(group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow, listDirection: listDirection)
         }
         .onAppear {
             record.groupRecord = groupRecord

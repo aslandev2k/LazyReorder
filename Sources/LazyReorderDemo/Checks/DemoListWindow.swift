@@ -68,10 +68,10 @@ final class DemoListWindow {
     /// Looked for in the demo's own window. The library never does this.
     var scrollView: NSScrollView? { scrollViews.first }
 
-    /// One for each list, from the left, or from the top where the lists are horizontal.
+    /// One for each list, from the left, or from the top where they are one above the other.
     var scrollViews: [NSScrollView] {
         func find(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(find) }
-        return find(view).sorted { isHorizontal ? frame(of: $0).minY < frame(of: $1).minY : frame(of: $0).minX < frame(of: $1).minX }
+        return find(view).sorted { isHorizontal || model.look.hasTray ? frame(of: $0).minY < frame(of: $1).minY : frame(of: $0).minX < frame(of: $1).minX }
     }
 
     func frame(of scrollView: NSScrollView) -> CGRect {

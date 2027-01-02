@@ -1,12 +1,27 @@
 import CoreGraphics
 
-/// A row that is built now, in points of the container.
+/// A row that is built now, in points of the container, in the list space of its list.
 nonisolated struct RowFrame<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Equatable, Sendable {
     let id: ItemID
     let group: GroupID
     let frame: CGRect
+    /// The list of the row. `frame` is in its list space.
+    let list: ListArea
+
     /// The part of the container in which the row's list can be seen. `nil`: the list does not scroll.
-    let viewport: CGRect?
+    var viewport: CGRect? { list.viewport }
+
+    /// Of a list that runs downward, or as it is told, before it is turned into the list space of its list.
+    init(id: ItemID, group: GroupID, frame: CGRect, viewport: CGRect?) {
+        self.init(id: id, group: group, frame: frame, list: ListArea(viewport: viewport))
+    }
+
+    init(id: ItemID, group: GroupID, frame: CGRect, list: ListArea) {
+        self.id = id
+        self.group = group
+        self.frame = frame
+        self.list = list
+    }
 
     /// The part of the row that can be seen.
     var visiblePart: CGRect { viewport.map(frame.intersection) ?? frame }

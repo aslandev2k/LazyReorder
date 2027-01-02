@@ -76,7 +76,7 @@ private struct StandAtLine<ItemID: Hashable & Sendable, GroupID: Hashable & Send
         let line = state.drawnLine ?? .zero
         Color.clear
             .frame(width: line.width, height: line.height)
-            .overlay(alignment: state.listDirection == .downward ? .leading : .top) { content }
+            .overlay(alignment: state.listDirectionOfLine == .downward ? .leading : .top) { content }
             .environment(\.layoutDirection, direction)
             .offset(x: line.minX, y: line.minY)
     }

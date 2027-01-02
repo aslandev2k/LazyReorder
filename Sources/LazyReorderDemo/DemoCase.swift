@@ -16,6 +16,9 @@ nonisolated struct DemoLook: Equatable, Sendable {
     var listAxis = Axis.vertical
     var isRightToLeft = false
     var hasSecondList = true
+    /// The first list is a row of cards above the second one, which is a vertical list as `listAxis` says: a container with
+    /// lists of both axes. Neither has headings.
+    var hasTray = false
     /// None: both lists are as wide.
     var secondWidth: CGFloat?
     /// Without them an empty list has nothing in it at all.
@@ -340,6 +343,16 @@ extension DemoCase {
                 toExpect: "No drag starts. Clicks and menus work.",
                 standards: ["2.3"], issue: 8,
                 lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false, isDraggingEnabled: false)
+            ),
+        ]),
+        DemoCaseSection(title: "Vertical and Horizontal Lists", cases: [
+            DemoCase(
+                id: "tray-and-list", title: "A tray above a list",
+                toTry: "Drag cards of the tray into the list below it, and rows into the tray, also into its empty space after the last card. Hold one near the end of each.",
+                toExpect: "The line lies between two rows of the list and stands between two cards of the tray. Each one scrolls by itself along its own axis. The item is in its new place at once.",
+                standards: ["2.2", "2.6", "3.1", "5.2"], issue: 82, worksWithSystem: false,
+                lists: DemoLists(firstList: [rows(0..<6, height: cardWidth), rows(6..<6, group: 1)], secondList: [rows(100..<200, group: 2)]),
+                look: DemoLook(hasTray: true)
             ),
         ]),
         DemoCaseSection(title: "Horizontal Lists", cases: [

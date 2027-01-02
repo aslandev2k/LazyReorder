@@ -107,6 +107,7 @@ struct PublicAPITests {
             NSHostingView(rootView: Readme.More.FollowedColumns()), NSHostingView(rootView: Readme.More.Board()),
             NSHostingView(rootView: Readme.More.MarkedColumns()), NSHostingView(rootView: Readme.More.MarkedList()), NSHostingView(rootView: Readme.More.MarkedHeadings()),
             NSHostingView(rootView: Readme.More.LitRows()), NSHostingView(rootView: Readme.More.DottedLine()), NSHostingView(rootView: OwnLineFormsExample()),
+            NSHostingView(rootView: Readme.More.TrayAboveList()),
         ] as [NSView] {
             view.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
             view.layoutSubtreeIfNeeded()
@@ -115,7 +116,7 @@ struct PublicAPITests {
     }
 
     /// Nothing in either README that was not compiled. How far a line stands in does not count.
-    @Test(arguments: [("README.md", 4), ("Sources/LazyReorder/README.md", 32)])
+    @Test(arguments: [("README.md", 4), ("Sources/LazyReorder/README.md", 33)])
     func everyExampleOfTheReadmeIsCompiled(path: String, count: Int) throws {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), root = here.deletingLastPathComponent().deletingLastPathComponent()
         func lines(_ text: String) -> String {

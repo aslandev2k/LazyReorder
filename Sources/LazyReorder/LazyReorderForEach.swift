@@ -32,6 +32,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     @State private var record = GroupRecord<Data.Element.ID>()
     @Environment(DragState<Data.Element.ID, GroupID>.self) private var state: DragState<Data.Element.ID, GroupID>?
     @Environment(\.groupReader) private var reader
+    @Environment(\.reorderListDirection) private var listDirection
 
     /// The rows of one group of a list.
     /// - Parameters:
@@ -82,6 +83,8 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     /// The rows of the group, or what it shows while it has none. SwiftUI asks for it, an app never does.
     public var body: some View {
         let data = data
+        // Not observed by any view, so it is safe to write here.
+        let _ = record.listDirection = listDirection
         // Not observed by any view, so it is safe to write here.
         let items = GroupItems.read(from: data).withCanDrag(canDrag, in: data).withAcceptsDrop(acceptsDrop)
         let _ = record.items = items
@@ -179,6 +182,8 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
     @Environment(\.reorderListDirection) private var listDirection
 
     func body(content: Content) -> some View {
+        // Not observed by any view, so it is safe to write here.
+        let _ = state?.updateListDirection(listDirection, of: record)
         // A row that is built while its item is held is dimmed in its first frame.
         let isDimmed = record.isDimmed ?? (state?.isHeld(id, record) == true)
         // Not observed by any view, so it is safe to write here.
@@ -196,7 +201,7 @@ struct ReorderRow<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Vi
             .onDrawnPlaceChange(in: ContainerSpace(), listDirection: listDirection) { place in
                 guard let group = record.groupID else { return }
                 record.size = place.size
-                state?.placed(RowFrame(id: id, group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow)
+                state?.placed(RowFrame(id: id, group: group, frame: place.frame, viewport: place.viewport), record, isInWindow: place.isInWindow, listDirection: listDirection)
             }
             .onAppear { state?.appeared(id, record) }
             .onDisappear { state?.disappeared(id, record) }

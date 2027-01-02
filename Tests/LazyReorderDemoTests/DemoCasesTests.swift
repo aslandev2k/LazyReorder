@@ -60,6 +60,7 @@ struct DemoCasesTests {
             6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
             8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 43: ["own-look"], 44: ["decorated-picture"], 45: ["told-of-the-drag"], 47: ["menu"], 50: ["reactions"], 52: ["rules-of-the-app"],
             78: ["horizontal-short-and-long", "horizontal-ten-thousand", "horizontal-headings", "horizontal-widths", "horizontal-right-to-left"],
+            82: ["tray-and-list"],
         ])
     }
 
@@ -80,6 +81,9 @@ struct DemoCasesTests {
         #expect(DemoCase.all.filter(\.look.hasDecoratedPicture).map(\.id) == ["decorated-picture"])
         #expect(DemoCase.all.filter(\.look.hasReactions).map(\.id) == ["reactions"])
         #expect(DemoCase.all.filter(\.look.hasOwnLine).map(\.id) == ["reactions"])
+        // The tray says its own axis, the container keeps that of the list.
+        #expect(DemoCase.all.filter(\.look.hasTray).map(\.id) == ["tray-and-list"])
+        #expect(try filled("tray-and-list") == [true, false] && demoCase("tray-and-list").look.listAxis == .vertical)
     }
 
     /// A drag by hand can be compared with one of `--measure --heights mixed`.
@@ -257,8 +261,8 @@ extension MainThreadTests {
                 let scrollViews = parts(view).filter { $0 is NSScrollView }.map { $0.convert($0.bounds, to: nil) }
                 // The sidebar and the lists.
                 #expect(scrollViews.count == (demoCase.look.hasSecondList ? 3 : 2), "\(demoCase.id)")
-                // The sidebar and a vertical list are high. A horizontal one is as high as its cards.
-                let heights = demoCase.look.listAxis == .vertical ? [] : [DemoItem.cardHeight]
+                // The sidebar and a vertical list are high. A horizontal one, a tray too, is as high as its cards.
+                let heights = demoCase.look.listAxis == .vertical && !demoCase.look.hasTray ? [] : [DemoItem.cardHeight]
                 #expect(scrollViews.allSatisfy { CGRect(origin: .zero, size: size).contains($0) && ($0.height > 300 || heights.contains($0.height)) }, "\(demoCase.id): \(scrollViews)")
             }
             #expect(!window.isVisible)
@@ -285,7 +289,8 @@ extension MainThreadTests {
                 func settle(_ turns: Int = 5) async throws {
                     for _ in 0..<turns { try await Task.sleep(for: .milliseconds(8)); view.layoutSubtreeIfNeeded() }
                 }
-                let isRows = demoCase.look.listAxis == .vertical
+                // The first list of a case with a tray is the tray: cards side by side, with no heading.
+                let isRows = demoCase.look.listAxis == .vertical && !demoCase.look.hasTray
                 /// - Parameter along: how far from the start of the first list.
                 func mouse(_ type: NSEvent.EventType, _ along: CGFloat) async throws {
                     let point = isRows ? CGPoint(x: 40, y: along) : CGPoint(x: demoCase.look.isRightToLeft ? size.width - along : along, y: DemoItem.cardHeight / 2)
@@ -298,7 +303,7 @@ extension MainThreadTests {
                 try await RunApp.wait("the rows of \(demoCase.id) are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= min(demoCase.lists.itemCount, 5) }
                 try await settle()
                 // Item 0, over the lower half of Item 1 when there is one.
-                let heading = DemoGroup.headingLength(along: demoCase.look.listAxis)
+                let heading = demoCase.look.hasTray ? 0 : DemoGroup.headingLength(along: demoCase.look.listAxis)
                 let start = heading + 10, items = demoCase.lists.firstList[0].items
                 let end = items.count > 1 ? heading + items[0].height + items[1].height * 0.75 : start + 20
                 try await mouse(.leftMouseDown, start)
