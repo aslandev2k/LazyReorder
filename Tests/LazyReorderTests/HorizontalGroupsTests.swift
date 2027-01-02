@@ -76,7 +76,7 @@ private struct Board: View {
     /// The groups of each list.
     let lists: [[Int]]
     let arrangement: Arrangement
-    let isAsHighAsCards, reads: Bool
+    let isAsHighAsCards, reads, showsDropPulse: Bool
     let own: OwnView
 
     var body: some View {
@@ -85,7 +85,7 @@ private struct Board: View {
             ForEach(lists.indices, id: \.self) { index in list(lists[index]) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .modifier(BoardContainer(model: model, state: state, app: app, own: own))
+        .modifier(BoardContainer(model: model, state: state, app: app, own: own, showsDropPulse: showsDropPulse))
         .tint(own == .none && !reads ? green : own == .none || own == .preview || own == .rowPicturePreview ? blue : Color(red: 1, green: 0, blue: 1))
     }
 
@@ -122,6 +122,7 @@ private struct BoardContainer: ViewModifier {
     let state: DragState<Int, Int>
     let app: BoardApp
     let own: OwnView
+    let showsDropPulse: Bool
 
     func body(content: Content) -> some View {
         if own == .lineAsOffered || own == .dotLine {
@@ -136,7 +137,7 @@ private struct BoardContainer: ViewModifier {
 
     private func container(_ state: DragState<Int, Int>, appDrawsLine: Bool) -> ReorderContainer<Item, Int, AnyView> {
         ReorderContainer(
-            groupIDs: model.groups.map(\.id), listAxis: .horizontal, showsDropPulse: false, move: { model.moves.append($0); model.onMove(model, $0) },
+            groupIDs: model.groups.map(\.id), listAxis: .horizontal, showsDropPulse: showsDropPulse, move: { model.moves.append($0); model.onMove(model, $0) },
             allowsMove: app.allowsMove,
             preview: own == .preview ? { _ in AnyView(green.frame(width: 40, height: 40)) } : nil,
             previewWithRowPicture: own == .rowPicturePreview ? { _, rowPicture in AnyView(rowPicture.padding(6).background(green)) } : nil,
@@ -157,7 +158,7 @@ private struct MouseDrivenBoard {
     /// - Parameter lists: the items of each group of each list. The groups are numbered through, from 0.
     init(
         _ lists: [[[Int]]], _ arrangement: Arrangement = .aboveEachOther, red: Set<Int> = [1], locked: Set<Int> = [], cardHeights: [CGFloat] = [100, 100],
-        isAsHighAsCards: Bool = false, reads: Bool = false, own: OwnView = .none, app: BoardApp = BoardApp()
+        isAsHighAsCards: Bool = false, reads: Bool = false, showsDropPulse: Bool = false, own: OwnView = .none, app: BoardApp = BoardApp()
     ) async throws {
         var groups: [ItemGroup] = [], groupIDsOfLists: [[Int]] = []
         for (list, itemGroups) in lists.enumerated() {
@@ -170,7 +171,7 @@ private struct MouseDrivenBoard {
         self.model = model
         self.app = app
         window = MouseDrivenWindow(state) {
-            Board(model: model, state: state, app: app, lists: groupIDs, arrangement: arrangement, isAsHighAsCards: isAsHighAsCards, reads: reads, own: own)
+            Board(model: model, state: state, app: app, lists: groupIDs, arrangement: arrangement, isAsHighAsCards: isAsHighAsCards, reads: reads, showsDropPulse: showsDropPulse, own: own)
         }
         try await window.waitUntilStill()
     }
@@ -614,6 +615,35 @@ extension HiddenWindowListTests {
             }
             try await board.release(at: CGPoint(x: 150, y: 200))
             #expect(board.columns(of: .green, atHeight: 165).isEmpty && board.moves == [MoveEnd(itemID: 1, groupID: 1, nextItemID: 6)])
+        }
+
+        /// In an empty group of its list, in the other list, and in the other list while that is empty.
+        @Test(arguments: [
+            ([[[1, 2], [], [3, 4]]], CGPoint(x: 152, y: 60), CGRect(x: 68, y: 10, width: 60, height: 100)),
+            ([[[1, 2, 3]], [[4, 5]]], CGPoint(x: 50, y: 200), CGRect(x: 68, y: 150, width: 60, height: 100)),
+            ([[[1, 2, 3]], [[]]], CGPoint(x: 200, y: 200), CGRect(x: 0, y: 150, width: 60, height: 100)),
+        ]) func thePulseIsAroundTheCardWhereItWasDropped(lists: [[[Int]]], release: CGPoint, card: CGRect) async throws {
+            let board = try await MouseDrivenBoard(lists, showsDropPulse: true)
+            defer { board.close() }
+            try await board.hold(from: pressOnFirstCard, at: release)
+            let picture = try board.firstPictureAfterRelease(at: release)
+            #expect(board.columns(of: .red, atHeight: Int(card.midY), of: picture) == Array(Int(card.minX) ..< Int(card.maxX)))
+            let stage = try #require(board.state.overlay)
+            try await sleepUntil("the pulse is started", snapshot: { stage.startedPulses.count }, condition: { !stage.startedPulses.isEmpty })
+            let pulse = try #require(stage.startedPulses.last)
+            let list = CGRect(x: 0, y: release.y < 120 ? 0 : 140, width: 300, height: 120)
+            #expect(stage.startedPulses.count == 1 && pulse.row == card && pulse.area == list, "\(pulse)")
+        }
+
+        /// Held between two lists, half over each: the picture of the card is drawn above both, whole.
+        @Test(arguments: Arrangement.allCases) fileprivate func thePictureIsWholeOnItsWayFromListToList(arrangement: Arrangement) async throws {
+            let board = try await MouseDrivenBoard([[[1, 2]], [[4]]], arrangement)
+            defer { board.close() }
+            let point = arrangement == .aboveEachOther ? CGPoint(x: 150, y: 130) : CGPoint(x: 150, y: 60)
+            try await board.hold(from: pressOnFirstCard, at: point)
+            #expect(board.columns(of: .red, atHeight: Int(point.y)) == Array(120..<180), "\(board.columns(of: .red, atHeight: Int(point.y)))")
+            #expect(board.rows(of: .red, atX: 150) == Array(Int(point.y) - 50 ..< Int(point.y) + 50))
+            try await board.release(at: point)
         }
 
         /// A card of 60 by 100 is taken at its middle and held over the other list.

@@ -193,11 +193,11 @@ ScrollView {
   background changes then, as wide as the view is. Left out, or with nothing inside, it is a clear
   space 32 points high. In a horizontal list that space is 32 points wide and as high as the list offers. A list that
   takes its height from what it holds takes it from its first view: where that is this space, it is as high as items of a
-  fixed height, but items that take the height they are offered, such as text that wraps, can be pressed flat. Give such
-  a list a height.
+  fixed height (32 points while it has seen none), but items that take the height they are offered, such as text that
+  wraps, can be pressed flat. Give such a list a height.
 - Over a heading, the upper half means the end of the group above, the lower half the start of the
-  one below. A heading that lies over rows is another matter, see below, and so is that of a group that is closed or
-  empty and [takes the item](#closed-and-empty-groups).
+  one below, in a horizontal list its left and its right half. A heading that lies over rows is another matter, see
+  below, and so is that of a group that is closed or empty and [takes the item](#closed-and-empty-groups).
 - `move.destination.groupID` is the group the item was dropped into, `move.source.groupID` the one it came from.
 
 ## Headings
@@ -254,6 +254,9 @@ ScrollView {
 - The id of the group is of the same type as those you give to the container.
 - A heading that scrolls with the list can be wrapped too. A press on it starts no drag either, and in the middle of the
   view a drop on its halves means what is said under [Groups](#groups).
+- All of this holds in a horizontal list, a `LazyHStack`, turned by a quarter. A heading is a column there, as high as
+  the list offers or as its content, and one that stays in view stays at the left edge: read "left edge" for "upper edge",
+  "right of it" for "right below it", "near its left side" for "near its top" and "lower" for "narrower".
 
 ## Closed and empty groups
 
@@ -308,9 +311,9 @@ ScrollView {
   `.afterPointerLeaves(_:)` so long after it left. The last two can move rows under the pointer.
 - At the end of a drag every group is as your app says. To keep one open, set that in `move`: set later, a frame shows
   it closed.
-- After the drop the list stays where it was, though a group above has closed. Near the start of a list there is nothing
-  to scroll back, and then what is below the closed group moves up. When the item is not shown, the pulse goes around
-  the heading of its group.
+- After the drop the list stays where it was, though a group before it has closed. Near the start of a list there is
+  nothing to scroll back, and then what comes after the closed group moves toward the start. When the item is not shown,
+  the pulse goes around the heading of its group.
 - A group that refuses the item, with `acceptsDrop` or with [`allowsMove:`](#what-may-go-where), does not change its
   background and does not open.
 - A closed group needs its heading wrapped: without one it takes nothing, and a debug build says so. A group without
@@ -1104,7 +1107,7 @@ struct PressedRow: View {
   moves again. When it resizes the window, or moves the lists inside it, the line is right at once.
 - On a Mac with nothing else to do, the system may run your app on its slow cores. There one frame can come late right
   after a drop, and now and then two. The item is in its new place all the same.
-- When the held item has opened a long group above the place where you let go, it closes again at the release. With 500
+- When the held item has opened a long group before the place where you let go, it closes again at the release. With 500
   rows in that group the release then takes about 40 to 45 ms in one turn of the main thread, 16 to 18 of them SwiftUI's
   own, and one or two frames come late. The held picture stays for about 63 ms. This is so after a drop, and after a drag
   that is cancelled.

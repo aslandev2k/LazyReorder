@@ -27,6 +27,9 @@ import SwiftUI
 /// look, the clicks, the buttons and the menu of the heading stay as they are. A click on one at the upper edge of its list
 /// reaches no row that lies under it, also where the heading shows nothing, and nothing else that lies behind the rows.
 ///
+/// In a horizontal list a heading is a column, as high as the list offers or as its content, and one that stays in view
+/// does so at the left edge: read "left edge" for "upper edge" here, and "right of it" for "right below it".
+///
 /// A heading that is not wrapped is not known: a press or a drop on it means what lies under it.
 public struct LazyReorderHeading<GroupID: Hashable & Sendable, Content: View>: View {
     private let groupID: GroupID
@@ -91,17 +94,22 @@ extension LazyReorderHeading where GroupID == LazyReorderSingleGroup {
 /// what the app has around the list is told of such a click as ever. The wheel still reaches the list.
 ///
 /// On at the upper edge of the list, also at its very start: that a row lies under the heading is not known here. Off
-/// further down: no row lies under it there, and the app may have something behind it.
+/// further down: no row lies under it there, and the app may have something behind it. In list space, see
+/// ``ListDirection``: in a horizontal list the upper edge is the left one.
 /// A view of its own, so that the app's heading is not evaluated when this changes.
 private struct ClickBarrier: View {
     @State private var isAtUpperEdge = false
+    @Environment(\.reorderListAxis) private var listAxis
 
     var body: some View {
+        let direction = ListDirection(listAxis)
         Color.clear
             .contentShape(.rect)
             .allowsHitTesting(isAtUpperEdge)
             .onGeometryChange(for: Bool.self) { heading in
-                heading.bounds(of: .scrollView).map { HeadingCover.isAtUpperEdge(CGRect(origin: .zero, size: heading.size), of: $0) } ?? false
+                heading.bounds(of: .scrollView).map {
+                    HeadingCover.isAtUpperEdge(direction.toListSpace(CGRect(origin: .zero, size: heading.size)), of: direction.toListSpace($0))
+                } ?? false
             } action: { isAtUpperEdge = $0 }
     }
 }
