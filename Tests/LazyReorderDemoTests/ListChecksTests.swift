@@ -7,7 +7,7 @@ extension MainThreadTests {
     /// The checks of `--check lists` themselves, in windows beside every screen, as `GroupChecksTests` does it.
     @Suite struct ListChecksTests {
         /// The library scrolls with the display. None shows this window, so each frame is told here.
-        private static func performFrame(_ view: NSView) {
+        static func performFrame(_ view: NSView) {
             func dragOverlay(_ view: NSView) -> DragOverlayView? { (view as? DragOverlayView) ?? view.subviews.lazy.compactMap(dragOverlay).first }
             guard let edges = dragOverlay(view)?.edgeScroller, edges.isRunning else { return }
             edges.step(seconds: 1 / 120)

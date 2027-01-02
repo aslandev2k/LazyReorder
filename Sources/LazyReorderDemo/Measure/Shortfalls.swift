@@ -49,6 +49,6 @@ extension DropSummary {
         Not judged by this run: that the first frame after the release shows the new order (STANDARDS.md 3.1).
             "\(Metric.heldFrames.title)" has no limit, it is only shown.
             That the first frame the app draws has it is proven by the test theFirstPictureAfterADropIsRight
-            and by --check edges, groups, lists and heights.
+            and by --check edges, groups, lists, heights and horizontal.
         """
 }

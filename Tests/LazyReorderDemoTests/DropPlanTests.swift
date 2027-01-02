@@ -33,6 +33,18 @@ struct DropPlanTests {
         #expect(distances.count >= 3 && distances.contains { $0 > 0 } && distances.contains { $0 < 0 })
     }
 
+    /// A run with `--list-axis horizontal` drags to the side: cards of 40 after a heading of 88, in the first list.
+    @Test func aRunOfAHorizontalListDragsAlongIt() throws {
+        let run = MeasureRun(.init(provider: .library, mouse: .queue, listAxis: .horizontal))
+        let model = DemoModel(lists: .sample(heights: .same), provider: .library, markedItem: 5, look: DemoLook(listAxis: .horizontal))
+        let first = try run.planDrag(number: 1, model: model)
+        #expect(first.start == CGPoint(x: 88 + 5.5 * 40, y: 32) && first.rowBeforeDrag == 288...328)
+        for number in 1...20 {
+            let drag = try run.planDrag(number: number, model: model)
+            #expect(drag.end.y == 32 && (70...690).contains(drag.end.x) && drag.end.x != drag.start.x)
+        }
+    }
+
     /// There and back in turns, as a run with `--lists across` does.
     @Test(arguments: DemoHeights.allCases) func aRunBetweenTwoListsHasPlacesToGo(heights: DemoHeights) throws {
         let run = MeasureRun(.init(provider: .library, mouse: .queue, heights: heights, goesToOtherList: true))

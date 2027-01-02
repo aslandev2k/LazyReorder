@@ -33,6 +33,21 @@ struct MarkedPixelsTests {
         #expect(read(rows: [1], extra: 64) == read(rows: [1]))
     }
 
+    /// A horizontal list is read by its columns: where the mark is from the left, each one once.
+    @Test func findsTheItemOfAHorizontalListFromTheLeft() {
+        let width = 12, height = 32, bytesPerRow = width * 4 + 8
+        var pixels = [UInt8](repeating: 90, count: bytesPerRow * height)
+        for y in 0..<height { for x in [2, 3, 4, 9] {
+            let at = y * bytesPerRow + x * 4
+            pixels[at] = 255; pixels[at + 1] = 0; pixels[at + 2] = 255
+        } }
+        let read = { (pixels: [UInt8]) in pixels.withUnsafeBytes { MarkedPixels.readColumns($0, width: width, height: height, bytesPerRow: bytesPerRow) } }
+        #expect(read(pixels).marked == content([2...4, 9...9]).marked)
+        var other = pixels
+        other[6 * 4] = 1
+        #expect(read(other).fingerprint != read(pixels).fingerprint)
+    }
+
     @Test func findsThePartThatChanges() {
         let one = [UInt8](repeating: 9, count: 32 * 4 * 8)
         var two = one

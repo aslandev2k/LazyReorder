@@ -24,6 +24,12 @@ final class MeasureRun {
     private static let handleX: CGFloat = 355
 
     private var isLibrary: Bool { options.provider == .library }
+    private var isHorizontal: Bool { options.listAxis == .horizontal }
+    /// A point of the first list, at so far from its start: down it, or to the right.
+    private func point(along: CGFloat) -> CGPoint { isHorizontal ? CGPoint(x: along, y: DemoItem.cardHeight / 2) : CGPoint(x: pressX, y: along) }
+    private func distanceAlong(to point: CGPoint) -> CGFloat { isHorizontal ? point.x : point.y }
+    /// How long the part of a list is that is seen.
+    private var listLength: CGFloat { isHorizontal ? size.width : size.height }
 
     /// The drops are done once for each of these: whether they show the pulse. The library's are done once more
     /// without it, to see whether anything but the pulse still moves, see `Metric.isCounted`.
@@ -52,13 +58,14 @@ final class MeasureRun {
     func openWindowAndStartRecording(_ given: DemoModel? = nil, opensGroupAfter: Duration = .seconds(1)) async throws -> MeasureSetup {
         let model = given ?? DemoModel(
             lists: .sample(heights: options.heights), provider: options.provider, markedItem: item,
-            look: DemoLook(rows: options.hasHandles ? .handle : .plain, hasDecoratedPicture: options.hasDecoratedPicture)
+            look: DemoLook(rows: options.hasHandles ? .handle : .plain, listAxis: options.listAxis, hasDecoratedPicture: options.hasDecoratedPicture)
         )
         model.showsScrollers = false
         let isPointerMoved = options.mouse == .pointer
         let (window, view) = try RunApp.openWindow(
             DemoListsView(model: model).lazyReorderHeadingBehavior(opensGroupAfter: opensGroupAfter).overlay(alignment: .topTrailing) { FrameRateStrip() }, size: size,
-            holding: isPointerMoved ? nil : NSEvent.mouseLocation, at: CGPoint(x: size.width / 4, y: size.height / 2)
+            // Over the first list.
+            holding: isPointerMoved ? nil : NSEvent.mouseLocation, at: CGPoint(x: size.width / 4, y: isHorizontal ? DemoItem.cardHeight / 2 : size.height / 2)
         )
         self.window = window
         let neededClick = try await RunApp.takeKeyboard(window)
@@ -136,7 +143,7 @@ final class MeasureRun {
             isReleaseBuild: RunConditions.isReleaseBuild, framesPerSecond: recorder.framesPerSecond,
             isMotionReduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, hasFrameRateStrip: hasFrameRateStrip,
             hasWholeScreen: options.recordsWholeScreen, hasDecoratedPicture: options.hasDecoratedPicture ? true : nil,
-            hasHandles: options.hasHandles ? true : nil, goesToOtherList: options.goesToOtherList ? true : nil
+            hasHandles: options.hasHandles ? true : nil, goesToOtherList: options.goesToOtherList ? true : nil, hasHorizontalLists: isHorizontal ? true : nil
         ), workWithoutLibraryMs: workWithoutLibraryMs)
         print("\n\(summary.text)")
         if isLibrary { print("The picture was at the pointer: \(heldPictures.count { $0 }) of \(heldPictures.count)") }
@@ -177,7 +184,8 @@ final class MeasureRun {
     /// Whether the picture stands where the pointer holds it, in the middle of its height. The line cuts it in two.
     private func isPictureAtPointer(_ seen: [PixelRange], _ plannedDrag: PlannedDrag) -> Bool {
         let half = (plannedDrag.rowBeforeDrag.upperBound - plannedDrag.rowBeforeDrag.lowerBound) / 2
-        return seen.contains { abs(CGFloat($0.top) - (plannedDrag.end.y - half)) <= 1.5 } && seen.contains { abs(CGFloat($0.bottom + 1) - (plannedDrag.end.y + half)) <= 1.5 }
+        let pointer = distanceAlong(to: plannedDrag.end)
+        return seen.contains { abs(CGFloat($0.top) - (pointer - half)) <= 1.5 } && seen.contains { abs(CGFloat($0.bottom + 1) - (pointer + half)) <= 1.5 }
     }
 
     /// Work in one turn, in milliseconds.
@@ -266,18 +274,18 @@ final class MeasureRun {
         return group?.items.prefix(DragRecorder.orderLength).map(\.id) == plannedDrag.order
     }
 
-    private func planDrag(number: Int, model: DemoModel) throws -> PlannedDrag {
+    func planDrag(number: Int, model: DemoModel) throws -> PlannedDrag {
         if options.goesToOtherList { return try planDragToOtherList(number: number, model: model) }
         guard let group = model.firstList.first, let from = group.items.firstIndex(where: { $0.id == item }) else { throw RunFailure("the item has left its group") }
-        let plan = DropPlan(heights: group.items.prefix(60).map(\.height), heading: DemoGroup.headingHeight)
-        guard from < plan.heights.count, let to = plan.destination(drop: number, from: from, within: edge...(size.height - edge)) else { throw RunFailure("nowhere to drag from \(from)") }
+        let plan = DropPlan(heights: group.items.prefix(60).map(\.height), heading: DemoGroup.headingLength(along: options.listAxis))
+        guard from < plan.heights.count, let to = plan.destination(drop: number, from: from, within: edge...(listLength - edge)) else { throw RunFailure("nowhere to drag from \(from)") }
         let now = plan.slot(from: from, to: from), next = plan.slot(from: from, to: to)
         var order = group.items.map(\.id)
         order.insert(order.remove(at: from), at: to)
         // The library asks where the pointer is over the rows as they stand. The system has made room by then.
-        let y = isLibrary ? plan.releaseY(from: from, to: to) : (next.lowerBound + next.upperBound) / 2 + offset
+        let release = isLibrary ? plan.releaseY(from: from, to: to) : (next.lowerBound + next.upperBound) / 2 + offset
         return PlannedDrag(
-            to: to, groupID: group.id, nextItemID: order.dropFirst(to + 1).first, start: CGPoint(x: pressX, y: (now.lowerBound + now.upperBound) / 2), end: CGPoint(x: pressX, y: y),
+            to: to, groupID: group.id, nextItemID: order.dropFirst(to + 1).first, start: point(along: (now.lowerBound + now.upperBound) / 2), end: point(along: release),
             rowBeforeDrag: now, order: Array(order.prefix(DragRecorder.orderLength))
         )
     }

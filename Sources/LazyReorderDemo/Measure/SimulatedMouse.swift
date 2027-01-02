@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Presses, drags and lets go in one window, in one of three ways.
 final class SimulatedMouse {
@@ -80,10 +81,13 @@ final class SimulatedMouse {
     }
 
     /// Turns the wheel over a point, by the app's own queue of events.
-    /// - Parameter points: above 0 shows what is further down.
-    func wheel(by points: Int, at point: CGPoint) throws {
+    /// - Parameters:
+    ///   - points: above 0 shows what is further down, or further right.
+    ///   - axis: the way the wheel turns.
+    func wheel(by points: Int, at point: CGPoint, axis: Axis = .vertical) throws {
         guard let window = view.window, let screen = NSScreen.screens.first else { throw RunFailure("the window is gone") }
-        guard let system = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-points), wheel2: 0, wheel3: 0)
+        let turn = Int32(-points), isVertical = axis == .vertical
+        guard let system = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: isVertical ? 1 : 2, wheel1: isVertical ? turn : 0, wheel2: isVertical ? 0 : turn, wheel3: 0)
         else { throw RunFailure("no wheel event could be made") }
         // Such an event can't be told its window. So its place on the screen is the one it is to have in the
         // window, and it is handed to the window when it comes out of the queue. A real one has a window.

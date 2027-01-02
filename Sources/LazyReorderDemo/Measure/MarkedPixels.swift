@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Rows of pixels, from the first to the last, counted from the top of the picture.
+/// Rows of pixels, from the first to the last, counted from the top of the picture. In a picture of a horizontal list
+/// they are columns, counted from its left.
 nonisolated struct PixelRange: Codable, Equatable, Sendable {
     let top: Int
     let bottom: Int
@@ -79,5 +80,16 @@ nonisolated enum MarkedPixels {
         }
         if let top = start { marked.append(PixelRange(top: top, bottom: height - 1)) }
         return FrameContent(marked: marked, fingerprint: sum)
+    }
+
+    /// As `read`, for a horizontal list: the picture is turned, columns in place of rows, and read as one of a vertical
+    /// list. So the mark is looked for in every `step`th row, and a `PixelRange` goes from left to right.
+    static func readColumns(_ pixels: UnsafeRawBufferPointer, width: Int, height: Int, bytesPerRow: Int, mark: Mark = .fuchsia) -> FrameContent {
+        var turned = [UInt32](repeating: 0, count: width * height)
+        for y in 0..<height {
+            let row = y * bytesPerRow
+            for x in 0..<width { turned[x * height + y] = pixels.loadUnaligned(fromByteOffset: row + x * 4, as: UInt32.self) }
+        }
+        return turned.withUnsafeBytes { read($0, width: height, height: width, bytesPerRow: height * 4, mark: mark) }
     }
 }

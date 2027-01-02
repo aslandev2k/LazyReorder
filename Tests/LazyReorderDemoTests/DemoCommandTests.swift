@@ -15,6 +15,8 @@ struct DemoCommandTests {
         #expect(try DemoCommand.parse(["--measure", "library", "--picture", "decorated"]) == .measure(.init(provider: .library, mouse: .queue, hasDecoratedPicture: true)))
         #expect(try DemoCommand.parse(["--measure", "library", "--rows", "handle"]) == .measure(.init(provider: .library, mouse: .queue, hasHandles: true)))
         #expect(try DemoCommand.parse(["--measure", "library", "--lists", "across"]) == .measure(.init(provider: .library, mouse: .queue, goesToOtherList: true)))
+        #expect(try DemoCommand.parse(["--measure", "library", "--list-axis", "horizontal"]) == .measure(.init(provider: .library, mouse: .queue, listAxis: .horizontal)))
+        #expect(try DemoCommand.parse(["--check", "horizontal"]) == .check(.horizontal))
         #expect(try DemoCommand.parse(["--scroll"]) == .scroll(drops: 20) && DemoCommand.parse(["--scroll", "--drops", "3"]) == .scroll(drops: 3))
         #expect(try DemoCommand.parse(["--scroll", "--readers", "light"]) == .scroll(drops: 20, readers: .light) && DemoCommand.parse(["--scroll", "--readers", "slow"]) == .scroll(drops: 20, readers: .slow))
         #expect(try DemoCommand.parse(["--first-press"]) == .firstPress(.same))
@@ -27,7 +29,10 @@ struct DemoCommandTests {
                       ["--measure", "system", "--whole-screen"], ["--first-press", "--drops", "2"], ["--first-press", "--heights"], ["--scroll", "--drops", "0"], ["--scroll", "--heights", "same"], ["--scroll", "--readers"], ["--scroll", "--readers", "fast"], ["--scroll", "--readers", "light", "--drops", "3"],
                       ["--measure", "system", "--picture", "decorated"], ["--measure", "closing", "--picture", "decorated"], ["--measure", "library", "--picture"],
                       ["--measure", "library", "--picture", "plain"], ["--measure", "system", "--rows", "handle"], ["--measure", "library", "--rows", "plain"],
-                      ["--measure", "closing", "--lists", "across"], ["--measure", "library", "--lists"], ["--measure", "library", "--rows", "handle", "--lists", "across"]] as [[String]])
+                      ["--measure", "closing", "--lists", "across"], ["--measure", "library", "--lists"], ["--measure", "library", "--rows", "handle", "--lists", "across"],
+                      ["--measure", "system", "--list-axis", "horizontal"], ["--measure", "closing", "--list-axis", "horizontal"], ["--measure", "library", "--list-axis"],
+                      ["--measure", "library", "--list-axis", "sideways"], ["--measure", "library", "--list-axis", "horizontal", "--rows", "handle"],
+                      ["--measure", "library", "--list-axis", "horizontal", "--lists", "across"]] as [[String]])
     func refusesUnknownArguments(arguments: [String]) {
         #expect(throws: DemoCommand.UsageError.self) { try DemoCommand.parse(arguments) }
     }

@@ -1,18 +1,19 @@
 import LazyReorder
 import SwiftUI
 
-/// The first list beside the second one.
+/// The first list beside the second one. Two horizontal lists are one above the other.
 struct DemoListsView: View {
     let model: DemoModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            DemoListView(model: model, groups: model.firstList)
-            if model.look.hasSecondList {
-                Divider()
-                DemoListView(model: model, groups: model.secondList, hasHeadings: model.look.hasSecondHeadings)
-                    .frame(width: model.look.secondWidth)
-                    .lazyReorderStyle(dropLineColor: model.look.hasOwnLook ? .green : nil)
+        Group {
+            if model.look.listAxis == .vertical {
+                HStack(spacing: 0) { lists }
+            } else {
+                VStack(spacing: 0) {
+                    lists
+                    Spacer(minLength: 0)
+                }
             }
         }
         .modifier(LibraryReorder(model: model, groups: (model.firstList + model.secondList).map(\.id)))
@@ -28,6 +29,18 @@ struct DemoListsView: View {
         .background { DragChangeReader(model: model) }
         .environment(model.controls)
         .environment(model)
+        // Around the library, which goes by the direction of the text around it.
+        .transformEnvironment(\.layoutDirection) { if model.look.isRightToLeft { $0 = .rightToLeft } }
+    }
+
+    @ViewBuilder private var lists: some View {
+        DemoListView(model: model, groups: model.firstList)
+        if model.look.hasSecondList {
+            Divider()
+            DemoListView(model: model, groups: model.secondList, hasHeadings: model.look.hasSecondHeadings)
+                .frame(width: model.look.listAxis == .vertical ? model.look.secondWidth : nil)
+                .lazyReorderStyle(dropLineColor: model.look.hasOwnLook ? .green : nil)
+        }
     }
 }
 
@@ -47,21 +60,19 @@ struct DemoListView: View {
     let groups: [DemoGroup]
     var hasHeadings = true
 
+    private var pinnedViews: PinnedScrollableViews { model.look.hasPinnedHeadings ? .sectionHeaders : [] }
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: model.look.hasPinnedHeadings ? .sectionHeaders : []) {
-                ForEach(groups) { group in
-                    if model.look.hasPinnedHeadings {
-                        Section {
-                            DemoGroupRows(model: model, group: group)
-                        } header: {
-                            PinnedHeading(model: model, group: group)
-                        }
-                    } else {
-                        if model.look.foldsGroups { FoldingHeading(model: model, group: group) } else if hasHeadings { heading(group) }
-                        DemoGroupRows(model: model, group: group)
-                    }
+        Group {
+            if model.look.listAxis == .vertical {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: pinnedViews) { groupViews }
                 }
+            } else {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0, pinnedViews: pinnedViews) { groupViews }
+                }
+                .frame(height: DemoItem.cardHeight)
             }
         }
         .scrollIndicators(model.showsScrollers ? .automatic : .never)
@@ -71,11 +82,49 @@ struct DemoListView: View {
         }
     }
 
-    private func heading(_ group: DemoGroup) -> some View {
-        Text(group.title)
+    private var groupViews: some View {
+        ForEach(groups) { group in
+            if model.look.hasPinnedHeadings {
+                Section {
+                    DemoGroupRows(model: model, group: group)
+                } header: {
+                    // Over the rows, so it hides them.
+                    // A vertical list keeps its heading here as it was: `--scroll` measures it.
+                    if model.look.foldsGroups && model.look.listAxis == .horizontal {
+                        FoldingHeading(model: model, group: group).background(Color(nsColor: .windowBackgroundColor))
+                    } else {
+                        PinnedHeading(model: model, group: group)
+                    }
+                }
+            } else {
+                if model.look.foldsGroups { FoldingHeading(model: model, group: group) } else if hasHeadings { heading(group) }
+                DemoGroupRows(model: model, group: group)
+            }
+        }
+    }
+
+    @ViewBuilder private func heading(_ group: DemoGroup) -> some View {
+        let title = Text(group.title)
             .font(.headline)
             .padding(.horizontal, 12)
-            .frame(height: DemoGroup.headingHeight)
+        if model.look.listAxis == .vertical {
+            title.frame(height: DemoGroup.headingHeight)
+        } else {
+            title.modifier(HeadingSize(listAxis: .horizontal))
+        }
+    }
+}
+
+/// A heading is all across its list: above the rows of a vertical one, before the cards of a horizontal one.
+private struct HeadingSize: ViewModifier {
+    let listAxis: Axis
+
+    func body(content: Content) -> some View {
+        if listAxis == .vertical {
+            content.frame(maxWidth: .infinity, minHeight: DemoGroup.headingHeight, maxHeight: DemoGroup.headingHeight, alignment: .leading)
+        } else {
+            content.frame(minWidth: DemoGroup.headingWidth, maxWidth: DemoGroup.headingWidth, maxHeight: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -125,7 +174,7 @@ private struct PinnedHeading: View {
         Text(group.title)
             .font(.headline)
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: DemoGroup.headingHeight, maxHeight: DemoGroup.headingHeight, alignment: .leading)
+            .modifier(HeadingSize(listAxis: model.look.listAxis))
             .background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -157,7 +206,7 @@ private struct FoldingHeading: View {
             .font(.headline)
             .foregroundStyle(color ?? Color.primary)
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: DemoGroup.headingHeight, maxHeight: DemoGroup.headingHeight, alignment: .leading)
+            .modifier(HeadingSize(listAxis: model.look.listAxis))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -196,7 +245,7 @@ private struct DemoGroupRows: View {
 
     private func row(_ item: DemoItem) -> DemoRow {
         DemoRow(
-            item: item, look: model.look.rows, isInLibraryList: model.provider == .library, mark: item.id == model.markedItem ? model.mark : nil, built: model.built,
+            item: item, look: model.look.rows, listAxis: model.look.listAxis, isInLibraryList: model.provider == .library, mark: item.id == model.markedItem ? model.mark : nil, built: model.built,
             reactions: model.look.hasReactions && model.provider == .library ? model.reactions : nil
         )
     }
@@ -214,6 +263,7 @@ private struct DemoGroupRows: View {
 struct DemoRow: View {
     let item: DemoItem
     let look: DemoLook.Rows
+    var listAxis = Axis.vertical
     /// Without the library a handle is only a picture: what the library does for it must not count as SwiftUI's own work.
     var isInLibraryList = true
     /// None: the item is not the one that is looked for.
@@ -225,12 +275,26 @@ struct DemoRow: View {
 
     var body: some View {
         let _ = token.noteEvaluated(in: built, item: item.id)
-        DemoRowContent(item: item, look: look, isInLibraryList: isInLibraryList)
-            .frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height, alignment: .leading)
+        DemoRowContent(item: item, look: look, isInLibraryList: isInLibraryList, listAxis: listAxis)
+            .modifier(RowSize(item: item, listAxis: listAxis))
             .background(mark?.color ?? Color(hue: item.hue, saturation: 0.5, brightness: 0.5).opacity(0.35))
             .modifier(RowLight(item: item.id, log: reactions))
             .onAppear { token.noteAppeared() }
             .onDisappear { token.noteDisappeared() }
+    }
+}
+
+/// A row of a vertical list, or a card of a horizontal one.
+private struct RowSize: ViewModifier {
+    let item: DemoItem
+    let listAxis: Axis
+
+    func body(content: Content) -> some View {
+        if listAxis == .vertical {
+            content.frame(maxWidth: .infinity, minHeight: item.height, maxHeight: item.height, alignment: .leading)
+        } else {
+            content.frame(width: item.cardWidth, height: DemoItem.cardHeight)
+        }
     }
 }
 
@@ -266,6 +330,7 @@ private struct DemoRowContent: View {
     let item: DemoItem
     let look: DemoLook.Rows
     let isInLibraryList: Bool
+    let listAxis: Axis
 
     var body: some View {
         switch look {
@@ -275,7 +340,9 @@ private struct DemoRowContent: View {
                 else if item.isPinned { Label(item.title, systemImage: "pin.fill") }
                 else { Text(item.title) }
             }
-            .padding(.horizontal, 12)
+            // A card can be narrow.
+            .padding(.horizontal, listAxis == .vertical ? 12 : 2)
+            .multilineTextAlignment(listAxis == .vertical ? .leading : .center)
         case .controls:
             ControlsRow(item: item)
         case .menu:
@@ -400,24 +467,24 @@ private struct LibraryReorder: ViewModifier {
     func body(content: Content) -> some View {
         if model.provider == .library {
             if model.look.hasOwnPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { item in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { item in
                     Label("Moving \(item.title)", systemImage: "hand.draw")
                         .padding(12)
                         .background(.tint, in: .capsule)
                         .foregroundStyle(.white)
                 }
             } else if model.look.hasDecoratedPicture {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { _, rowPicture in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note) { _, rowPicture in
                     // The rows are partly clear: with a background the shadow falls from the row and not from its letters.
                     rowPicture.background(.background).shadow(radius: 8).scaleEffect(1.03).opacity(0.9)
                 }
             } else if model.look.hasOwnLine {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note, dropLine: { line in
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note, dropLine: { line in
                     Rectangle().frame(width: line.length, height: 2).overlay(alignment: .leading) { Circle().frame(width: 8, height: 8) }
                         .foregroundStyle(.tint)
                 })
             } else {
-                content.lazyReorderContainer(for: DemoItem.self, in: groups, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note)
+                content.lazyReorderContainer(for: DemoItem.self, in: groups, listAxis: model.look.listAxis, isEnabled: model.look.isDraggingEnabled, showsDropPulse: model.look.hasPulse, move: move, allowsMove: allowsMove, onDragChange: model.note)
             }
         } else {
             content

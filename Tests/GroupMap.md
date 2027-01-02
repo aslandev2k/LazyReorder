@@ -204,9 +204,9 @@ About 3 minutes. The checks of two lists side by side in the demo.
 
 ### demo-checks
 
-About 2 minutes. The checks of the held picture, of the ends of a drag, of locks and of heights.
+About 3 minutes. The checks of the held picture, of the ends of a drag, of locks and of heights, and of horizontal lists.
 
-    swift test --filter '^LazyReorderDemoTests\..*(CancelRulesTests/|CancelCheckTests/|CheckRulesTests/|DemoListWindowTests/|PictureRuleTests/|PictureCheckTests/|EdgeChecksTests/|ExpectedRowsTests/|HeightChecksTests/|LockCasesTests/|ControlRowTests/|ControlChecksTests/|HoverResultTests/)'
+    swift test --filter '^LazyReorderDemoTests\..*(CancelRulesTests/|CancelCheckTests/|CheckRulesTests/|DemoListWindowTests/|PictureRuleTests/|PictureCheckTests/|EdgeChecksTests/|ExpectedRowsTests/|HeightChecksTests/|LockCasesTests/|ControlRowTests/|ControlChecksTests/|HoverResultTests/|HorizontalChecksTests/|HorizontalCasesTests/)'
 
 ### demo-pages
 
@@ -231,7 +231,7 @@ About 1 minute. The rules and tools that measure.
 | `Checks/DemoListWindow.swift`, `Checks/CheckRun.swift` | demo-groups, demo-two-lists, demo-checks |
 | `Checks/GroupChecks.swift` | demo-groups |
 | `Checks/ListChecks.swift`, `Checks/TwoListsWindow.swift` | demo-two-lists |
-| `Checks/CancelChecks.swift`, `Checks/ControlChecks.swift`, `Checks/EdgeChecks.swift`, `Checks/HeightChecks.swift`, `Checks/HoverResult.swift`, `Checks/LockChecks.swift`, `ControlLog.swift` | demo-checks |
+| `Checks/CancelChecks.swift`, `Checks/ControlChecks.swift`, `Checks/EdgeChecks.swift`, `Checks/HeightChecks.swift`, `Checks/HoverResult.swift`, `Checks/LockChecks.swift`, `Checks/HorizontalChecks.swift`, `ControlLog.swift` | demo-checks |
 | `DemoApp.swift`, `DemoSession.swift`, `DemoWindow.swift`, `ManualDragRecording.swift` | demo-pages |
 | `Measure/DropPlan.swift` | demo-pages, demo-measuring |
 | `DemoCommand.swift` | demo-checks, demo-measuring |

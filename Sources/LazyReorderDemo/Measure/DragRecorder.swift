@@ -33,8 +33,8 @@ final class DragRecorder {
         self.model = model
         model.mark = .apartFromAccent
         let excludedEdgeWidth = hasFrameRateStrip ? FrameRateStrip.excludedEdgeWidth : 0
-        screenWatch = ScreenWatch(excludedEdgeWidth: excludedEdgeWidth, part: part, mark: model.mark)
-        wholeScreenWatch = hasWholeScreenWatch ? ScreenWatch(excludedEdgeWidth: excludedEdgeWidth, part: .everything, mark: model.mark) : nil
+        screenWatch = ScreenWatch(excludedEdgeWidth: excludedEdgeWidth, part: part, mark: model.mark, listAxis: model.look.listAxis)
+        wholeScreenWatch = hasWholeScreenWatch ? ScreenWatch(excludedEdgeWidth: excludedEdgeWidth, part: .everything, mark: model.mark, listAxis: model.look.listAxis) : nil
     }
 
     /// Starts to look at the part of the screen the view covers.
@@ -131,7 +131,7 @@ final class DragRecorder {
               place.list == \DemoLists.firstList, place.group == 0, place.index < 60
         else { return nil }
         let heights = lists.firstList[0].items.prefix(60).map(\.height)
-        let slot = DropPlan(heights: heights, heading: DemoGroup.headingHeight).slot(from: place.index, to: place.index)
+        let slot = DropPlan(heights: heights, heading: DemoGroup.headingLength(along: model.look.listAxis)).slot(from: place.index, to: place.index)
         return PixelRange(top: Int(slot.lowerBound), bottom: Int(slot.upperBound) - 1)
     }
 

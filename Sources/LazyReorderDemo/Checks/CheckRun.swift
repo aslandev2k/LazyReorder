@@ -76,6 +76,7 @@ final class CheckRun {
             case .cancel: try await checkCancel()
             case .locks: try await checkLocks()
             case .heights: try await checkHeights()
+            case .horizontal: try await checkHorizontal()
             }
         } catch {
             await currentList?.mouse.abort()

@@ -319,6 +319,8 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     var hasHandles: Bool?
     /// `true` when each drop went to the other list, else `nil`, as above.
     var goesToOtherList: Bool?
+    /// `true` when the lists were horizontal, else `nil`, as above.
+    var hasHorizontalLists: Bool?
 
     static let neededDrops = 20
     static let byHand = "by hand"
@@ -341,12 +343,12 @@ nonisolated struct RunConditions: Codable, Equatable, Sendable {
     }
 
     var text: String {
-        "\(provider), \(items) items, heights \(heights), mouse \(mouse), \(isReleaseBuild ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasFrameRateStrip ? ", kept there by a strip at the edge" : "")\(hasWholeScreen ? ", the whole screen recorded too" : "")\(hasDecoratedPicture == true ? ", a decorated picture" : "")\(hasHandles == true ? ", dragged by a handle" : "")\(goesToOtherList == true ? ", each drop to the other list" : "")"
+        "\(provider), \(items) items, heights \(heights), mouse \(mouse), \(isReleaseBuild ? "release" : "debug") build, \(framesPerSecond) frames a second\(hasFrameRateStrip ? ", kept there by a strip at the edge" : "")\(hasWholeScreen ? ", the whole screen recorded too" : "")\(hasDecoratedPicture == true ? ", a decorated picture" : "")\(hasHandles == true ? ", dragged by a handle" : "")\(goesToOtherList == true ? ", each drop to the other list" : "")\(hasHorizontalLists == true ? ", horizontal lists" : "")"
     }
 
     /// The keys of the file a run writes stay as they are, whatever the names here.
     private enum CodingKeys: String, CodingKey {
-        case items, heights, mouse, framesPerSecond, isMotionReduced, hasWholeScreen, hasDecoratedPicture, hasHandles, goesToOtherList
+        case items, heights, mouse, framesPerSecond, isMotionReduced, hasWholeScreen, hasDecoratedPicture, hasHandles, goesToOtherList, hasHorizontalLists
         case provider = "way"
         case isReleaseBuild = "isRelease"
         case hasFrameRateStrip = "hasBeat"

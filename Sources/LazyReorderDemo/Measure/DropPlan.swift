@@ -1,7 +1,8 @@
 import CoreGraphics
 
 /// Where the rows of the first group stand while the list is at its start, and where to drag next.
-/// All places are points from the top of the list.
+/// All places are points from the top of the list. For a horizontal list they are counted from its left, and a height
+/// is the width of a card.
 nonisolated struct DropPlan {
     /// Heights of the rows in their present order. Only the first ones are needed.
     let heights: [CGFloat]

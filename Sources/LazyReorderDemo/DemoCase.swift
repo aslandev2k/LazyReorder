@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// How the rows and lists of a case look.
 nonisolated struct DemoLook: Equatable, Sendable {
@@ -12,6 +12,9 @@ nonisolated struct DemoLook: Equatable, Sendable {
     }
 
     var rows = Rows.plain
+    /// Horizontal: each list is a row of cards, and a second list is below the first one.
+    var listAxis = Axis.vertical
+    var isRightToLeft = false
     var hasSecondList = true
     /// None: both lists are as wide.
     var secondWidth: CGFloat?
@@ -339,7 +342,54 @@ extension DemoCase {
                 lists: .one(rows(0..<30)), look: DemoLook(rows: .controls, hasSecondList: false, isDraggingEnabled: false)
             ),
         ]),
+        DemoCaseSection(title: "Horizontal Lists", cases: [
+            DemoCase(
+                id: "horizontal-short-and-long", title: "Two rows of cards",
+                toTry: "Drag cards of the short list into the long one below it, and back. Hold one between the two, and near an end of the long one.",
+                toExpect: "The picture is cut off nowhere, the line stands upright between two cards, and the long list scrolls by itself. The card is in its new place at once.",
+                standards: ["2.2", "2.6", "3.1", "5.2"], issue: 78, worksWithSystem: false,
+                lists: DemoLists(firstList: [rows(0..<6, height: cardWidth)], secondList: [rows(100..<300, group: 1, height: cardWidth)]),
+                look: DemoLook(listAxis: .horizontal)
+            ),
+            DemoCase(
+                id: "horizontal-ten-thousand", title: "10,000 cards",
+                toTry: "Hold a card near the right end until the list has scrolled far, and drop it. Then drag one back to the left end.",
+                toExpect: "The list scrolls to its very ends. The number of built items below follows the width of the window, not the length of the list.",
+                standards: ["1.1", "1.2", "1.3", "2.2"], issue: 78, worksWithSystem: false,
+                lists: .one(rows(0..<10_000, height: cardWidth)), look: DemoLook(listAxis: .horizontal, hasSecondList: false)
+            ),
+            DemoCase(
+                id: "horizontal-headings", title: "Groups with headings",
+                toTry: "Scroll, and drag cards between the groups: onto the heading of the empty Group 2, and onto that of the closed Group 3.",
+                toExpect: "A heading stays in view while its cards scroll under it. The headings of the empty group and of the closed one change their background and take the card.",
+                standards: ["5.1", "5.3"], issue: 78, worksWithSystem: false,
+                lists: .one(
+                    rows(0..<4, group: 0, height: cardWidth), rows(4..<4, group: 1), rows(4..<10, group: 2, isOpen: false, height: cardWidth),
+                    rows(10..<40, group: 3, height: cardWidth)
+                ),
+                look: DemoLook(listAxis: .horizontal, hasSecondList: false, hasPinnedHeadings: true, foldsGroups: true)
+            ),
+            DemoCase(
+                id: "horizontal-widths", title: "Very different widths",
+                toTry: "Drag narrow cards past wide ones, and the other way round. Item 4 is wider than the window.",
+                toExpect: "No other card moves while one is held. The line is right between two cards: before the one whose left half is under the pointer, after it over the right half.",
+                standards: ["2.6", "2.7", "6.1", "6.2"], issue: 78, worksWithSystem: false,
+                lists: .one(rows(0..<100) { $0 == 4 ? 2_000 : [48, 96, 64, 200, 120, 56, 320, 80][$0 % 8] }),
+                look: DemoLook(listAxis: .horizontal, hasSecondList: false)
+            ),
+            DemoCase(
+                id: "horizontal-right-to-left", title: "From right to left",
+                toTry: "Drag cards, also near both ends. The list starts at the right.",
+                toExpect: "Over the right half of a card the line is before it, over the left half after it. The list scrolls by itself at both ends.",
+                standards: ["2.2", "2.6", "2.7"], issue: 78, worksWithSystem: false,
+                // As wide as the heading: from right to left SwiftUI gets lost among views of different widths.
+                lists: .one(rows(0..<100) { _ in DemoGroup.headingWidth }), look: DemoLook(listAxis: .horizontal, isRightToLeft: true, hasSecondList: false)
+            ),
+        ]),
     ]
+
+    /// Wide enough for the title of a card, in one line.
+    nonisolated private static func cardWidth(_ id: Int) -> CGFloat { 96 }
 
     /// A group of rows, plain ones if no height is given.
     private nonisolated static func rows(

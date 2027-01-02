@@ -10,6 +10,11 @@ final class DemoListWindow {
     let mouse: SimulatedMouse
     /// How far from the left the colors are read. Not given: right of the text.
     var sampledX = size.width * 3 / 4
+    /// How far from the top the colors of a horizontal list are read. Not given: below the text of the first one.
+    var sampledY = DemoItem.cardHeight - 8
+    /// In a horizontal list all places along it, also what is seen and how far it is scrolled, are counted from its start:
+    /// from the left, or from the right.
+    private var isHorizontal: Bool { model.look.listAxis == .horizontal }
     /// Where the list stood at the end of the last turns of the main thread, the newest last.
     private(set) var recentScrollOffsets: [CGFloat] = []
     /// What was drawn in the turn in which the app was told of the last move: the first frame after the drop.
@@ -63,10 +68,10 @@ final class DemoListWindow {
     /// Looked for in the demo's own window. The library never does this.
     var scrollView: NSScrollView? { scrollViews.first }
 
-    /// One for each list, from the left.
+    /// One for each list, from the left, or from the top where the lists are horizontal.
     var scrollViews: [NSScrollView] {
         func find(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(find) }
-        return find(view).sorted { frame(of: $0).minX < frame(of: $1).minX }
+        return find(view).sorted { isHorizontal ? frame(of: $0).minY < frame(of: $1).minY : frame(of: $0).minX < frame(of: $1).minX }
     }
 
     func frame(of scrollView: NSScrollView) -> CGRect {
@@ -74,10 +79,26 @@ final class DemoListWindow {
         return view.isFlipped ? frame : CGRect(x: frame.minX, y: view.bounds.height - frame.maxY, width: frame.width, height: frame.height)
     }
 
-    /// Points the list is scrolled down.
-    var scrollOffset: CGFloat? { scrollView?.contentView.bounds.minY }
+    /// Points the list is scrolled from its start: down, or to the side.
+    var scrollOffset: CGFloat? {
+        guard let bounds = scrollView?.contentView.bounds else { return nil }
+        guard isHorizontal else { return bounds.minY }
+        return model.look.isRightToLeft ? maxScrollOffset - bounds.minX : bounds.minX
+    }
     /// The same at its very end.
-    var maxScrollOffset: CGFloat { max(0, (scrollView?.documentView?.frame.height ?? 0) - view.bounds.height) }
+    var maxScrollOffset: CGFloat {
+        guard isHorizontal else { return max(0, (scrollView?.documentView?.frame.height ?? 0) - view.bounds.height) }
+        return max(0, (scrollView?.documentView?.frame.width ?? 0) - (scrollView?.contentView.bounds.width ?? 0))
+    }
+    /// Scrolls the list to so far from its start, all at once.
+    func scroll(to offset: CGFloat) {
+        guard let scrollView else { return }
+        let clip = scrollView.contentView
+        let point = if !isHorizontal { CGPoint(x: clip.bounds.minX, y: offset) }
+        else { CGPoint(x: model.look.isRightToLeft ? maxScrollOffset - offset : offset, y: clip.bounds.minY) }
+        clip.scroll(to: point)
+        scrollView.reflectScrolledClipView(clip)
+    }
 
     // MARK: What is seen
 
@@ -127,10 +148,15 @@ final class DemoListWindow {
     /// there, the line has to be right as well.
     /// - Returns: the last one, also when the picture did not come within the limit, and how many it took.
     func snapshot(heldAt pointer: CGPoint, grabOffsetY: CGFloat = 20, limit: Double = 2) async throws -> (snapshot: WindowSnapshot, count: Int) {
+        try await snapshot(limit: limit) { Self.isPicture($0, at: pointer, grabOffsetY: grabOffsetY) }
+    }
+
+    /// The same for what else has to have come about.
+    func snapshot(limit: Double = 2, until isThere: (WindowSnapshot) -> Bool) async throws -> (snapshot: WindowSnapshot, count: Int) {
         let end = CACurrentMediaTime() + limit
         var snapshot = try await snapshotAfterNextTurn(), count = 1
         // Never after one snapshot alone, however long that took.
-        while !Self.isPicture(snapshot, at: pointer, grabOffsetY: grabOffsetY), count < 2 || CACurrentMediaTime() < end {
+        while !isThere(snapshot), count < 2 || CACurrentMediaTime() < end {
             try await Task.sleep(for: .milliseconds(5))
             snapshot = try await snapshotAfterNextTurn()
             count += 1
@@ -138,27 +164,49 @@ final class DemoListWindow {
         return (snapshot, count)
     }
 
-    func takeSnapshot() -> WindowSnapshot? {
+    /// The window as it is drawn now, 4 bytes for each point of it.
+    private func bitmap() -> NSBitmapImageRep? {
         let width = Int(view.bounds.width), height = Int(view.bounds.height)
-        guard let scrollOffset, let picture = NSBitmapImageRep(
+        guard let picture = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: width * 4, bitsPerPixel: 32
         ) else { return nil }
         picture.size = view.bounds.size
         view.cacheDisplay(in: view.bounds, to: picture)
-        guard let data = picture.bitmapData else { return nil }
-        let columnByteOffset = Int(sampledX) * 4
+        return picture
+    }
+
+    private static func ranges(of count: Int, _ isIn: (Int) -> Bool) -> [PixelRange] {
+        var all: [PixelRange] = [], start: Int?
+        for y in 0...count {
+            if y < count, isIn(y) { start = start ?? y } else if let top = start { all.append(PixelRange(top: top, bottom: y - 1)); start = nil }
+        }
+        return all
+    }
+
+    /// Where the marked item is seen in one column of the window, from the top: also across horizontal lists.
+    func marked(inColumn x: CGFloat) -> [PixelRange] {
+        guard let picture = bitmap(), let data = picture.bitmapData else { return [] }
+        let width = picture.pixelsWide
+        return Self.ranges(of: picture.pixelsHigh) { y in
+            let pixel = (y * width + Int(x)) * 4
+            return min(Int(data[pixel]), Int(data[pixel + 2])) - Int(data[pixel + 1]) > 60
+        }
+    }
+
+    /// Reads a column of a vertical list, and a row of a horizontal one.
+    /// - Parameter across: how far from the left, or from the top. Not given: `sampledX` or `sampledY`.
+    func takeSnapshot(across: CGFloat? = nil) -> WindowSnapshot? {
+        guard let scrollOffset, let picture = bitmap(), let data = picture.bitmapData else { return nil }
+        let width = picture.pixelsWide
+        let length = isHorizontal ? width : picture.pixelsHigh
+        let sampled = Int(across ?? (isHorizontal ? sampledY : sampledX))
+        /// - Parameter y: how far along the list.
         func color(_ y: Int) -> (red: Int, green: Int, blue: Int) {
-            let pixel = y * width * 4 + columnByteOffset
+            let pixel = (!isHorizontal ? y * width + sampled : sampled * width + (model.look.isRightToLeft ? width - 1 - y : y)) * 4
             return (Int(data[pixel]), Int(data[pixel + 1]), Int(data[pixel + 2]))
         }
-        func ranges(_ isIn: (Int) -> Bool) -> [PixelRange] {
-            var all: [PixelRange] = [], start: Int?
-            for y in 0...height {
-                if y < height, isIn(y) { start = start ?? y } else if let top = start { all.append(PixelRange(top: top, bottom: y - 1)); start = nil }
-            }
-            return all
-        }
+        func ranges(_ isIn: (Int) -> Bool) -> [PixelRange] { Self.ranges(of: length, isIn) }
         func mark(_ y: Int) -> Int { let (red, green, blue) = color(y); return min(red, blue) - green }
         // The line may lie between two pixels: then it is a little paler at both ends.
         let green = ranges { let (red, green, blue) = color($0); return green - max(red, blue) > 90 }
@@ -173,7 +221,7 @@ final class DemoListWindow {
             emptyGroupBackgrounds: ranges { let (red, green, blue) = color($0); return (29...90).contains(green - max(red, blue)) }.filter { $0.height > 2 },
             // More than any row has of the mark: a row's own hue gives 22 of it at most.
             faint: ranges { (41...60).contains(mark($0)) },
-            colors: ColumnColors(all: (0..<height).map { let (red, green, blue) = color($0); return PixelColor(red: red, green: green, blue: blue) })
+            colors: ColumnColors(all: (0..<length).map { let (red, green, blue) = color($0); return PixelColor(red: red, green: green, blue: blue) })
         )
     }
 
@@ -186,9 +234,18 @@ final class DemoListWindow {
     /// further in. Where the line lies over an end, the pixels it covers are not seen either.
     /// - Parameter grabOffsetY: how far below its upper edge it was taken.
     nonisolated static func isPicture(_ snapshot: WindowSnapshot, at pointer: CGPoint, grabOffsetY: CGFloat = 20) -> Bool {
+        isPicture(snapshot, from: pointer.y - grabOffsetY, length: DemoHeights.same.height(of: 0), within: size.height)
+    }
+
+    /// The same along any list.
+    /// - Parameters:
+    ///   - top: where the picture begins, from the start of what is seen.
+    ///   - length: how high it is, or in a horizontal list how wide.
+    ///   - listLength: how much of the list is seen.
+    nonisolated static func isPicture(_ snapshot: WindowSnapshot, from top: CGFloat, length: CGFloat, within listLength: CGFloat) -> Bool {
         guard let seen = picture(in: snapshot) else { return false }
-        let top = pointer.y - grabOffsetY, bottom = top + DemoHeights.same.height(of: 0) - 1
-        let first = Int(max(0, top)), last = Int(min(size.height - 1, bottom))
+        let bottom = top + length - 1
+        let first = Int(max(0, top)), last = Int(min(listLength - 1, bottom))
         let covered = snapshot.line.map(pixels(under:))
         /// How far in the picture may start to be seen, from its end at `end` on.
         func furthest(_ end: Int, by step: Int) -> Int {

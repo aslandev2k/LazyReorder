@@ -1,6 +1,7 @@
 import AppKit
 import os
 import ScreenCaptureKit
+import SwiftUI
 
 /// Whose windows are recorded.
 nonisolated enum ScreenPart: Equatable, Sendable {
@@ -43,10 +44,13 @@ nonisolated final class ScreenWatch: NSObject, SCStreamOutput, SCStreamDelegate,
     let part: ScreenPart
     /// The color of the item that is looked for.
     private let mark: MarkedPixels.Mark
+    /// The way the lists in the picture go, see `MarkedPixels.readColumns`.
+    private let listAxis: Axis
 
-    init(excludedEdgeWidth: Int = 0, part: ScreenPart = .everything, mark: MarkedPixels.Mark = .fuchsia) {
+    init(excludedEdgeWidth: Int = 0, part: ScreenPart = .everything, mark: MarkedPixels.Mark = .fuchsia, listAxis: Axis = .vertical) {
         self.part = part
         self.mark = mark
+        self.listAxis = listAxis
         self.excludedEdgeWidth = excludedEdgeWidth
     }
 
@@ -130,10 +134,10 @@ nonisolated final class ScreenWatch: NSObject, SCStreamOutput, SCStreamDelegate,
         defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
         guard let start = CVPixelBufferGetBaseAddress(picture) else { return }
         let height = CVPixelBufferGetHeight(picture), bytesPerRow = CVPixelBufferGetBytesPerRow(picture)
-        let content = MarkedPixels.read(
-            UnsafeRawBufferPointer(start: start, count: height * bytesPerRow),
-            width: CVPixelBufferGetWidth(picture) - excludedEdgeWidth, height: height, bytesPerRow: bytesPerRow, mark: mark
-        )
+        let pixels = UnsafeRawBufferPointer(start: start, count: height * bytesPerRow), width = CVPixelBufferGetWidth(picture) - excludedEdgeWidth
+        let content = listAxis == .vertical
+            ? MarkedPixels.read(pixels, width: width, height: height, bytesPerRow: bytesPerRow, mark: mark)
+            : MarkedPixels.readColumns(pixels, width: width, height: height, bytesPerRow: bytesPerRow, mark: mark)
         if let last = recording.withLock({ $0.compared }) {
             let now = Array(UnsafeRawBufferPointer(start: start, count: height * bytesPerRow))
             let box = last.count == now.count ? last.withUnsafeBytes { one in

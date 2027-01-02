@@ -1,5 +1,6 @@
 import Foundation
 import LazyReorder
+import SwiftUI
 
 nonisolated struct DemoItem: Identifiable, Equatable, Sendable {
     let id: Int
@@ -8,6 +9,10 @@ nonisolated struct DemoItem: Identifiable, Equatable, Sendable {
     var isLocked = false
     var isPinned = false
     var title: String { "Item \(id)" }
+    /// In a horizontal list the item is a card, and its height says how wide that card is.
+    var cardWidth: CGFloat { height }
+    /// How high every card is, and so a horizontal list.
+    static let cardHeight: CGFloat = 64
     static func hue(of number: Int) -> Double { Double(number % 24) / 24 }
 }
 
@@ -40,6 +45,11 @@ nonisolated enum DemoHeights: String, CaseIterable, Sendable {
 
 extension DemoGroup {
     nonisolated static let headingHeight: CGFloat = 36
+    /// A heading of a horizontal list stands before its cards.
+    nonisolated static let headingWidth: CGFloat = 88
+
+    /// How much of a list a heading takes along it.
+    nonisolated static func headingLength(along listAxis: Axis) -> CGFloat { listAxis == .vertical ? headingHeight : headingWidth }
 
     /// The same list every time: the items spread over the groups, the last group empty.
     /// Ids of items and groups start at `firstID`, so two lists in one window never share one.

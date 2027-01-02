@@ -59,6 +59,7 @@ struct DemoCasesTests {
             3: ["edges"], 4: ["escape", "outside", "own-place"], 5: ["controls"],
             6: ["empty-first", "empty-last", "empty-in-a-row"], 7: ["widths", "empty-list", "refusing-list"],
             8: ["locked", "handle", "dragging-off"], 13: ["pinned-headings"], 30: ["closed-groups", "empty-headings"], 43: ["own-look"], 44: ["decorated-picture"], 45: ["told-of-the-drag"], 47: ["menu"], 50: ["reactions"], 52: ["rules-of-the-app"],
+            78: ["horizontal-short-and-long", "horizontal-ten-thousand", "horizontal-headings", "horizontal-widths", "horizontal-right-to-left"],
         ])
     }
 
@@ -256,7 +257,9 @@ extension MainThreadTests {
                 let scrollViews = parts(view).filter { $0 is NSScrollView }.map { $0.convert($0.bounds, to: nil) }
                 // The sidebar and the lists.
                 #expect(scrollViews.count == (demoCase.look.hasSecondList ? 3 : 2), "\(demoCase.id)")
-                #expect(scrollViews.allSatisfy { CGRect(origin: .zero, size: size).contains($0) && $0.height > 300 }, "\(demoCase.id): \(scrollViews)")
+                // The sidebar and a vertical list are high. A horizontal one is as high as its cards.
+                let heights = demoCase.look.listAxis == .vertical ? [] : [DemoItem.cardHeight]
+                #expect(scrollViews.allSatisfy { CGRect(origin: .zero, size: size).contains($0) && ($0.height > 300 || heights.contains($0.height)) }, "\(demoCase.id): \(scrollViews)")
             }
             #expect(!window.isVisible)
             window.contentView = nil
@@ -282,9 +285,12 @@ extension MainThreadTests {
                 func settle(_ turns: Int = 5) async throws {
                     for _ in 0..<turns { try await Task.sleep(for: .milliseconds(8)); view.layoutSubtreeIfNeeded() }
                 }
-                func mouse(_ type: NSEvent.EventType, _ y: CGFloat) async throws {
+                let isRows = demoCase.look.listAxis == .vertical
+                /// - Parameter along: how far from the start of the first list.
+                func mouse(_ type: NSEvent.EventType, _ along: CGFloat) async throws {
+                    let point = isRows ? CGPoint(x: 40, y: along) : CGPoint(x: demoCase.look.isRightToLeft ? size.width - along : along, y: DemoItem.cardHeight / 2)
                     window.sendEvent(try #require(NSEvent.mouseEvent(
-                        with: type, location: CGPoint(x: 40, y: size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        with: type, location: CGPoint(x: point.x, y: size.height - point.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
                     )))
                     try await settle()
@@ -292,10 +298,11 @@ extension MainThreadTests {
                 try await RunApp.wait("the rows of \(demoCase.id) are built", limit: 2) { view.layoutSubtreeIfNeeded(); return model.built.inList.now >= min(demoCase.lists.itemCount, 5) }
                 try await settle()
                 // Item 0, over the lower half of Item 1 when there is one.
-                let start = DemoGroup.headingHeight + 10, items = demoCase.lists.firstList[0].items
-                let end = items.count > 1 ? DemoGroup.headingHeight + items[0].height + items[1].height * 0.75 : start + 20
+                let heading = DemoGroup.headingLength(along: demoCase.look.listAxis)
+                let start = heading + 10, items = demoCase.lists.firstList[0].items
+                let end = items.count > 1 ? heading + items[0].height + items[1].height * 0.75 : start + 20
                 try await mouse(.leftMouseDown, start)
-                for y in [start + 8, start + 16, end, end] { try await mouse(.leftMouseDragged, y) }
+                for along in [start + 8, start + 16, end, end] { try await mouse(.leftMouseDragged, along) }
                 if demoCase.change != nil {
                     try await RunApp.wait("the list of \(demoCase.id) changes", limit: 2) { model.lists != demoCase.lists }
                 }

@@ -1,3 +1,5 @@
+import SwiftUI
+
 /// How the mouse events of a run reach the app.
 nonisolated enum MouseEventRoute: String, CaseIterable, Codable, Sendable {
     /// Put into the app's own queue of events. The real pointer stays where it is.
@@ -24,6 +26,8 @@ nonisolated enum CheckName: String, CaseIterable, Sendable {
     case locks
     /// Heights that change, with nothing held and while an item is held.
     case heights
+    /// Horizontal lists: the edges, groups, two lists, what cancels a drag and the wheel.
+    case horizontal
 
     /// Seconds after which the run is stopped.
     var timeLimit: Double {
@@ -35,6 +39,7 @@ nonisolated enum CheckName: String, CaseIterable, Sendable {
         case .cancel: 60
         case .locks: 60
         case .heights: 60
+        case .horizontal: 90
         }
     }
 }
@@ -66,6 +71,8 @@ nonisolated enum DemoCommand: Equatable, Sendable {
         var hasHandles = false
         /// `--lists across`: each drop goes to the other list, there and back in turns.
         var goesToOtherList = false
+        /// `--list-axis horizontal`: the lists are rows of cards, each as wide as its height says.
+        var listAxis = Axis.vertical
     }
 
     case window
@@ -102,6 +109,7 @@ nonisolated enum DemoCommand: Equatable, Sendable {
             --picture decorated         for library only: with a shadow, a scale and an opacity around the picture
             --rows handle               for library only: each row has a handle, and is dragged by it
             --lists across              for library only: each drop goes to the other list, there and back in turns
+            --list-axis horizontal      for library only: 10,000 cards in a horizontal list, plain ones
         LazyReorderDemo --check NAME    drags by itself and says of each thing if it is right; NAME: \(CheckName.allCases.map(\.rawValue).joined(separator: ", "))
         LazyReorderDemo --first-press   drags once with the library, the first time in this process, and prints one
                                         line that starts with "first-press"; start it 20 times for 20 of them
@@ -145,6 +153,7 @@ nonisolated enum DemoCommand: Equatable, Sendable {
                 case "--picture": measure.hasDecoratedPicture = try value(name, &rest) { $0 == "decorated" ? true : nil }
                 case "--rows": measure.hasHandles = try value(name, &rest) { $0 == "handle" ? true : nil }
                 case "--lists": measure.goesToOtherList = try value(name, &rest) { $0 == "across" ? true : nil }
+                case "--list-axis": measure.listAxis = try value(name, &rest) { $0 == "horizontal" ? Axis.horizontal : nil }
                 default: throw UsageError(message: "unknown: \(name)")
                 }
             }
@@ -152,6 +161,10 @@ nonisolated enum DemoCommand: Equatable, Sendable {
             guard !measure.recordsWholeScreen || measure.provider == .library else { throw UsageError(message: "--whole-screen is for library only") }
             guard !measure.hasDecoratedPicture || measure.provider == .library && !measure.closesOpenedGroup else { throw UsageError(message: "--picture is for --measure library only") }
             guard !measure.hasHandles && !measure.goesToOtherList || measure.provider == .library && !measure.closesOpenedGroup else { throw UsageError(message: "--rows and --lists are for --measure library only") }
+            // Handles and drops to the other list are planned for rows.
+            guard measure.listAxis == .vertical || measure.provider == .library && !measure.closesOpenedGroup && !measure.hasHandles && !measure.goesToOtherList else {
+                throw UsageError(message: "--list-axis is for --measure library only, with plain rows and one list")
+            }
             // Each run is for one of them: with both, nobody could tell which one a number comes from.
             guard !measure.hasHandles || !measure.goesToOtherList else { throw UsageError(message: "--rows and --lists are measured one at a time") }
             return .measure(measure)
