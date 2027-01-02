@@ -74,12 +74,20 @@ struct TwoReadmeTests {
             .filter { !["LazyReorderDemo", "LazyReorderExamples"].contains($0) }
     }
 
+    /// Lists go both ways: what a page says outside of code names the vertical stack only beside the horizontal one. A row
+    /// of a table counts by itself.
+    private static func proseOfVerticalListsAlone(_ page: String) -> [String] {
+        let prose = page.components(separatedBy: "```").enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element).joined()
+        let blocks = prose.components(separatedBy: "\n\n").flatMap { $0.hasPrefix("|") ? $0.components(separatedBy: "\n") : [$0] }
+        return blocks.filter { $0.contains("LazyVStack") && !$0.contains("LazyHStack") }
+    }
+
     /// The guide is for using the library: not for this repository.
     private static func faultsOfGuide(_ guide: String) -> [String] {
         var faults = ["demo", "measur"].filter { guide.lowercased().contains($0) }
         if guide.contains("STANDARDS") { faults.append("STANDARDS") }
         let needed = sharedHeadings + [
-            "Copy the folder into a target", "Saving the new order", "Groups", "Headings", "Two lists and more", "Locks and handles",
+            "Copy the folder into a target", "Saving the new order", "Horizontal lists", "Groups", "Headings", "Two lists and more", "Locks and handles",
             "The picture and the pulse", "What it does not do", "License",
         ]
         faults += needed.filter { body($0, of: guide) == nil }.map { "no section \($0)" }
@@ -143,6 +151,11 @@ struct TwoReadmeTests {
         #expect(try Self.faultsOfGuide(guide()) == [])
     }
 
+    @Test func neitherPageKnowsOnlyVerticalLists() throws {
+        #expect(try Self.proseOfVerticalListsAlone(frontPage()) == [])
+        #expect(try Self.proseOfVerticalListsAlone(guide()) == [])
+    }
+
     @Test func everyLinkLeadsSomewhere() throws {
         let dead = try Self.deadLinks(frontPage: frontPage(), guide: guide()) {
             FileManager.default.fileExists(atPath: Self.root.appending(path: $0).path)
@@ -186,6 +199,10 @@ struct TwoReadmeTests {
             #expect(Self.faultsOfGuide(word).filter { !$0.hasPrefix("no section") }.count == 1, "\(word)")
         }
         #expect(Self.faultsOfGuide("## Groups\n").contains("no section Headings"))
+
+        #expect(Self.proseOfVerticalListsAlone("A `LazyVStack` or a `LazyHStack`.\n\n```swift\nLazyVStack {}\n```\n") == [])
+        #expect(Self.proseOfVerticalListsAlone("A `LazyVStack`.\n\nA `LazyHStack`.").count == 1)
+        #expect(Self.proseOfVerticalListsAlone("| a `LazyVStack` |\n| a `LazyHStack` |").count == 1)
 
         let guide = "## Groups\n"
         func dead(_ frontPage: String, _ guide: String) -> [String] {

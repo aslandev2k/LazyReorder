@@ -24,6 +24,21 @@ enum Readme {
         }
     }
 
+    struct CardList: View {
+        @State private var items = (1...10_000).map { Item(id: $0, title: "Card \($0)") }
+
+        var body: some View {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 8) {
+                    LazyReorderForEach(items) { item in
+                        Text(item.title).frame(width: 160, height: 80).background(.quaternary, in: .rect(cornerRadius: 8))
+                    }
+                }
+            }
+            .lazyReorderContainer(for: Item.self, listAxis: .horizontal) { move in move.apply(to: &items) }
+        }
+    }
+
     final class Store {
         var order = Array(1...20)
 
@@ -744,19 +759,5 @@ extension Readme {
                 }
             }
         }
-    }
-}
-
-/// A list that runs from left to right, as an app writes it. Not in the READMEs.
-struct HorizontalListExample: View {
-    @State private var items = (1...100).map { Readme.Item(id: $0, title: "Item \($0)") }
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 8) {
-                LazyReorderForEach(items) { item in Text(item.title).padding(8) }
-            }
-        }
-        .lazyReorderContainer(for: Readme.Item.self, listAxis: .horizontal) { move in move.apply(to: &items) }
     }
 }

@@ -58,6 +58,8 @@ extension View {
     ///         Rectangle().frame(width: line.length, height: 2).overlay(alignment: .leading) { Circle().frame(width: 8, height: 8) }
     ///     }
     ///     ```
+    ///
+    ///     In a horizontal list the line is upright: `.frame(width: 2, height: line.length)`.
     public func lazyReorderContainer<Item: Identifiable, DropLine: View>(
         for itemType: Item.Type, listAxis: Axis = .vertical, isEnabled: Bool = true, showsDropPulse: Bool = true,
         move: @escaping (LazyReorderMove<Item.ID, LazyReorderSingleGroup>) -> Void,
@@ -185,7 +187,7 @@ extension View {
     /// No list, group or row may be turned or mirrored inside this view, with `rotationEffect` or a negative
     /// `scaleEffect`. What is inside a row may be, a handle too.
     ///
-    /// Wrap a heading that stays at the top (`pinnedViews: .sectionHeaders`) in ``LazyReorderHeading``: else a press
+    /// Wrap a heading that stays in view (`pinnedViews: .sectionHeaders`) in ``LazyReorderHeading``: else a press
     /// or a drop on it means the row under it. Footers that stay in view are not known.
     ///
     /// ```swift

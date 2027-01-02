@@ -86,10 +86,10 @@ nonisolated extension LazyReorderMove where GroupID == LazyReorderSingleGroup {
         self.init(itemID: itemID, source: place(before: ownIndex), destination: place(before: insertionOffset))
     }
 
-    /// The move of an item some steps on in a list without groups, made without a drag: `-1` is one up, `1` one down.
-    /// Give it to ``apply(to:)``, as the move of a drop.
+    /// The move of an item some steps on in a list without groups, made without a drag: `-1` is one toward the start
+    /// of the list, `1` one toward its end. Give it to ``apply(to:)``, as the move of a drop.
     ///
-    /// `nil` when there is no move: the item is not in `items`, the steps lead out of the list, as up from the first item,
+    /// `nil` when there is no move: the item is not in `items`, the steps lead out of the list, as `-1` from the first item,
     /// or there are no steps. The places count `items`, so give all of your data, or what the list shows: in a filtered
     /// list one step is one item that is seen. `canDrag` and `allowsMove` are not asked.
     public init?<Items: Collection>(itemID: ItemID, stepsForward: Int, in items: Items)
@@ -147,10 +147,10 @@ nonisolated extension LazyReorderMove {
         )
     }
 
-    /// The move of an item some steps on in its own group, made without a drag: `-1` is one up, `1` one down. Give it to
-    /// ``apply(to:items:)``, as the move of a drop.
+    /// The move of an item some steps on in its own group, made without a drag: `-1` is one toward the start of the
+    /// group, `1` one toward its end. Give it to ``apply(to:items:)``, as the move of a drop.
     ///
-    /// `nil` when there is no move: the item is not there, the steps lead out of its group, as up from its first item, or
+    /// `nil` when there is no move: the item is not there, the steps lead out of its group, as `-1` from its first item, or
     /// there are no steps. So it never changes the group. The places count the items in `groups`, so give all of your
     /// data, or what the list shows: in a filtered list one step is one item that is seen. `canDrag` and `allowsMove`
     /// are not asked.

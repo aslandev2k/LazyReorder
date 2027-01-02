@@ -6,7 +6,7 @@ nonisolated public struct LazyReorderPlace<ItemID: Hashable & Sendable, GroupID:
     /// The group, as given to ``LazyReorderForEach``. In a list without groups it says nothing.
     public let groupID: GroupID
     /// From 0, among the items of the group, counted with the moved item itself taken out. So at the destination it is
-    /// where the item stands in the new order, also when it moved down in its own group. It is not an offset for
+    /// where the item stands in the new order, also when it moved toward the end of its own group. It is not an offset for
     /// `move(fromOffsets:toOffset:)` of SwiftUI, which counts with the item still in its old place.
     public let indexInGroup: Int
     /// The item before it, `nil` for the first of the group. Never the moved item itself.

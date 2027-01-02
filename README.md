@@ -2,8 +2,8 @@
 
 Drag to reorder for lazy SwiftUI lists on macOS, with drops that land at once.
 
-A Swift package that adds drag and drop reordering to a `LazyVStack` in a `ScrollView`: within a list, between
-groups, and between lists, such as the columns of a board. No dependencies, MIT.
+A Swift package that adds drag and drop reordering to a `LazyVStack` or a `LazyHStack` in a `ScrollView`, a vertical or a
+horizontal list: within a list, between groups, and between lists, such as the columns of a board. No dependencies, MIT.
 [What it does not do, and what is not right yet](Sources/LazyReorder/README.md#what-it-does-not-do).
 
 With SwiftUI's own `reorderable()` a dropped row waits about 0.3 seconds before it is drawn in its
@@ -13,13 +13,14 @@ an item lands. [Which one to take](#lazyreorder-or-swiftuis-own) is below.
 ## What it does
 
 - Stays lazy: only items in or near the visible area are built, in a list of 10,000 too.
+- Works in a [horizontal list](Sources/LazyReorder/README.md#horizontal-lists) as in a vertical one, with the same names.
 - Drops with no wait: the first frame the app draws after the release has the item in its new place, and nothing slides.
 - Shows where the item would land with a line. No other item moves while one is held, but as a group opens or closes
   for the drag.
-- Moves items between groups of a list, and between lists of a window, empty ones too.
+- Moves items between groups of a list, and between lists of a window that run the same way, empty ones too.
 - Refuses a place by [a rule of your app](Sources/LazyReorder/README.md#what-may-go-where): by the item, where it comes from and where it would go.
 - Takes an item into a closed or empty group by its heading, and opens a group the item is held on.
-- Takes items of any height, also when a height changes on screen or while an item is held.
+- Takes items of any height, or of any width in a horizontal list, also when a height or width changes on screen or while an item is held.
 - Scrolls at the edges, to the very start and end of the list.
 - Cancels with Esc, with a drop outside, and when the window or the app loses the keyboard.
 - Leaves clicks, buttons, text fields and menus in a row as they are.
@@ -38,12 +39,12 @@ The full list, with numbers, is in [STANDARDS.md](STANDARDS.md). What it does no
 | | LazyReorder | SwiftUI's `reorderable()` |
 | --- | --- | --- |
 | Needs | macOS 27 | macOS 27, iOS 27 |
-| Works in | a `LazyVStack` in a `ScrollView` | lists, stacks, grids and custom layouts |
+| Works in | a `LazyVStack` or a `LazyHStack` in a `ScrollView` | lists, stacks, grids and custom layouts |
 | While an item is held | a line shows the place, the other items stand still unless a group opens or closes | the other items move to show a space |
 | After the drop | in its place in the first frame the app draws, with [few exceptions](Sources/LazyReorder/README.md#what-it-does-not-do) | in its place after about 0.3 seconds (measured on macOS 27.3) |
 
-Take SwiftUI's own for a grid, for iOS, or to drag items out to other apps. Take LazyReorder for a `LazyVStack` where
-the wait after a drop is too long, or where the other items should stand still while one is held.
+Take SwiftUI's own for a grid, for iOS, or to drag items out to other apps. Take LazyReorder for a `LazyVStack` or a
+`LazyHStack` where the wait after a drop is too long, or where the other items should stand still while one is held.
 LazyReorder does not work in a `List`: take SwiftUI's own there too.
 
 ## Requirements
@@ -159,8 +160,8 @@ swift run LazyReorderDemo
 ```
 
 The sidebar has a case for each thing that can be tried by hand: long lists, very different heights,
-empty and closed groups, two lists, locked items and more. Each one says what to try and what to expect,
-and shows the moves the app was told of. Command-R puts it back as it was at the start.
+empty and closed groups, two lists, locked items and more, and horizontal lists under a heading of their own. Each one
+says what to try and what to expect, and shows the moves the app was told of. Command-R puts it back as it was at the start.
 
 Every case is dragged with the library. The picker below the lists changes to SwiftUI's own
 `reorderable()`, where that can do the same, to compare the two. In the first case, turn on Record to see what each
@@ -168,17 +169,18 @@ drop did.
 
 The demo can also drag by itself and print how smooth it was, from a release build. It ends with code 2 when a limit of
 [STANDARDS.md](STANDARDS.md) is missed or not proven. `closing` drops into a list in which a group of 500 rows, which
-the held item had opened above it, closes again:
+the held item had opened above it, closes again. `--list-axis horizontal` measures a horizontal list of 10,000 cards:
 
 ```sh
 swift run -c release LazyReorderDemo --measure library
+swift run -c release LazyReorderDemo --measure library --list-axis horizontal
 swift run -c release LazyReorderDemo --measure closing
 swift run -c release LazyReorderDemo --help
 ```
 
 Or drag by itself and say of each thing if it is right, here for scrolling at the edges, for groups,
-for two lists, for clicks, the menu and hover, for what cancels a drag, for locks and handles, and for heights that
-change. It ends with code 1 when one is not:
+for two lists, for clicks, the menu and hover, for what cancels a drag, for locks and handles, for heights that
+change, and for horizontal lists. It ends with code 1 when one is not:
 
 ```sh
 swift run LazyReorderDemo --check edges
@@ -188,6 +190,7 @@ swift run LazyReorderDemo --check controls
 swift run LazyReorderDemo --check cancel
 swift run LazyReorderDemo --check locks
 swift run LazyReorderDemo --check heights
+swift run LazyReorderDemo --check horizontal
 ```
 
 ## Make the archive

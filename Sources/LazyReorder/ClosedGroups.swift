@@ -425,8 +425,8 @@ extension DragState {
         return false
     }
 
-    /// After a drop that closed a group or was on a heading: the item is seen, or, where its group does not show it,
-    /// the heading of that.
+    /// After a drop that closed a group, was on a heading, or after which lists from right to left are put back, see
+    /// `captureListsAtRelease(dropOn:)`: the item is seen, or, where its group does not show it, the heading of that.
     /// - Parameter expectedRow: where the item's row is when it is not built, beside one that is. `nil`: not known.
     func showDrop(of item: ItemID, in group: GroupID, _ listsAtRelease: ListsAtRelease, expectedRow: CGRect? = nil) {
         guard let overlay, let content = overlay.window?.contentView, let scrolledList = listsAtRelease.dropList, let viewport = overlay.edgeScroller.viewport(of: scrolledList) else { return }

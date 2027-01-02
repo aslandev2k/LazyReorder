@@ -1,7 +1,8 @@
 # LazyReorder
 
-A SwiftUI library for macOS that adds drag and drop reordering to a `LazyVStack` in a `ScrollView`: within a list, between
-groups, and between lists, such as the columns of a board.
+A SwiftUI library for macOS that adds drag and drop reordering to a `LazyVStack` or a `LazyHStack` in a `ScrollView`: within
+a list, between groups, and between lists, such as the columns of a board.
+[Horizontal lists](#horizontal-lists) says what differs in a `LazyHStack`.
 
 ## Requirements
 
@@ -134,8 +135,8 @@ move after the other: when two are saved at once and the first fails, it is undo
 
 **The index or the ids?** `indexInGroup` counts the items you give to `LazyReorderForEach`. So it is the place in your
 database only when that is all of the group, in your order. At the destination it is where the item stands in the new
-order, also when it moved down: no 1 is to be taken away, and it is not an offset for `move(fromOffsets:toOffset:)`. In a
-list that is filtered, use `previousItemID` and `nextItemID`: they name the items, wherever those are in your data.
+order, also when it moved toward the end: no 1 is to be taken away, and it is not an offset for
+`move(fromOffsets:toOffset:)`. In a list that is filtered, use `previousItemID` and `nextItemID`: they name the items, wherever those are in your data.
 
 A number in each row, 0, 1, 2: close the gap, make room, then place the item.
 
@@ -162,6 +163,46 @@ ranksByItemID[itemID] = (destination.groupID, rank)
 
 A store in which each item names the next one writes the items beside the old place and beside the new one:
 `previousItemID` and `nextItemID` of both.
+
+## Horizontal lists
+
+A list that runs from left to right is a `LazyHStack` in a `ScrollView(.horizontal)`. Tell the container with
+`listAxis: .horizontal`:
+
+```swift
+struct CardList: View {
+    @State private var items = (1...10_000).map { Item(id: $0, title: "Card \($0)") }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 8) {
+                LazyReorderForEach(items) { item in
+                    Text(item.title).frame(width: 160, height: 80).background(.quaternary, in: .rect(cornerRadius: 8))
+                }
+            }
+        }
+        .lazyReorderContainer(for: Item.self, listAxis: .horizontal) { move in move.apply(to: &items) }
+    }
+}
+```
+
+Without `listAxis: .horizontal` an item lands in another place than the line shows, and a debug build says so.
+
+What you can do with a vertical list you can do with this one, with the same names. Where the rest of this guide speaks
+of a vertical list, this is what differs:
+
+- Read "left" for "top" or "above", "right" for "bottom" or "below", "width" for "height", and the left half of a row for
+  its upper half. A row is still the view of one item. Where text runs from right to left, the list starts at the right,
+  and "left" and "right" change places.
+- The line is upright, as high as the row, and `dropLineThickness:` is its width. In a
+  [`dropLine:` of your own](#a-line-of-your-own) `line.length` is its height: `.frame(width: 2, height: line.length)`.
+- A row reads `row.dropLineHorizontalEdge`, `.leading` or `.trailing`, in place of `row.dropLineEdge`, see
+  [A row that lights up](#a-row-that-lights-up).
+- A [heading](#headings) is a column, and one that stays in view (`pinnedViews: .sectionHeaders` of the `LazyHStack`) stays
+  at the leading edge.
+- The space of an [empty group](#groups) is 32 points wide and as high as the list offers. Give a list that may start with
+  one a height.
+- The wheel and the trackpad scroll it as they do without this library.
 
 ## Groups
 
@@ -503,13 +544,13 @@ struct MenuList: View {
 | | |
 | --- | --- |
 | `LazyReorderMove(itemID:toGroupID:beforeItemID:in:items:)` | into a group, before an item there, or to its end with `nil` |
-| `LazyReorderMove(itemID:stepsForwardInGroup:in:items:)` | some steps on in its own group: `-1` is one up, `1` one down |
+| `LazyReorderMove(itemID:stepsForwardInGroup:in:items:)` | some steps on in its own group: `-1` is one toward its start, `1` one toward its end |
 | `LazyReorderMove(itemID:beforeItemID:in:)` | as the first one, in a list without groups |
 | `LazyReorderMove(itemID:stepsForward:in:)` | as the second one, in a list without groups |
 
 - Each gives `nil` when there is no move: the item, the group or the item to go before is not there, the steps lead out of
   the group, or the item is at that place already. So "Move Up" does nothing for the first item of a group, and "before the
-  item that follows it" is no way to move it down.
+  item that follows it" is no way to move it one step on.
 - Make the move in the action of the button, not while the menu is built: SwiftUI builds the menu of every row together
   with the row, and each move looks through your data.
 - Read `groups` in the action, not the `group` that the row was made with, which can be an old one.
@@ -826,7 +867,7 @@ struct ColumnMark: View {
 | `.targetChanged` | it is over another group or over none, or whether it is taken there has changed |
 | `.dropped` | `move` was just called, and `drag.completedMove` is what it was given, also when your app left its data as they were |
 | `.droppedWithoutMove` | it was let go over a group and nothing moves: in its own place, or where it is not taken |
-| `.cancelled` | Esc, a drop outside all groups, the window or the app lost the keyboard, the list or the item went away or the item was locked, or dragging was turned off |
+| `.cancelled` | Esc, a drop outside all groups, the window or the app lost the keyboard, the list or the item went away or the item was locked, dragging was turned off, or `listAxis` or the text direction of a horizontal list changed |
 
 ```swift
 struct DragStatus {
@@ -979,7 +1020,7 @@ HStack {
 | --- | --- | --- |
 | Color of the line | the `.tint` of the container | `dropLineColor:` |
 | Thickness of the line | 2 points | `dropLineThickness:`, at least 1, so that there is always a line |
-| Where the line is, how wide | in the middle between two rows, as wide as the row | Fixed: it says where the item lands |
+| Where the line is, how far it goes | in the middle between two rows, across all of the row | Fixed: it says where the item lands |
 | What the line looks like | a bar with round ends | `dropLine:` draws your own view there |
 | Order of the line and the picture | the line above, with no animation | Fixed: the picture never hides where the item would land |
 | The row of the held item | 40 % of it is seen | `heldRowOpacityInList:`, from 0 to 1. Its place and size are fixed: no item moves |
@@ -1023,13 +1064,16 @@ field's text is selected then, so the next key replaces it.
 
 ## What it does not do
 
-Not in the first version: grids, iOS and dragging several items at once. The library itself moves
-nothing by keyboard or VoiceOver: your app can, see [Without dragging](#without-dragging).
+Not in the first version: grids, iOS and dragging several items at once. Nor a vertical and a horizontal list in one
+container: `listAxis` is one for all of its lists. A page that scrolls up and down around horizontal lists does not
+scroll by itself while an item is held. The library itself moves nothing by keyboard or VoiceOver: your app can, see
+[Without dragging](#without-dragging).
 It also saves nothing and keeps nothing for the next start of your app, see [Saving the new order](#saving-the-new-order).
 
 A horizontal list (`listAxis: .horizontal`) starts at the right where text runs from right to left. SwiftUI (macOS 27)
-is not steady there with items of different widths: it shows the start of the list again when your app changes the items,
-and it can jump while the list is scrolled. After a drop the library puts the list back.
+is not steady there with views of different widths, a heading among them: it shows the start of the list again when your
+app changes the items, and it can jump while the list is scrolled. It does so without this library too. After a drop the
+library puts the list back.
 
 What a list has to keep to:
 
@@ -1087,26 +1131,34 @@ struct PressedRow: View {
   wrapped in `LazyReorderHeading`: a press or a drop on one means the row under it.
 - With `contentMargins`, in a list wider than about 1,000 points, a small button that floats over the margin can be in the
   picture of an item taken there.
-- Between rows of very different heights SwiftUI can lose its place in a long list when an item leaves from above the
-  view. After a drop the library looks for the place before the next frame is drawn, for at most 50 ms. When it is not
-  found in that time, the list shows another part of itself, as it does without this library, and that drop can take
-  0.1 s or more. The library does not look for it:
+- Between rows of very different heights, or widths in a horizontal list, SwiftUI can lose its place in a long list when
+  an item leaves from above the view, in a horizontal list from before it. After a drop the library looks for the place
+  before the next frame is drawn, for at most 50 ms. When it is not found in that time, the list shows another part of
+  itself, as it does without this library, and that drop can take 0.1 s or more. The library does not look for it:
   - after a drop into an empty group, or of the only item of its group,
   - after a drop on a heading when no group closes,
   - when your move adds or removes other items too,
   - when the list now stands at its very start or end,
-  - when only the headings are very tall (1,000 points, say) and all rows have one height.
+  - when only the headings are very tall (1,000 points, say), or wide in a horizontal list, and all rows have one height
+    or width.
+
+  In a horizontal list from right to left it does look after a drop into another list, into an empty group or of the only
+  item of its group, when the list now stands at its very start, and when only the headings are wide.
 
   SwiftUI does not lose its place each time, so one drop can end in two ways. Where the place was lost and then found,
   the rows after the line stay where they were. Where SwiftUI keeps those before it still instead, the item lands at the
   line, and the list moves by the least that shows it.
-- When rows in any list of the container had different heights since it was shown, a far scroll that your app makes
-  directly in the move, or directly in `onChange` of your data, can be taken back. In a horizontal list from right to left
-  so can a near one, and after a drop into another list, into an empty group, or of the only item of its group any such
+- When rows in any list of the container had different heights, in a horizontal list widths, since it was shown, a far
+  scroll that your app makes directly in the move, or directly in `onChange` of your data, can be taken back. In a
+  horizontal list from right to left so can a near one, and after a drop into another list, into an empty group, or of the only item of its group any such
   scroll, whatever the widths. Queue it in the move instead, with
   `DispatchQueue.main.async { proxy.scrollTo(move.itemID) }` or `Task { proxy.scrollTo(move.itemID) }`. The library turns
   animations off until the drop is drawn, so for an animated scroll wait a moment first:
   `Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation { proxy.scrollTo(move.itemID) } }`.
+- In a horizontal list from right to left, `contentMargins` that differ on the two sides are not right yet: the line, the
+  scrolling at the edges and the place after a drop can be off by the difference. Give both sides the same.
+- In a horizontal list from right to left, where SwiftUI had taken the list for longer than it is, a drop can move it by the
+  empty room it loses at its end (32 points seen).
 - When a button in a row goes away or is disabled while it is pressed, and the pointer is within 12 points of the press, the
   rest of that press can drag the row. From further away nothing is dragged. The same goes for a view of yours that lies over
   the row.

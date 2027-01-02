@@ -96,7 +96,7 @@ private struct HeadingTimesExample: View {
 struct PublicAPITests {
     @Test func theExamplesOfTheReadmeShow() {
         for view in [
-            NSHostingView(rootView: MinimalExample()), NSHostingView(rootView: AllOptionsExample()), NSHostingView(rootView: Readme.ItemList()), NSHostingView(rootView: Readme.StoreList()),
+            NSHostingView(rootView: MinimalExample()), NSHostingView(rootView: AllOptionsExample()), NSHostingView(rootView: Readme.ItemList()), NSHostingView(rootView: Readme.StoreList()), NSHostingView(rootView: Readme.CardList()),
             NSHostingView(rootView: Readme.More.Groups()), NSHostingView(rootView: Readme.More.Columns()), NSHostingView(rootView: Readme.More.Locks()),
             NSHostingView(rootView: Readme.More.OwnPicture()), NSHostingView(rootView: Readme.More.FocusAcross()),
             NSHostingView(rootView: Readme.More.PinnedHeadings()), NSHostingView(rootView: Readme.More.PinnedHeading()),
@@ -115,7 +115,7 @@ struct PublicAPITests {
     }
 
     /// Nothing in either README that was not compiled. How far a line stands in does not count.
-    @Test(arguments: [("README.md", 4), ("Sources/LazyReorder/README.md", 31)])
+    @Test(arguments: [("README.md", 4), ("Sources/LazyReorder/README.md", 32)])
     func everyExampleOfTheReadmeIsCompiled(path: String, count: Int) throws {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), root = here.deletingLastPathComponent().deletingLastPathComponent()
         func lines(_ text: String) -> String {

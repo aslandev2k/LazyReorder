@@ -7,7 +7,7 @@
 nonisolated public struct LazyReorderDrag<ItemID: Hashable & Sendable, GroupID: Hashable & Sendable>: Hashable, Sendable {
     /// The item that is held, or was.
     public let itemID: ItemID
-    /// Where it was taken from, as your data is now: other items may have come or gone above it since. Of an item that
+    /// Where it was taken from, as your data is now: other items may have come or gone before it since. Of an item that
     /// is gone, as it was told last.
     public let source: LazyReorderPlace<ItemID, GroupID>
     /// What happened now.
@@ -46,7 +46,8 @@ nonisolated public struct LazyReorderDragEvent: Hashable, Sendable {
     /// The item was let go over a group, and nothing moves: in its own place, or where it is not taken.
     public static let droppedWithoutMove = Self(kind: .droppedWithoutMove)
     /// The drag was cancelled: with Esc, by a drop outside all groups, when the window or the app lost the keyboard, when
-    /// the list or the item went away or the item was locked, or when dragging was turned off.
+    /// the list or the item went away or the item was locked, when dragging was turned off, or when `listAxis` or the text
+    /// direction of a horizontal list changed.
     public static let cancelled = Self(kind: .cancelled)
 }
 

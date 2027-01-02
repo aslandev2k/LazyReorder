@@ -17,7 +17,7 @@ import SwiftUI
 ///
 /// Only rows in or near the visible area are built, as with `ForEach`.
 ///
-/// In a list with groups, and in several lists side by side, each group has its own `LazyReorderForEach`,
+/// In a list with groups, and in several lists in one container, each group has its own `LazyReorderForEach`,
 /// see `lazyReorderContainer(for:in:isEnabled:showsDropPulse:move:)`.
 public struct LazyReorderForEach<Data: RandomAccessCollection, GroupID: Hashable & Sendable, Row: View, Empty: View>: View
 where Data.Element: Identifiable, Data.Element.ID: Sendable {
@@ -63,9 +63,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     ///     A drag that starts on a button or a text field belongs to that control, so a row that is a `Button`
     ///     as a whole can't be dragged: use `onTapGesture` for a row that is clicked.
     ///   - empty: what the group shows while it has no items: one view. An item can be dropped on it, and
-    ///     its background changes then, as wide as the view is: give it `.frame(maxWidth: .infinity,
-    ///     alignment: .leading)` for the full width. Left out, or with nothing inside: a clear space 32
-    ///     points high, in a horizontal list 32 points wide and as high as the list offers.
+    ///     its background changes then, as large as the view is: in a vertical list give it
+    ///     `.frame(maxWidth: .infinity, alignment: .leading)` for the full width. Left out, or with nothing inside: a clear
+    ///     space 32 points high, in a horizontal list 32 points wide and as high as the list offers.
     public init(
         _ data: Data, in groupID: GroupID, isOpen: Bool? = nil, canDrag: ((Data.Element) -> Bool)? = nil, acceptsDrop: ((Data.Element) -> Bool)? = nil,
         @ViewBuilder row: @escaping (Data.Element) -> Row, @ViewBuilder empty: @escaping () -> Empty = { EmptyView() }
